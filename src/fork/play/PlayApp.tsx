@@ -200,7 +200,8 @@ export default function PlayApp() {
 }
 
 // Sheets about a thing rather than a step: on a wide screen they can open beside it.
-const INFO_SHEETS = new Set<Sheet["kind"]>(["player", "system"]);
+// Every sheet drawn with `dock` must be here, or its column covers the screen.
+const INFO_SHEETS = new Set<Sheet["kind"]>(["player", "techTree", "system"]);
 
 function NotNativeYet({ phase, gameId, seat }: { phase: string; gameId: string; seat: Optional<FactionId> }) {
   return (

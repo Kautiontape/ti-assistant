@@ -57,7 +57,7 @@ chart has a table view.
 ## Sheets
 
 `Sheet` is a bottom sheet on a phone and a centred dialog from 700px. On a
-screen 1180px or wider, a sheet about a thing (`dock`: a player, a system)
+screen 1180px or wider, a sheet about a thing (`dock`: a player, their technology tree, a system)
 opens as a column beside the screen, unless the device setting says "Over the
 screen". Escape closes it; focus returns to what opened it.
 
