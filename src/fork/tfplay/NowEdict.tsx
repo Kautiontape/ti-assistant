@@ -11,7 +11,7 @@ import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
 import { HelpBanner, type Ctx } from "../play/ui";
 import { Button, Choices, Chip, Cite, kit, RowAction, Rows, Sheet, Swatch } from "../ui/kit";
-import { SpliceButton } from "./NowSplice";
+import { SpliceButton, useSpliceGuard } from "./NowSplice";
 import { TfCardsSheet } from "./TfCards";
 import { gainedIn, TYPE_NAMES, type SpliceType, type TfType } from "./tf";
 import { useTfCards } from "./TfThings";
@@ -30,6 +30,13 @@ export default function NowEdict(ctx: Ctx) {
   const aurEdict = chosen.find((e) => !e.data.event.tyrant)?.data.event.edictId;
   const aur = factions[AUR];
   const [picking, setPicking] = useState<Optional<"tyrant" | "aur">>();
+  // A Splice edict with picks left: starting the next round would strand them, so ask first (soft: they can go on).
+  // The splice's records sit in the turn after the latest CHOOSE_EDICT, so only the latest edict's splice can be open.
+  const currentTurn = useCurrentTurn();
+  const spliceBy = aurEdict ? (aurEdict === "Splice" ? AUR : undefined) : tyrantEdict === "Splice" ? tyrant : undefined;
+  const spliceType = spliceBy ? getLogEntries<RevealTFCardData>(currentTurn, "REVEAL_TF_CARD")[0]?.data.event.type as Optional<SpliceType> : undefined;
+  const spliceGuard = useSpliceGuard(spliceBy, undefined, ctx, { type: spliceType });
+  const nextRound = () => w.write([Events.AdvancePhaseEvent()], "The next round has started");
 
   return (
     <>
@@ -84,7 +91,8 @@ export default function NowEdict(ctx: Ctx) {
       <section className={kit.card} aria-label="Next round">
         <p className={kit.eyebrow}><span>Edict phase done?</span></p>
         <Button kind="primary" size="tall" block disabled={w.pending || (!!tyrant && !tyrantEdict)}
-          onClick={() => w.write([Events.AdvancePhaseEvent()], "The next round has started")}>Start the next round</Button>
+          onClick={() => { if (spliceGuard.check("Start the next round", nextRound)) return; nextRound(); }}>Start the next round</Button>
+        {spliceGuard.node}
         {tyrant && !tyrantEdict ? <p className={kit.sub}>The tyrant resolves an edict first.</p> : null}
       </section>
 
