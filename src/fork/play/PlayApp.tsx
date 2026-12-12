@@ -48,7 +48,7 @@ import NowEnd, { GameEndBanner } from "./NowEnd";
 import { PlayerSheet } from "./PlayerSheet";
 import NowStatus, { StatusSheet } from "./NowStatus";
 import NowStrategy from "./NowStrategy";
-import NowSetup, { SetupChoiceSheet } from "./NowSetup";
+import NowSetup, { RapidSheet, SetupChoiceSheet } from "./NowSetup";
 import { PHASES, useMounted, useRace, type Sheet, type Ctx } from "./ui";
 import { PlayPopouts } from "./things";
 import { LockedBanner, UnlockSheet } from "./NowLocked";
@@ -477,6 +477,8 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
       return <AgendaCardSheet card={sheet.card} close={close} ctx={ctx} />;
     case "setupChoice":
       return <SetupChoiceSheet faction={sheet.faction} close={close} ctx={ctx} />;
+    case "rapid":
+      return <RapidSheet faction={sheet.faction} close={close} ctx={ctx} />;
     case "unlock":
       return <UnlockSheet close={close} ctx={ctx} />;
     case "notes":

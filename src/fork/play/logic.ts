@@ -367,6 +367,24 @@ export function startingTechChoices(faction: Faction, techs: Partial<Record<Tech
   return { chosen, choices, left: Math.min(Math.max(0, required - chosen.length), choices.length) };
 }
 
+// ---------- setup: Rapid Mobilization (Thunder's Edge event) ----------
+// Copied from RapidMobilization.tsx (components/StartingComponents, inline there):
+// the planets a player may take next to their home system. Not locked, not
+// Mecatol Rex, Mirage or Mallice, not an ocean, synthetic, home, owned or relic planet.
+export function rapidMobilizationPlanets(planets: Partial<Record<PlanetId, Planet>>): Planet[] {
+  return Object.values(planets).filter((planet): planet is Planet => {
+    if (!planet || planet.locked) return false;
+    if (planet.id === "Mecatol Rex" || planet.id === "Mirage" || planet.id === "Mallice") return false;
+    if (planet.attributes.includes("ocean") || planet.attributes.includes("synthetic") || planet.home || planet.owner || planet.attributes.includes("relic")) return false;
+    return true;
+  }).sort((a, b) => (a.name > b.name ? 1 : -1));
+}
+
+// How many technologies the event researches: the Nomad research one more.
+export function rapidMobilizationTechs(factionId: FactionId) {
+  return factionId === "Nomad" ? 2 : 1;
+}
+
 // ---------- votes: bonus votes ----------
 // The cards that add votes when played this agenda. Upstream's tally
 // (computeVotes in AgendaPhase.tsx) adds them when they're in the log, so a vote
