@@ -1,9 +1,10 @@
 "use client";
 // Board photos (task 2): a card on the Table tab with every photo of the game,
 // a reminder in the status phase, and a sheet for one photo. Photos live in
-// the game's Cloud Storage bucket through /api/fork/photos, so they outlive the
-// game's 30 days in Firestore; the server posts them to Discord when the game
-// asks for that. The phone shrinks a photo before sending it: a phone camera's
+// the game's Cloud Storage bucket through /api/fork/photos. The files stay
+// there after the game's 30 days (the export lists them), but the app lists and
+// deletes them only while the game exists. The server posts them to Discord
+// when the game asks for that. The phone shrinks a photo before sending it: a phone camera's
 // 5-12 MB would be slow on a table's Wi-Fi.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGameState } from "../../context/stateDataHooks";
@@ -68,7 +69,13 @@ function useAddPhoto(ctx: Ctx) {
       form.append("photo", await shrink(file), "board.jpg");
       const by = helping ?? seat;
       if (by) form.append("by", by);
-      const res = await fetch(`/api/fork/photos/${gameId}`, { method: "POST", body: form });
+      let res = await fetch(`/api/fork/photos/${gameId}`, { method: "POST", body: form });
+      // 503: two other uploads are running. Wait as long as the server asks (at most 10 s) and try again, twice at most.
+      for (let tries = 0; res.status === 503 && tries < 2; tries++) {
+        const wait = Math.min(10, Number(res.headers.get("Retry-After")) || 5);
+        await new Promise((r) => setTimeout(r, wait * 1000));
+        res = await fetch(`/api/fork/photos/${gameId}`, { method: "POST", body: form });
+      }
       const body = await res.json().catch(() => ({}));
       if (res.status === 403) open({ kind: "unlock" });
       else if (!res.ok) w.setToast({ id: Date.now(), text: body.error ?? "The photo wasn't saved. Try again.", tone: "error" });

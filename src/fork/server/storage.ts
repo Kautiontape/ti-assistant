@@ -54,8 +54,9 @@ export async function savePhoto(gameId: string, meta: PhotoMeta, full: Buffer, t
   await b.file(photoPath(gameId, meta.id)).save(full, { resumable: false, metadata });
 }
 
-// Oldest first. The list lives in the bucket itself, so it outlives the game's
-// 30-day expiry in Firestore.
+// Oldest first. The files stay in the bucket after the game's 30 days in
+// Firestore (the export lists them), but the app lists and deletes them only
+// while the game exists.
 export async function listPhotos(gameId: string): Promise<PhotoMeta[]> {
   const [files] = await getBucket().getFiles({ prefix: `games/${gameId}/photos/` });
   const photos: PhotoMeta[] = [];
