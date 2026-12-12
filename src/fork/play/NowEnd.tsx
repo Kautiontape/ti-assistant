@@ -9,8 +9,11 @@ import { computeVPs } from "../../util/factions";
 import { useCompleteOrderedFactionIds } from "../../context/gameDataHooks";
 import { combats as combatsOf, fmtDuration, timeByPlayer } from "./logic";
 import styles from "./play.module.scss";
-import { useRace, type Ctx } from "./ui";
+import { useNow, useRace, type Ctx } from "./ui";
 import { Button, Chip, cx, kit, pcolor, RowLink, Rows } from "../ui/kit";
+import { DM_OPEN_GRACE_MS } from "../dms/model";
+
+const GRACE_MIN = Math.round(DM_OPEN_GRACE_MS / 60_000);
 
 // Upstream's results page (points and technologies by round, map lapse, timers).
 export function ResultsRow({ open }: Pick<Ctx, "open">) {
@@ -53,6 +56,7 @@ export function GameEndBanner(ctx: Ctx) {
         asking ? (
           <>
             <p className={kit.confirm}>End the game with {short(reached[0]!)} the winner on {top} points{reached.length > 1 && points(reached[1]!) === top ? `, ahead of ${short(reached[1]!)} on initiative` : ""}?</p>
+            <p className={kit.sub}>Direct messages open to every player with a seat {GRACE_MIN} minutes after the game ends.</p>
             <div className={kit.buttons}>
               <Button kind="primary" disabled={w.pending} onClick={() => w.write([Events.EndGameEvent()], "The game ended")}>End the game</Button>
               <Button onClick={() => setAsking(false)}>Keep playing</Button>
@@ -78,6 +82,7 @@ export default function NowEnd(ctx: Ctx) {
   const initiative = useCompleteOrderedFactionIds("INITIATIVE");
   // Tied on points: the earliest in initiative order wins, as when ending the game.
   const winners = rows.filter((r) => r.total === top && top > 0).sort((a, b) => initiative.indexOf(a.id) - initiative.indexOf(b.id));
+  const [goingBack, setGoingBack] = useState(false);
   return (
     <>
       <section className={cx(kit.card, styles.hero)} style={winners[0] ? { ["--c" as string]: pcolor(factions[winners[0].id]?.color) } : undefined} aria-label="Game over">
@@ -85,6 +90,7 @@ export default function NowEnd(ctx: Ctx) {
         <h2 className={kit.title}>
           {winners.length === 1 ? `${short(winners[0]!.id)} wins with ${top} points` : winners.length ? `${short(winners[0]!.id)} wins on initiative, tied with ${winners.slice(1).map((r) => short(r.id)).join(" and ")} on ${top} points` : "No points scored"}
         </h2>
+        <DmsOpenLine />
       </section>
       <section className={kit.card} aria-label="Results">
         <p className={kit.eyebrow}><span>Results</span></p>
@@ -100,11 +106,37 @@ export default function NowEnd(ctx: Ctx) {
       </section>
       <CombatSummary {...ctx} />
       <section className={kit.card} aria-label="Back to the game">
-        <p className={kit.sub}>Ended by mistake? This puts the game back where it was.</p>
-        <Button block disabled={w.pending} onClick={() => w.write([Events.ContinueGameEvent()], "The game continued")}>Back to the game</Button>
+        {goingBack ? (
+          <>
+            <p className={kit.confirm}>Back to the game? Direct messages stay private while the game goes on, and the saved copy drops them until the game ends again.</p>
+            <div className={kit.buttons}>
+              <Button kind="primary" disabled={w.pending} onClick={() => w.write([Events.ContinueGameEvent()], "The game continued")}>Back to the game</Button>
+              <Button onClick={() => setGoingBack(false)}>Keep it over</Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className={kit.sub}>Ended by mistake? This puts the game back where it was.</p>
+            <Button block disabled={w.pending} onClick={() => setGoingBack(true)}>Back to the game</Button>
+          </>
+        )}
       </section>
     </>
   );
+}
+
+// When direct messages open to every seat. The server counts from when it saw
+// the game end (DM_OPEN_GRACE_MS, endState in src/fork/server/messages.ts); the
+// END_GAME entry's time is close enough for "about". Ticks once a minute.
+function DmsOpenLine() {
+  const log = useActionLog();
+  const now = useNow(60_000);
+  const endedAt = Math.max(0, ...log.filter((e) => e.data.action === "END_GAME").map((e) => e.timestampMillis));
+  if (!endedAt || now === undefined) return null;
+  const left = endedAt + DM_OPEN_GRACE_MS - now;
+  if (left <= 0) return <p className={kit.sub}>Direct messages are open to every player with a seat.</p>;
+  const min = Math.ceil(left / 60_000);
+  return <p className={kit.sub}>Direct messages open to every player with a seat in about {min} minute{min === 1 ? "" : "s"}.</p>;
 }
 
 // Task 4's end-of-game summary, from the fork's own combat events: fights per

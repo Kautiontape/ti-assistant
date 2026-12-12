@@ -7,8 +7,9 @@ import { validGameId } from "../../../../../src/fork/server/storage";
 // Direct messages between two seats (src/fork/dms/, docs/ktn/seats-and-notes.md).
 // Stored in forkMessages, which no Firestore rule lets a browser read. The sender
 // is the seat the X-Seat-Key opens, never anything in the URL or body.
-// GET: my conversations; once the game is over (phase END), every conversation,
-// to any phone with a seat key for this game. POST {to, text}: send (not after the end).
+// GET: my conversations; once the messages are open (the game has stayed over
+// for DM_OPEN_GRACE_MS, endState), every conversation, to any phone with a seat
+// key for this game. "over" in the answer means that. POST {to, text}: send (not after the end).
 const no = { "Cache-Control": "no-store" };
 const err = (error: string, status: number) => NextResponse.json({ error }, { status, headers: no });
 const limiter = new SendLimiter();
@@ -20,8 +21,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ gameId: 
   if (!faction) return err("Messages belong to a seat. Pick yours first.", 403);
   const game = await gameInfo(gameId);
   if (!game) return err("There's no such game.", 404);
-  const lines = game.over ? await readAll(gameId) : await readSeat(gameId, faction, game.factions);
-  return NextResponse.json({ faction, over: game.over, lines }, { headers: no });
+  const lines = game.open ? await readAll(gameId) : await readSeat(gameId, faction, game.factions);
+  return NextResponse.json({ faction, over: game.open, lines }, { headers: no });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ gameId: string }> }) {
@@ -35,7 +36,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ gameId:
   if (!text) return err("Write a message of up to 1000 characters.", 400);
   const game = await gameInfo(gameId);
   if (!game) return err("There's no such game.", 404);
-  if (game.over) return err("The game is over. Messages are open to everyone now.", 409);
+  if (game.over) return err("The game is over, so no more messages can be sent.", 409);
   if (typeof body.to !== "string" || body.to === faction || !game.factions.includes(body.to)) return err("Who is this for?", 400);
   if (!limiter.take(`${gameId}:${faction}`)) return err("Slow down a little. Try again in a minute.", 429);
   const r = await sendMessage(gameId, faction, body.to, text, game.deleteAt);

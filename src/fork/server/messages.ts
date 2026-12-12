@@ -2,19 +2,51 @@ import "server-only";
 // forkMessages/<gameId>__<a>__<b>: one document per pair of seats (a < b), with
 // the conversation as an array (capped, see DM_LIMITS). No Firestore rule lets a
 // browser read it; it expires with the game (deleteAt; setup-ttl.sh).
-import { Timestamp } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
-import { DM_LIMITS, nextAt, pairId, pairOf, roomFor, type Line, type Msg } from "../dms/model";
+import { DM_LIMITS, dmsOpen, nextAt, pairId, pairOf, roomFor, type Line, type Msg } from "../dms/model";
+import type { GamePrivate } from "./private";
 
 type Stored = { gameId: string; a: string; b: string; msgs: Msg[] };
 
 const linesOf = (d: Stored): Line[] => (d.msgs ?? []).map((m) => ({ from: m.f, to: m.f === d.a ? d.b : d.a, text: m.t, at: m.at }));
 
-export async function gameInfo(gameId: string) {
+export type EndState = { game: DocumentSnapshot; priv: GamePrivate; ended: boolean; endedAt?: number; open: boolean };
+
+// Whether the game is over (phase END) and its messages open to every seat
+// (DM_OPEN_GRACE_MS after the server first saw it over; docs/ktn/seats-and-notes.md).
+// forkPrivate.endedAt follows the live phase: set the first time the game is
+// seen over, cleared the first time it isn't. afterUpdate keeps it in step after
+// every save, and every reader repairs it too, so a failed afterUpdate starts the
+// grace late (closed) instead of leaving an old endedAt that opens a later end at once.
+// Undefined when there is no such game.
+export async function endState(gameId: string): Promise<EndState | undefined> {
   const db = await getFirestoreAdmin();
-  const game = await db.collection("games").doc(gameId).get();
+  const gameRef = db.collection("games").doc(gameId), privRef = db.collection("forkPrivate").doc(gameId);
+  const inStep = (g: DocumentSnapshot, p: DocumentSnapshot) => (g.get("state.phase") === "END") === (typeof p.get("endedAt") === "number");
+  const both = async (get: Promise<DocumentSnapshot[]>) => (await get) as [DocumentSnapshot, DocumentSnapshot];
+  const [g0, p0] = await both(db.getAll(gameRef, privRef));
+  let game = g0, priv = (p0.data() ?? {}) as GamePrivate;
+  if (game.exists && !inStep(game, p0)) {
+    // With the game read in the same transaction, a save landing meanwhile can't leave endedAt out of step.
+    [game, priv] = await db.runTransaction(async (tx) => {
+      const [g, q] = await both(tx.getAll(gameRef, privRef));
+      const cur = (q.data() ?? {}) as GamePrivate;
+      if (!g.exists || inStep(g, q)) return [g, cur] as const;
+      const endedAt = g.get("state.phase") === "END" ? Date.now() : undefined;
+      tx.set(privRef, { endedAt: endedAt ?? FieldValue.delete(), ...(g.get("deleteAt") ? { deleteAt: g.get("deleteAt") } : {}) }, { merge: true });
+      return [g, { ...cur, endedAt }] as const;
+    });
+  }
   if (!game.exists) return;
-  return { factions: Object.keys(game.get("factions") ?? {}), over: game.get("state.phase") === "END", deleteAt: game.get("deleteAt") as Timestamp | undefined };
+  const ended = game.get("state.phase") === "END";
+  return { game, priv, ended, endedAt: priv.endedAt, open: dmsOpen(ended, priv.endedAt) };
+}
+
+export async function gameInfo(gameId: string) {
+  const s = await endState(gameId);
+  if (!s) return;
+  return { factions: Object.keys(s.game.get("factions") ?? {}), over: s.ended, open: s.open, deleteAt: s.game.get("deleteAt") as Timestamp | undefined };
 }
 
 // Everything this seat has sent or received (one read per other seat).
@@ -25,7 +57,7 @@ export async function readSeat(gameId: string, me: string, factions: string[]): 
   return (await db.getAll(...refs)).flatMap((s) => (s.exists ? linesOf(s.data() as Stored) : []));
 }
 
-// Every conversation in a game, oldest first. Callers only use it for a finished game.
+// Every conversation in a game, oldest first. Callers only use it once the messages are open (endState).
 export async function readAll(gameId: string): Promise<Line[]> {
   const db = await getFirestoreAdmin();
   const snap = await db.collection("forkMessages").where("gameId", "==", gameId).get();

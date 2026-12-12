@@ -109,25 +109,40 @@ talk over the table in public, and only secrets go to a DM.
 
 - **During the game:** only the two seats in a conversation can read it. Not the other
   players, not the game document, the log, the replay, the download or Discord.
-- **When the game ends** (phase END): every conversation is readable by any phone that holds
-  a seat key for the game (any seat, claimed on that phone), in the sheet's "All messages"
-  view in time order. A person with only the game code and no key still can't; but at that
-  point a free seat can be claimed, which is how the code alone has always worked. This is
-  deliberate: Shawn wanted them open at the end and will decide later if that is too
-  invasive. To close them again, change `readSeat`/`readAll` use in
-  `app/api/fork/messages/[gameId]/route.ts`.
-- **The export:** the permanent copy (`exportGame.ts`) includes a `messages` list only when
-  the game is in END, so a game exported mid-way never carries DMs. A finished game exports
-  when it ends and again if it changes (a photo too), so its DMs are in the permanent file
-  from then on. Downloading it in the app (`/api/fork/download/<gameId>`, Table tab, "Download
-  the export") keeps the list only for a phone whose seat key opens a seat in the game, the
-  same rule as "All messages"; anyone else gets the file without it.
+- **Once the game has been over for 10 minutes** (phase END, `DM_OPEN_GRACE_MS` in
+  `src/fork/dms/model.ts`; the 10 minutes are the run's assumed choice, Shawn may change
+  `DM_OPEN_GRACE_MS`): every conversation is readable by any phone that holds a seat key
+  for the game (any seat, claimed on that phone), in the sheet's "All messages" view in time
+  order. A person with only the game code and no key still can't; but at that point a free
+  seat can be claimed, which is how the code alone has always worked. Opening them at the
+  end is deliberate: Shawn wanted them open and will decide later if that is too invasive.
+  To close them again, change `readSeat`/`readAll` use in `app/api/fork/messages/[gameId]/route.ts`.
+- **Why the wait:** without it, anyone with a seat could end the game, read every
+  conversation and go straight back to the game (and a mis-tapped End did the same to every
+  phone with Messages open). The server keeps `forkPrivate/<gameId>.endedAt`, its own time
+  when it first saw the game over; `endState` in `src/fork/server/messages.ts` keeps it in
+  step with the live phase (set at END, removed otherwise), run by `afterUpdate.ts` after
+  every save and by every reader, so a reader that finds END without it starts the wait then.
+  Messages are open only while the game is in END and `endedAt` is 10 minutes old. Going
+  back to the game closes them again; the next end starts a new wait. The GET's `over` means
+  "open". Sending stays refused from the moment the game ends. The game-over screen says when
+  they open ("in about N minutes", counted from the END_GAME log entry), the End confirm
+  says they will, and "Back to the game" asks first.
+- **The export:** the permanent copy (`exportGame.ts`) includes a `messages` list only while
+  they are open, and `forkPrivate.exportedMessages` remembers whether the file holds them. A
+  game exports when it ends (without them), and again when they open: a timer in
+  `afterUpdate.ts` (lost on a restart), the daily job, or a download, whichever comes first.
+  It exports again if it changes (a photo too). If the game goes back on after they opened,
+  `afterUpdate` exports at once without them, so the app and the file agree. Downloading it
+  in the app (`/api/fork/download/<gameId>`, Table tab, "Download the export") keeps the list
+  only while they are open and for a phone whose seat key opens a seat in the game, the same
+  rule as "All messages"; anyone else gets the file without it.
 
 ## What is private, and what is not
 
-Private: a seat's notes and sketches, its direct messages (until the game ends), and the seat's key and PIN hashes. They are not in
+Private: a seat's notes and sketches, its direct messages (until the game has been over for 10 minutes), and the seat's key and PIN hashes. They are not in
 the game document, the log, the replay, the download (`/api/<id>/download`) or the Discord
-posts. The daily export (`src/fork/server/exportGame.ts`) copies the game and its log, plus the direct messages of a finished game.
+posts. The daily export (`src/fork/server/exportGame.ts`) copies the game and its log, plus the direct messages once they are open.
 
 Not private:
 

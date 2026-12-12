@@ -30,6 +30,8 @@ export type GamePrivate = {
   exportedAt?: number;
   seats?: Record<string, SeatRecord>; // factionId -> who holds the seat (seats.ts); hashes only
   exportedUpdate?: number; // the game's lastUpdate when it was exported
+  exportedMessages?: boolean; // the last export holds the direct messages
+  endedAt?: number; // server time the game was first seen over; unset while it isn't (endState in messages.ts)
 };
 
 export async function privateRef(gameId: string) {
