@@ -36,6 +36,8 @@ const nameOf = (d: TfDraft, p: number) => (Number.isInteger(p) && p >= 0 && p < 
 
 const ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 const makeId = () => Array.from({ length: 6 }, () => ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]).join("");
+// Council Keleres' private seed (TfSecret.keleresSeed).
+const newKeleresSeed = () => randomBytes(16).toString("hex");
 const shuffled = <T,>(xs: T[]) => { const out = [...xs]; for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j]!, out[i]!]; } return out; };
 
 function checkRules(x: unknown): TfRules {
@@ -94,7 +96,7 @@ export async function createTfDraft(body: Record<string, unknown>) {
     packs: packCount ? makePacks(packCount, rules.keleres, seed) : [],
     kings: [...KINGS], seed, victoryPoints: body.victoryPoints === 14 ? 14 : 10, log: [], updatedAt: Date.now(),
   };
-  const secret: TfSecret = { dealt: rules.cards === "pass" ? deal(n, rules.keleres, Math.random) : [], staged: {}, keleresSeed: randomBytes(16).toString("hex") };
+  const secret: TfSecret = { dealt: rules.cards === "pass" ? deal(n, rules.keleres, Math.random) : [], staged: {}, keleresSeed: newKeleresSeed() };
   const ref = db.collection(DRAFTS).doc(id);
   const batch = db.batch();
   batch.set(ref, { ...toStored(draft), deleteAt: Timestamp.fromDate(deleteAt) });
@@ -109,7 +111,7 @@ async function read(tx: FirebaseFirestore.Transaction, id: string) {
   const hands = ref.collection(PRIVATE).doc("hands");
   const [snap, secretSnap] = await Promise.all([tx.get(ref), tx.get(hands)]);
   if (!snap.exists || !isTfDraft(snap.data() as { format?: string })) throw new TfDraftError(404, "No Twilight's Fall draft with that code.");
-  return { ref, hands, d: fromStored(snap.data() as StoredTfDraft), secret: secretFromStored((secretSnap.data() ?? { dealt: [], staged: {} }) as StoredTfSecret) };
+  return { ref, hands, handsExist: secretSnap.exists, d: fromStored(snap.data() as StoredTfDraft), secret: secretFromStored((secretSnap.data() ?? { dealt: [], staged: {} }) as StoredTfSecret) };
 }
 
 // An action's fields as the phone sent them, each checked for its type before
@@ -147,7 +149,12 @@ export async function changeTfDraft(id: string, body: Record<string, unknown>, s
   const checked = checkAction(body);
   const db = await getFirestoreAdmin();
   return db.runTransaction(async (tx) => {
-    const { ref, hands, d, secret } = await read(tx, id);
+    const { ref, hands, handsExist, d, secret: stored } = await read(tx, id);
+    // A draft made before Keleres had a private seed gets one now, before
+    // anything draws from it, and keeps it: otherwise its draw would come from
+    // the public seed, which anyone can work out.
+    const seeded = handsExist && !d.gameId && !stored.keleresSeed;
+    const secret = seeded ? { ...stored, keleresSeed: newKeleresSeed() } : stored;
     if ((checked.action === "secret" || checked.action === "home") && !seatOpens(secret, seatKey, checked.player)) throw new TfDraftError(403, `Enter ${nameOf(d, checked.player)}'s PIN on this phone to pick for them.`, { needKey: true });
     if (checked.action !== "secret" && body.seen !== d.log.length) throw new TfDraftError(409, "Someone picked since. The draft has been updated; check it and try again.");
     if (checked.action === "undo" && d.creating) throw new TfDraftError(409, "The game is being created.");
@@ -159,7 +166,8 @@ export async function changeTfDraft(id: string, body: Record<string, unknown>, s
     const r = apply(d, secret, a);
     if ("problem" in r) throw new TfDraftError(409, r.problem, r.staged ? { staged: true } : undefined);
     tx.update(ref, { log: r.log, updatedAt: Date.now() });
-    if (JSON.stringify(r.secret) !== JSON.stringify(secret)) tx.update(hands, { staged: r.secret.staged });
+    const restaged = JSON.stringify(r.secret.staged) !== JSON.stringify(secret.staged);
+    if (restaged || seeded) tx.update(hands, { ...(restaged ? { staged: r.secret.staged } : {}), ...(seeded ? { keleresSeed: secret.keleresSeed } : {}) });
     return { log: r.log.length };
   });
 }

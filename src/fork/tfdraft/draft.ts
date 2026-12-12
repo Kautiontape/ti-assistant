@@ -76,7 +76,7 @@ export interface TfDraft {
 export interface TfSecret {
   dealt: string[][]; // rulebook: each player's 3 dealt cards
   staged: Partial<Record<SecretStep, Record<string, string>>>;
-  keleresSeed?: string; // seeds Council Keleres' draw; drafts made before it use the public seed
+  keleresSeed?: string; // seeds Council Keleres' draw; a draft made before it gets one on its next change (server.ts)
   seats?: Record<string, SeatRecord>; // seat keys by player index (seats.ts)
 }
 
