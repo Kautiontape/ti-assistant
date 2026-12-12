@@ -11,7 +11,8 @@ import { DatabaseFnsContext } from "../../context/contexts";
 import { useActionLog, useAgendas, useGameId, useViewOnly } from "../../context/dataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
-import { ACTION_TURN_BOUNDARIES, TURN_BOUNDARIES } from "../../util/api/actionLog";
+import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
+import { eventKey } from "../actions/eventKey";
 import { updateGameData } from "../../util/api/handler";
 import { getOppositeHandler } from "../../util/api/opposite";
 import { getHandler } from "../../util/api/gameLog";
@@ -71,6 +72,18 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       // A Follow/Skip that arrives after End turn must not land on the next player's card.
       const card = (turn.find((x) => x.data.action === "SELECT_ACTION")?.data as { event?: { action?: string } } | undefined)?.event?.action;
       return { phase: state.phase, active: state.activeplayer, ...(card ? { card } : {}) };
+    }
+    case "CAST_VOTES":
+    case "PLAY_RIDER": {
+      // The faction's vote (or the rider) as this phone shows it; another phone's newer one refuses this write.
+      // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
+      const since: ActionLog = [];
+      if (state.phase === "ACTION") { for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; since.push(x); } }
+      else since.push(...getCurrentTurnLogEntries(log).reverse());
+      const ev = e.event as { faction?: string; rider?: string };
+      const now = since.find((x) => x.data.action === e.action && (e.action === "CAST_VOTES"
+        ? (x.data.event as { faction?: string }).faction === ev.faction : (x.data.event as { rider?: string }).rider === ev.rider));
+      return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null };
     }
     case "START_COMBAT":
       return { noCombat: true };

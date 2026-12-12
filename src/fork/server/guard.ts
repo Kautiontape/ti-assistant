@@ -7,6 +7,7 @@ import "server-only";
 import type { DocumentData, DocumentReference, Transaction } from "firebase-admin/firestore";
 import { getForkHandler } from "../actions/registry";
 import { hasTarget } from "../actions/target";
+import { eventKey } from "../actions/eventKey";
 
 export type Expect = {
   phase?: Phase; // the phase this write ends or acts in
@@ -18,6 +19,7 @@ export type Expect = {
   newest?: number; // UNDO (and /play's own undos of a resolve): the server time of the entry the phone means to undo
   agendaNum?: number; // RESOLVE_AGENDA: the agenda the phone showed (1 or 2); resolving it in the agenda phase moves on to the next
   unresolved?: AgendaId; // RESOLVE_AGENDA: the phone showed this agenda not resolved yet (Executive Order doesn't move agendaNum)
+  prior?: string | null; // CAST_VOTES / PLAY_RIDER: the faction's vote (or the rider) the phone showed, as eventKey(), null for none
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
 };
 
@@ -66,6 +68,16 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   if (ex.openCombat && !(await combatOpen(t, gameRef, turn))) throw new ForkConflict("no combat is open");
   if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`the game is on agenda ${s.agendaNum}, not ${ex.agendaNum}`);
   if (ex.unresolved && gameData.agendas?.[ex.unresolved]?.resolved) throw new ForkConflict(`${ex.unresolved} is already resolved`);
+  if (ex.prior !== undefined && (data.action === "CAST_VOTES" || data.action === "PLAY_RIDER")) {
+    // Two phones writing the same faction's vote (or the same rider): the one that didn't see the other's is refused.
+    const vote = data.action === "CAST_VOTES";
+    const ev = data.event as { faction?: string; rider?: string };
+    const same = (e: ActionLogEntry<GameUpdateData>) => e.data.action === data.action
+      && (vote ? (e.data.event as { faction?: string }).faction === ev.faction : (e.data.event as { rider?: string }).rider === ev.rider);
+    const now = turn.filter(same).at(-1);
+    const key = now ? eventKey((now.data as { event?: unknown }).event) : null;
+    if (key !== ex.prior) throw new ForkConflict(vote ? `${ev.faction}'s vote was changed on another phone just before this` : `the ${ev.rider} was changed on another phone just before this`);
+  }
   if (ex.newest !== undefined) {
     const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(1));
     const at = newest.docs[0]?.get("timestampMillis");
