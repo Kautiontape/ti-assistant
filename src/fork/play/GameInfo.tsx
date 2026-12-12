@@ -134,8 +134,12 @@ function SpeakerSection({ ctx }: { ctx: Ctx }) {
   const strategyCards = useStrategyCards();
   const order = useOrderedFactionIds("MAP");
   const [pick, setPick] = useState<Optional<FactionId>>();
+  // A pick goes stale when another phone makes that player the speaker.
+  const chosen = pick && pick !== speaker ? pick : undefined;
   const picked = Object.values(strategyCards).some((c) => !!c?.faction);
   const blocked = phase === "END" ? "The game is over." : phase === "STRATEGY" && picked ? "The speaker can't change once strategy cards are being picked." : undefined;
+  // Nor does it outlive the section being blocked.
+  useEffect(() => { if (blocked) setPick(undefined); }, [blocked]);
   const confirm = async (to: FactionId) => {
     if (await w.write([Events.SetSpeakerEvent(to)], `${short(to)} is the speaker (changed by hand)`)) setPick(undefined);
   };
@@ -148,12 +152,12 @@ function SpeakerSection({ ctx }: { ctx: Ctx }) {
         </>
       ) : (
         <>
-          <Choices label="Speaker" value={pick} onChange={(v) => setPick(v as FactionId)}
+          <Choices label="Speaker" value={chosen} onChange={(v) => setPick(v as FactionId)}
             options={order.map((id) => ({ value: id as string, disabled: id === speaker, note: id === speaker ? "speaker" : undefined, label: <Chip faction={id} factions={factions} short={short} small player={false} /> }))} />
-          {pick && pick !== speaker ? (
+          {chosen ? (
             <>
-              <p className={kit.confirm}>Make {short(pick)} the speaker instead of {short(speaker)}? It changes the turn order.</p>
-              <Button kind="primary" block disabled={w.pending} onClick={() => confirm(pick)}>Confirm</Button>
+              <p className={kit.confirm}>Make {short(chosen)} the speaker instead of {short(speaker)}? It changes the turn order.</p>
+              <Button kind="primary" block disabled={w.pending} onClick={() => confirm(chosen)}>Confirm</Button>
             </>
           ) : null}
         </>
