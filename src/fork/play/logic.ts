@@ -332,13 +332,14 @@ export const RIDERS = ["Galactic Threat", "Leadership Rider", "Diplomacy Rider",
 
 // The riders `faction` may still play this agenda: each rider once, Keleres Rider
 // only with the Keleres in the game (and not by them), Galactic Threat only by the
-// Nekro Virus, Sanction with Codex I.
-export function ridersFor(faction: FactionId, currentTurn: ActionLog, factions: Partial<Record<FactionId, Faction>>, options: Options) {
+// Nekro Virus and only in the agenda phase (not Executive Order, which runs in the
+// action phase), Sanction with Codex I. `phase` is the game state's phase.
+export function ridersFor(faction: FactionId, currentTurn: ActionLog, factions: Partial<Record<FactionId, Faction>>, options: Options, phase: string) {
   const played = getPlayedRiders(currentTurn);
   const secrets = getPromissoryTargets(currentTurn, "Political Secret");
   return RIDERS.filter((rider) => {
     if (rider === "Keleres Rider" && (faction === "Council Keleres" || !factions["Council Keleres"])) return false;
-    if (rider === "Galactic Threat" && (faction !== "Nekro Virus" || secrets.includes("Nekro Virus"))) return false;
+    if (rider === "Galactic Threat" && (phase !== "AGENDA" || faction !== "Nekro Virus" || secrets.includes("Nekro Virus"))) return false;
     if (rider === "Sanction" && !options.expansions.includes("CODEX ONE")) return false;
     return !played.some((p) => p.rider === rider);
   });
