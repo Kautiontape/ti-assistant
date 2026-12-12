@@ -121,7 +121,13 @@ and `app/api/fork/tfdraft/`) adds no seam. Its drafts are `forkDrafts`
 documents with `format: "twilightsFall"`, so the existing read rule and TTL
 cover them. Dealt hands and secret picks sit in `forkDrafts/{id}/private/hands`,
 which no rule lets a browser read; the API hands each player their own cards
-and deletes the document when the game is created. If an upstream merge
+and deletes the document when the game is created. That document also holds
+the draft's seat keys (`seats`, `src/fork/tfdraft/seats.ts`) and the server-only
+seed for Council Keleres' draw. A phone claims a seat with
+`POST {action: "claim", player}` for a key and a 6-digit PIN (a taken seat
+needs its PIN, as /play's seats do; see `seats-and-notes.md`) and sends the key
+as `X-Seat-Key` to read that seat's hand and make its secret and home picks.
+Public picks and undo stay open to anyone. If an upstream merge
 breaks it, look at:
 
 - Upstream's `create-game` route, called in-process as the Milty draft does,
