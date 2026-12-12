@@ -30,11 +30,11 @@ Checked on 2026-10-26 with `git fetch upstream` and `git ls-remote upstream`.
 3. **Land `play/design-language` on `ktn` before the next upstream merge.**
    The sync job merges into `ktn`, which is 114 commits behind this branch. Its
    "files both sides changed" list compares against `ktn`, so until this branch
-   is on `ktn`, it misses seams S4 and S7 to S9 (`ktn` has only S1 to S3),
+   is on `ktn`, it misses seams S4 and S7 to S10 (`ktn` has only S1 to S3),
    and the PR's build doesn't cover `/play`, `/draft` or `/draft/tf`.
 4. **When upstream does move**, review the sync PR as follows:
    - The upstream files this branch edits are exactly the seams S1 to S4 and
-     S7 to S9 in [the seams table](README.md#seams) (12 files; checked with
+     S7 to S10 in [the seams table](README.md#seams) (12 files; checked with
      `git diff --name-only 5c34942 play/design-language`). Any of them in the
      PR's overlap list needs its seam re-applied by hand, keeping the
      `ktn seam` markers.

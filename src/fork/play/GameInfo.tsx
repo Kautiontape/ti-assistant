@@ -1,8 +1,8 @@
 "use client";
 // The game itself, on the Table tab: its code, a link and QR code to join this
 // screen, and the settings upstream keeps in its header's settings dialog
-// (victory points, player names and colours). Upstream's share and QR point at
-// its own pages; these point at /play.
+// (victory points, player names and colours). These point at /play, as
+// upstream's QR button does in this fork (seam S10).
 import QRCode from "qrcode";
 import { use, useEffect, useState } from "react";
 import { useIntl } from "react-intl";
@@ -13,12 +13,13 @@ import { useUpdateFaction } from "../../util/api/updateFaction";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, pcolor, RowLink, Rows, Sheet as KitSheet, Stepper } from "../ui/kit";
 import { DiscordSection } from "./DiscordSettings";
+import { forkJoinUrl } from "./joinUrl";
 
 // The address to join this game's /play screen. NEXT_PUBLIC_BASE_URL (seam S3)
 // wins over the page's own origin, as for upstream's QR codes.
 function useJoinUrl(gameId: string) {
   const [url, setUrl] = useState("");
-  useEffect(() => setUrl(`${process.env.NEXT_PUBLIC_BASE_URL || window.location.origin}/play/${gameId}`), [gameId]);
+  useEffect(() => setUrl(forkJoinUrl(process.env.NEXT_PUBLIC_BASE_URL || window.location.origin, gameId)), [gameId]);
   return url;
 }
 
