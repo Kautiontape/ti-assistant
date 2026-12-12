@@ -6,9 +6,13 @@
 import QRCode from "qrcode";
 import { use, useEffect, useState } from "react";
 import { DatabaseFnsContext } from "../../context/contexts";
-import { useOptions, useViewOnly } from "../../context/dataHooks";
+import { useOptions, useStrategyCards, useViewOnly } from "../../context/dataHooks";
+import { useOrderedFactionIds } from "../../context/gameDataHooks";
+import { usePhase, useSpeaker } from "../../context/stateDataHooks";
+import { Events } from "../../util/api/events";
 import { useChangeOption } from "../../util/api/changeOption";
 import { useUpdateFaction } from "../../util/api/updateFaction";
+import { Optional } from "../../util/types/types";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, pcolor, RowLink, Rows, Sheet as KitSheet, Stepper } from "../ui/kit";
 import { DiscordSection } from "./DiscordSettings";
@@ -54,7 +58,7 @@ export function GameCard({ ctx }: { ctx: Ctx }) {
           <span className={kit.sub} style={{ wordBreak: "break-all", textAlign: "center" }}>{url}</span>
         </div>
       ) : null}
-      <Rows><RowLink onClick={() => open({ kind: "gameSettings" })} title="Game settings" detail="Victory points, player names and colours, Discord" /></Rows>
+      <Rows><RowLink onClick={() => open({ kind: "gameSettings" })} title="Game settings" detail="Victory points, speaker, player names and colours, Discord" /></Rows>
     </section>
   );
 }
@@ -113,9 +117,47 @@ export function GameSettingsSheet({ close, ctx }: { close: () => void; ctx: Ctx 
           </>
         ) : null}
       </div>
+      <SpeakerSection ctx={ctx} />
       <DiscordSection gameId={gameId} onLocked={() => open({ kind: "unlock" })}
         onSaved={(text) => ctx.w.setToast({ id: Date.now(), text })} onError={(text) => ctx.w.setToast({ id: Date.now(), text, tone: "error" })} />
       <Button block onClick={close}>Done</Button>
     </KitSheet>
+  );
+}
+
+// A speaker change by hand, as upstream's footer allows: any phase but the end,
+// and in the strategy phase only before the first card is picked.
+function SpeakerSection({ ctx }: { ctx: Ctx }) {
+  const { factions, short, w } = ctx;
+  const phase = usePhase();
+  const speaker = useSpeaker();
+  const strategyCards = useStrategyCards();
+  const order = useOrderedFactionIds("MAP");
+  const [pick, setPick] = useState<Optional<FactionId>>();
+  const picked = Object.values(strategyCards).some((c) => !!c?.faction);
+  const blocked = phase === "END" ? "The game is over." : phase === "STRATEGY" && picked ? "The speaker can't change once strategy cards are being picked." : undefined;
+  const confirm = async (to: FactionId) => {
+    if (await w.write([Events.SetSpeakerEvent(to)], `${short(to)} is the speaker (changed by hand)`)) setPick(undefined);
+  };
+  return (
+    <div className={kit.section}>
+      {blocked ? (
+        <>
+          <p className={kit.label}>Speaker</p>
+          <p className={kit.sub}>{blocked}</p>
+        </>
+      ) : (
+        <>
+          <Choices label="Speaker" value={pick} onChange={(v) => setPick(v as FactionId)}
+            options={order.map((id) => ({ value: id as string, disabled: id === speaker, note: id === speaker ? "speaker" : undefined, label: <Chip faction={id} factions={factions} short={short} small player={false} /> }))} />
+          {pick && pick !== speaker ? (
+            <>
+              <p className={kit.confirm}>Make {short(pick)} the speaker instead of {short(speaker)}? It changes the turn order.</p>
+              <Button kind="primary" block disabled={w.pending} onClick={() => confirm(pick)}>Confirm</Button>
+            </>
+          ) : null}
+        </>
+      )}
+    </div>
   );
 }
