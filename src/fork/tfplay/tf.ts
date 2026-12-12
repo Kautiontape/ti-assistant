@@ -33,10 +33,14 @@ export function inauguralProgress(counts: Partial<Record<SpliceType, number>>, t
 // The strategy cards that start a splice, and its type.
 export const SPLICE_CARDS: Partial<Record<string, SpliceType>> = { Noctis: "GENOME", Calamitas: "UNIT_UPGRADE", Magus: "ABILITY" };
 
-// Following Noctis or Magus joins the splice; reopening the secondary leaves it
-// (upstream's AllSecondaries in StrategicActions/Noctis.tsx). Calamitas'
-// follower may use home-system PRODUCTION instead, so they join by hand.
-const JOIN_ON_FOLLOW = new Set(["Noctis", "Magus"]);
+// Following Noctis, Calamitas or Magus joins the splice; reopening the
+// secondary leaves it (upstream's AllSecondaries in StrategicActions/Noctis.tsx).
+// Calamitas' follower may use PRODUCTION in their home system instead of the
+// splice (upstream: a "Participate" toggle per follower in Calamitas.tsx); that
+// follower switches the splice off in the splice sheet or splice card before
+// cards are turned up. Assumed decision (G27, nobody to ask): most followers
+// splice, so joining on follow saves the common case a tap.
+const JOIN_ON_FOLLOW = new Set(["Noctis", "Calamitas", "Magus"]);
 export function followEvents(card: string, faction: FactionId): GameUpdateData[] {
   return [...(JOIN_ON_FOLLOW.has(card) ? [Events.JoinSpliceEvent(faction)] : []), Events.MarkSecondaryEvent(faction, "DONE")];
 }

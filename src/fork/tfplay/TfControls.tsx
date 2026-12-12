@@ -26,7 +26,7 @@ export function TfCardControls({ card, active, ctx }: { card: string; active: Fa
     return (
       <div style={{ display: "grid", gap: 8 }}>
         <SpliceButton type={splice} initiator={active} ctx={ctx} primary />
-        <p className={kit.sub}>{card === "Noctis" ? "Then ready up to 2 planets at the table." : card === "Calamitas" ? "Then use PRODUCTION in 1 system at the table." : "Others join by following the secondary."}</p>
+        <p className={kit.sub}>{card === "Noctis" ? "Then ready up to 2 planets at the table." : card === "Calamitas" ? "Then use PRODUCTION in 1 system at the table; followers join the splice by following, and one who uses PRODUCTION at home instead switches it off in the splice." : "Others join by following the secondary."}</p>
       </div>
     );
   }
