@@ -22,6 +22,10 @@ bucket is private, and the app's routes read it back.
   re-encodes it with sharp (which also drops EXIF, location included), makes
   the thumbnail, and refuses anything that isn't an image, or is over 15 MB or
   25 megapixels. Anyone who can change the game can add or delete a photo.
+  The server takes at most two uploads at once and asks the rest to try
+  again. Listing and deleting photos need the game; once it has expired the
+  files stay in the bucket and only the export points to them. Photo posts to
+  Discord are skipped while 4 are already waiting.
 - **Exports** (`src/fork/server/exportGame.ts`): written after the save that
   ends the game (seam S9), and by the daily cron (`/api/fork/export`, cron
   header only, blocked by nginx) for every game changed since its last export.

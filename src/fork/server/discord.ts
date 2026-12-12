@@ -382,7 +382,21 @@ export async function changeDiscord(id: string, change: { on?: boolean; events?:
   });
 }
 
+// Each photo post waits in the game's lock and the webhook's queue holding its
+// JPEG; past 4 pending, skip the post (the photo is still saved). MEDIA-2.
+const gp = globalThis as typeof globalThis & { __forkDiscordPhotoPosts?: { n: number } };
+const photoPosts = (gp.__forkDiscordPhotoPosts ??= { n: 0 });
 export async function postPhoto(id: string, meta: PhotoMeta, jpeg: Buffer) {
+  if (photoPosts.n >= 4) return console.log(`discord photo: skipped ${id} ${meta.id}, 4 posts already waiting`);
+  photoPosts.n++;
+  try {
+    return await postPhotoNow(id, meta, jpeg);
+  } finally {
+    photoPosts.n--;
+  }
+}
+
+function postPhotoNow(id: string, meta: PhotoMeta, jpeg: Buffer) {
   return withGameLock(id, async () => {
     const st = discordState((await readPrivate(id)).discord);
     const base = webhookUrl(st);
