@@ -255,13 +255,23 @@ const gone = (e: unknown) => e instanceof DiscordError && e.status === 404 && /"
 async function ensureThread(id: string, st: DiscordState, base: string, v: NonNullable<View>) {
   if (st.threadId !== undefined) return;
   try {
-    const m = await send(base, opener(id, v), { threadName: threadName(id, v) });
-    st.threadId = m.channel_id;
+    try {
+      const m = await send(base, opener(id, v), { threadName: threadName(id, v) });
+      st.threadId = m.channel_id;
+    } catch (e) {
+      // Only "can't make threads here" means a text channel.
+      if (!(e instanceof DiscordError) || e.status !== 400 || !/"code":\s*220003\b/.test(e.body)) throw e;
+      await send(base, opener(id, v), {});
+      st.threadId = "";
+    }
   } catch (e) {
-    // Only "can't make threads here" means a text channel; any other 400 (too long, say) is thrown, not retried.
-    if (!(e instanceof DiscordError) || e.status !== 400 || !/"code":\s*220003\b/.test(e.body)) throw e;
-    await send(base, opener(id, v), {});
-    st.threadId = "";
+    // Any other refusal (a 400 for too long, say) would come back on every
+    // save, each rebuilding the game: stop posts until settings are saved (review NEW-SEC-5).
+    if (!transient(e) && !gone(e)) {
+      st.error = "Discord refused this game's first post. Check the player names, then save the Discord settings to try again.";
+      await save(id, st);
+    }
+    throw e;
   }
   await save(id, st);
 }
