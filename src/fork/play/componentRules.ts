@@ -2,6 +2,7 @@
 // ComponentActions file it names.
 import { getClaimedPlanets } from "../../util/actionLog";
 import { hasTech } from "../../util/api/techs";
+import { applyAllPlanetAttachments } from "../../util/planets";
 import { ActionLog, Optional } from "../../util/types/types";
 
 // Dannel of the Tenth / Blessing of the Yin (DannelOfTheTenth.tsx): any planet
@@ -22,4 +23,16 @@ export function dannelPlanets(planets: Partial<Record<PlanetId, Planet>>, factio
 export function visionariaCopies(factions: Partial<Record<FactionId, Faction>>, tech: Optional<Tech>): FactionId[] | undefined {
   const deepwrought = factions["Deepwrought Scholarate"];
   return deepwrought && !hasTech(deepwrought, tech) ? [deepwrought.id] : undefined;
+}
+
+// Stellar Converter / Conventions of War Abandoned (PurgePlanet.tsx): any planet
+// but an ocean or space station, judged with its attachments (a Nano-Forged
+// planet is legendary); Stellar Converter also spares home planets, legendary
+// planets and Mecatol Rex. Planets already purged aren't offered.
+export function purgeTargets(planets: Partial<Record<PlanetId, Planet>>, attachments: Partial<Record<AttachmentId, Attachment>>, played: string): Planet[] {
+  const list = applyAllPlanetAttachments(Object.values(planets).filter((p): p is Planet => !!p), attachments);
+  return list.filter((p) => {
+    if (p.attributes.includes("ocean") || p.attributes.includes("space-station") || p.state === "PURGED") return false;
+    return played !== "Stellar Converter" || (!p.home && !p.attributes.includes("legendary") && p.id !== "Mecatol Rex");
+  });
 }

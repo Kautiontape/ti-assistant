@@ -16,7 +16,7 @@ import { Dannel, PlanetaryRigs, Transpose, Unravel } from "./ComponentMore";
 import ExecutiveOrder from "./ExecutiveOrder";
 import { MapTileFollowUp, MAP_TILE_COMPONENTS } from "./MapTiles";
 import { CardControls } from "./NowCards";
-import { visionariaCopies } from "./componentRules";
+import { purgeTargets, visionariaCopies } from "./componentRules";
 import { TfComponentFollowUp, TF_COMPONENTS } from "../tfplay/TfComponents";
 import type { Ctx } from "./ui";
 import { Button, CardTag, Chip, Choices, kit, RowAction, RowLink, Rows } from "../ui/kit";
@@ -186,12 +186,14 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
 function PlanetFollowUp({ played, active, ctx }: { played: string; active: FactionId; ctx: Ctx }) {
   const { short, w } = ctx;
   const planets = usePlanets();
+  const attachments = useAttachments();
   const [q, setQ] = useState("");
-  const list = Object.values(planets).filter((p): p is Planet => !!p);
+  // Judged with attachments, as upstream does (a Nano-Forged planet is legendary).
+  const list = applyAllPlanetAttachments(Object.values(planets).filter((p): p is Planet => !!p), attachments);
   const ocean = (p: Planet) => p.attributes.includes("ocean"), station = (p: Planet) => p.attributes.includes("space-station");
   const purge = played === "Stellar Converter" || played === "Conventions of War Abandoned";
   const targets = purge
-    ? list.filter((p) => !ocean(p) && !station(p) && p.state !== "PURGED" && (played !== "Stellar Converter" || (!p.home && !p.attributes.includes("legendary") && p.id !== "Mecatol Rex")))
+    ? purgeTargets(planets, attachments, played)
     : list.filter((p) => p.owner === active && !p.home && !ocean(p) && !station(p) && !p.attributes.includes("synthetic")
       && (played === "Nano-Forge" ? !p.attributes.includes("legendary") : p.id !== "Mecatol Rex"));
   // Upstream's planet list leaves purged planets out, so this turn's purges come from the log.
