@@ -36,3 +36,13 @@ export function purgeTargets(planets: Partial<Record<PlanetId, Planet>>, attachm
     return played !== "Stellar Converter" || (!p.home && !p.attributes.includes("legendary") && p.id !== "Mecatol Rex");
   });
 }
+
+// Book of Latvinia (GainRelic.tsx's TechResearchSection, numTechs 2, only techs
+// without prerequisites): the ones researched this turn, and while fewer than 2,
+// the researchable ones without prerequisites, by name.
+export function latviniaTechs(researchable: Tech[], researchedThisTurn: Optional<Tech>[]): { researched: Tech[]; offered: Tech[] } {
+  const researched = researchedThisTurn.filter((t): t is Tech => !!t && t.prereqs.length === 0);
+  if (researched.length >= 2) return { researched, offered: [] };
+  const offered = researchable.filter((t) => t.prereqs.length === 0).sort((a, b) => a.name.localeCompare(b.name));
+  return { researched, offered };
+}

@@ -28,7 +28,7 @@ const TECH_GROUPS: [TechType | "OTHER", string][] = [
 // Upstream's getResearchableTechs (components/TechResearchSection), which isn't
 // exported: not owned, not purged, not another faction's, not already researched
 // this turn, and generic upgrades give way to the faction's own.
-function researchableTechs(currentTurn: ActionLog, techs: Partial<Record<TechId, Tech>>, faction: Optional<Faction>, factions: Ctx["factions"]) {
+export function researchableTechs(currentTurn: ActionLog, techs: Partial<Record<TechId, Tech>>, faction: Optional<Faction>, factions: Ctx["factions"]) {
   if (!faction) return [];
   const replaces: TechId[] = [];
   const researched = getResearchedTechs(currentTurn, faction.id);
