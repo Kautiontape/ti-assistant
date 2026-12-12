@@ -24,7 +24,8 @@ import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet
 
 const TECH_TYPE: Record<string, string> = { GREEN: "Biotic", BLUE: "Propulsion", YELLOW: "Cybernetic", RED: "Warfare", UPGRADE: "Unit upgrade" };
 // Upstream's unitOrder (StartingComponents.tsx) and its unit names (Strings.Units), lower-cased: [one, many].
-const UNIT_ORDER = ["Carrier", "Cruiser", "Destroyer", "Dreadnought", "Flagship", "War Sun", "Fighter", "Infantry", "Space Dock", "PDS"];
+// The fork adds Mech, which upstream's order lacks (it would sort first), after the infantry.
+const UNIT_ORDER = ["Carrier", "Cruiser", "Destroyer", "Dreadnought", "Flagship", "War Sun", "Fighter", "Infantry", "Mech", "Space Dock", "PDS"];
 const UNIT_NAME: Record<string, [string, string]> = {
   Carrier: ["carrier", "carriers"], Cruiser: ["cruiser", "cruisers"], Destroyer: ["destroyer", "destroyers"], Dreadnought: ["dreadnought", "dreadnoughts"],
   Fighter: ["fighter", "fighters"], Flagship: ["flagship", "flagships"], Infantry: ["infantry", "infantry"], Mech: ["mech", "mechs"],
@@ -107,7 +108,7 @@ export default function NowSetup(ctx: Ctx) {
         <details>
           <summary className={kit.sub} style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>On the board (not tracked)</summary>
           <p className={kit.sub}>
-            Build the galaxy and shuffle the decks. {tf ? "Everyone takes their starting units, planets and technologies." : "Everyone takes the starting units listed below, their home planets and starting technologies."}
+            Build the galaxy and shuffle the decks. {tf ? "Everyone takes their starting units, planets and technologies." : "Everyone takes the starting units listed below, their home planets and starting technologies."}{" "}
             Each player draws 2 secret objectives and keeps 1, then the secret deck is reshuffled. Draw 5 stage I and 5 stage II objectives.
           </p>
         </details>
