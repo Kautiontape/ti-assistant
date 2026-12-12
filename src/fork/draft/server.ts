@@ -95,12 +95,26 @@ export async function createDraft(body: Record<string, unknown>) {
   return id;
 }
 
+// A pick's fields as the phone sent them, each checked for its type before
+// anything else: a player number, a known kind, and a slice or position number
+// or a faction name. The stored pick is built from these alone, so a value of
+// another type (["Arborec"]) never reaches the "already taken" check or the draft.
+function checkPick(body: Record<string, unknown>): { player: number; kind: PickKind; value: number | string } {
+  const { player, kind, value } = body;
+  if (!(typeof player === "number" && Number.isInteger(player) && player >= 0)) throw new DraftError(400, "No such player.");
+  if (kind !== "slice" && kind !== "faction" && kind !== "position") throw new DraftError(400, "Unknown pick.");
+  const ok = kind === "faction" ? typeof value === "string" && value.length <= 60 : typeof value === "number" && Number.isInteger(value);
+  if (!ok) throw new DraftError(400, `That ${kind} isn't valid.`);
+  return { player, kind, value: value as number | string };
+}
+
 // Picks, undo and reroll each carry how many picks the phone had seen, so a
 // phone that's behind can't pick out of turn or undo someone else's pick.
 export async function changeDraft(id: string, body: Record<string, unknown>) {
   const db = await getFirestoreAdmin();
   const ref = db.collection(DRAFTS).doc(id);
   const factionIds = body.action === "reroll" ? await knownFactions() : new Set<string>();
+  const pick = body.action === "pick" ? checkPick(body) : undefined;
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new DraftError(404, "No draft with that code.");
@@ -109,11 +123,10 @@ export async function changeDraft(id: string, body: Record<string, unknown>) {
     if (d.gameId) throw new DraftError(409, "The game has already been created.");
     switch (body.action) {
       case "pick": {
-        const pick = { player: Number(body.player), kind: body.kind as PickKind, value: body.value as number | string };
-        if (!["slice", "faction", "position"].includes(pick.kind)) throw new DraftError(400, "Unknown pick.");
+        if (!pick || pick.player >= d.players.length) throw new DraftError(400, "No such player.");
         const problem = pickProblem(d, pick);
         if (problem) throw new DraftError(409, problem);
-        const entry: Pick = { ...pick, at: Date.now(), ...(typeof body.by === "number" ? { by: body.by } : {}) };
+        const entry: Pick = { player: pick.player, kind: pick.kind, value: pick.value, at: Date.now(), ...(typeof body.by === "number" ? { by: body.by } : {}) };
         tx.update(ref, { picks: [...d.picks, entry] });
         return { picks: d.picks.length + 1 };
       }

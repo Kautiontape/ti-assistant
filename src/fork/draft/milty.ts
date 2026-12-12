@@ -442,9 +442,9 @@ export function pickProblem(d: { order: number[]; picks: Pick[]; slices: string[
   if (up !== pick.player) return "It's someone else's pick.";
   if (holdings(d.picks, pick.player)[pick.kind] !== undefined) return `They already have a ${pick.kind}.`;
   if (d.picks.some((p) => p.kind === pick.kind && p.value === pick.value)) return "That's already taken.";
-  if (pick.kind === "slice" && !(typeof pick.value === "number" && pick.value >= 0 && pick.value < d.slices.length)) return "No such slice.";
-  if (pick.kind === "faction" && !d.factions.includes(String(pick.value))) return "That faction isn't in this draft.";
-  if (pick.kind === "position" && !(typeof pick.value === "number" && pick.value >= 0 && pick.value < d.order.length)) return "No such position.";
+  if (pick.kind === "slice" && !(Number.isInteger(pick.value) && (pick.value as number) >= 0 && (pick.value as number) < d.slices.length)) return "No such slice.";
+  if (pick.kind === "faction" && !(typeof pick.value === "string" && d.factions.includes(pick.value))) return "That faction isn't in this draft.";
+  if (pick.kind === "position" && !(Number.isInteger(pick.value) && (pick.value as number) >= 0 && (pick.value as number) < d.order.length)) return "No such position.";
 }
 
 // The map string with each drafted slice in its owner's wedge. Homes stay as

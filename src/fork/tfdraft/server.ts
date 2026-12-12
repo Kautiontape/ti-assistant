@@ -18,7 +18,7 @@ import { getFirestoreAdmin, getIntl } from "../../util/server";
 import { KINGS } from "./cards";
 import {
   apply, cardsOf, deal, fromStored, holding, homeOptions, isTfDraft, kingOf, makePacks, maxPacks, secretFromStored, secretOptions, secretToStored, status, toStored,
-  type Action, type SecretStep, type StoredTfDraft, type StoredTfSecret, type TfDraft, type TfRules, type TfSecret,
+  type Action, type SecretStep, type SnakeKind, type StoredTfDraft, type StoredTfSecret, type TfDraft, type TfRules, type TfSecret,
 } from "./draft";
 import { ANOMALIES, tileProblem, type DraftSystem } from "../draft/milty";
 import { boardLayout } from "./board";
@@ -112,27 +112,47 @@ async function read(tx: FirebaseFirestore.Transaction, id: string) {
   return { ref, hands, d: fromStored(snap.data() as StoredTfDraft), secret: secretFromStored((secretSnap.data() ?? { dealt: [], staged: {} }) as StoredTfSecret) };
 }
 
+// An action's fields as the phone sent them, each checked for its type before
+// anything else: a player number, a known kind or step, and a slice, seat or
+// pack number or a card or King name. The action is built from these alone, so
+// a value of another type (["Avarice Rex"]) never reaches the "already taken"
+// check or the log. `by` is added later, once it's checked against the key.
+const SNAKE_KINDS: SnakeKind[] = ["slice", "seat", "pack", "king"];
+const SECRET_STEPS: SecretStep[] = ["cards1", "cards2", "priority", "home"];
+const isName = (v: unknown): v is string => typeof v === "string" && v.length <= 60;
+function checkAction(body: Record<string, unknown>): Action {
+  if (body.action === "undo") return { action: "undo" };
+  if (body.action !== "pick" && body.action !== "home" && body.action !== "secret") throw new TfDraftError(400, "Unknown action.");
+  const player = body.player, value = body.value;
+  if (!(typeof player === "number" && Number.isInteger(player) && player >= 0)) throw new TfDraftError(400, "No such player.");
+  if (body.action === "pick") {
+    const kind = body.kind as SnakeKind;
+    if (!SNAKE_KINDS.includes(kind)) throw new TfDraftError(400, "Unknown pick.");
+    if (!(kind === "king" ? isName(value) : typeof value === "number" && Number.isInteger(value))) throw new TfDraftError(400, `That ${kind} isn't valid.`);
+    return { action: "pick", player, kind, value: value as number | string };
+  }
+  if (!isName(value)) throw new TfDraftError(400, "That card isn't valid.");
+  if (body.action === "home") return { action: "home", player, value };
+  const step = body.step as SecretStep;
+  if (!SECRET_STEPS.includes(step)) throw new TfDraftError(400, "Unknown step.");
+  return { action: "secret", player, step, value, ...(body.replace === true ? { replace: true } : {}) };
+}
+
 // Turn-based picks and undo carry how many log entries the phone had seen, so
 // a phone that's behind can't pick out of turn or undo someone else's pick.
 // Secret picks don't: everyone makes them at once. Secret and home picks act
 // on hidden cards, so they need the seat's key (seatKey, from X-Seat-Key),
 // checked before anything else so a refusal says nothing about the cards.
 export async function changeTfDraft(id: string, body: Record<string, unknown>, seatKey?: string) {
+  const checked = checkAction(body);
   const db = await getFirestoreAdmin();
   return db.runTransaction(async (tx) => {
     const { ref, hands, d, secret } = await read(tx, id);
-    if ((body.action === "secret" || body.action === "home") && !seatOpens(secret, seatKey, Number(body.player))) throw new TfDraftError(403, `Enter ${nameOf(d, Number(body.player))}'s PIN on this phone to pick for them.`, { needKey: true });
-    if (body.action !== "secret" && body.seen !== d.log.length) throw new TfDraftError(409, "Someone picked since. The draft has been updated; check it and try again.");
-    if (body.action === "undo" && d.creating) throw new TfDraftError(409, "The game is being created.");
+    if ((checked.action === "secret" || checked.action === "home") && !seatOpens(secret, seatKey, checked.player)) throw new TfDraftError(403, `Enter ${nameOf(d, checked.player)}'s PIN on this phone to pick for them.`, { needKey: true });
+    if (checked.action !== "secret" && body.seen !== d.log.length) throw new TfDraftError(409, "Someone picked since. The draft has been updated; check it and try again.");
+    if (checked.action === "undo" && d.creating) throw new TfDraftError(409, "The game is being created.");
     const by = typeof body.by === "number" ? { by: body.by } : {};
-    let a: Action;
-    switch (body.action) {
-      case "pick": a = { action: "pick", player: Number(body.player), kind: body.kind as Extract<Action, { action: "pick" }>["kind"], value: body.value as number | string, ...by }; break;
-      case "home": a = { action: "home", player: Number(body.player), value: String(body.value), ...by }; break;
-      case "secret": a = { action: "secret", player: Number(body.player), step: body.step as SecretStep, value: String(body.value), ...by, ...(body.replace === true ? { replace: true } : {}) }; break;
-      case "undo": a = { action: "undo" }; break;
-      default: throw new TfDraftError(400, "Unknown action.");
-    }
+    const a: Action = checked.action === "undo" ? checked : { ...checked, ...by };
     const r = apply(d, secret, a);
     if ("problem" in r) throw new TfDraftError(409, r.problem, r.staged ? { staged: true } : undefined);
     tx.update(ref, { log: r.log, updatedAt: Date.now() });
