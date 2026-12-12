@@ -34,6 +34,19 @@
   @media (min-width: 760px) {
     .split { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; max-width: 1180px; }
   }
+  // Map: the board, with search beside it; Log: the feed, with its newest change and filter beside it.
+  @media (min-width: 760px) {
+    .mapSplit { grid-template-columns: minmax(0, 672px) minmax(240px, 1fr); align-items: start; max-width: 1180px; }
+    .wideLog { max-width: 1060px; }
+    .log {
+      grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); grid-template-rows: auto auto auto 1fr; column-gap: 24px; align-items: start;
+      > * { grid-column: 2; }
+      > :first-child { grid-column: 1 / -1; }
+      > ul { grid-column: 1; grid-row: 2 / span 3; }
+    }
+  }
+  // Beside a docked sheet, under 1400px there's no room for the board and a column beside it.
+  @media (max-width: 1399px) { &[data-docked] .mapSplit { grid-template-columns: minmax(0, 1fr); } }
   // A sheet docked beside the screen (kit .dock) takes the right-hand column.
   &[data-docked] .main { max-width: none; margin: 0; padding-right: calc(var(--dock-w) + var(--gutter)); }
   // The expanded map spans both columns; a docked sheet sits over its right edge.

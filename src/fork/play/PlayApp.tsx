@@ -172,13 +172,13 @@ export default function PlayApp() {
           </div>
         </main>
       ) : null}
-      {tab === "table" ? <main className={styles.main}><TableTab {...ctx} /></main> : null}
+      {tab === "table" ? <main className={cx(styles.main, styles.split)}><TableTab {...ctx} /></main> : null}
       {tab === "map" ? (
-        <main className={cx(styles.main, dockInfo && mapBig && styles.mainFull)}>
+        <main className={cx(styles.main, dockInfo && mapBig ? styles.mainFull : styles.mapSplit)}>
           <MapTab {...ctx} big={dockInfo ? { on: mapBig, set: setMapBig } : undefined} />
         </main>
       ) : null}
-      {tab === "log" ? <main className={styles.main}><LogTab {...ctx} log={log} /></main> : null}
+      {tab === "log" ? <main className={cx(styles.main, styles.wideLog)}><LogTab {...ctx} log={log} /></main> : null}
 
       {w.toast ? (
         <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status">
@@ -298,8 +298,8 @@ function TableTab(ctx: Ctx) {
   const passed = usePassedFactionIds();
   const state = useGameState();
   const strategyCards = useStrategyCards();
-  return (
-    <>
+  const two = useMedia(TWO_COLUMNS);
+  const players = (
     <section className={kit.card} aria-label="Players">
       <p className={kit.eyebrow}><span>Players by points</span></p>
       <Rows flush>
@@ -316,17 +316,34 @@ function TableTab(ctx: Ctx) {
         ))}
       </Rows>
     </section>
-    <TurnOrderCard ctx={ctx} />
-    <ObjectivesCard ctx={ctx} />
-    <NotesCard ctx={ctx} />
-    <MessagesCard ctx={ctx} />
-    <GameCard ctx={ctx} />
+  );
+  const soFar = (
     <section className={kit.card} aria-label="The game so far">
       <Rows flush>
         <RowLink onClick={() => open({ kind: "results" })} title="How the game went" detail="Points and technology by round, the map by round, time per player" />
         <RowLink href={`/api/${ctx.gameId}/download`} download={`ti-game-${ctx.gameId}.json`} title="Download the game" detail="The setup, timers and full log as a JSON file" />
       </Rows>
     </section>
+  );
+  // On a tablet or wider: the game's state on the left; this game's notes, records
+  // and settings on the right. A phone keeps one list in this order.
+  if (two) {
+    return (
+      <>
+        <div className={styles.col}>{players}<TurnOrderCard ctx={ctx} /><ObjectivesCard ctx={ctx} /><LawsCard ctx={ctx} /><ClockCard ctx={ctx} /><ExpeditionCard ctx={ctx} /><TyrantCard ctx={ctx} /></div>
+        <div className={styles.col}><NotesCard ctx={ctx} /><MessagesCard ctx={ctx} /><GameCard ctx={ctx} />{soFar}<PhotosCard ctx={ctx} /></div>
+      </>
+    );
+  }
+  return (
+    <>
+    {players}
+    <TurnOrderCard ctx={ctx} />
+    <ObjectivesCard ctx={ctx} />
+    <NotesCard ctx={ctx} />
+    <MessagesCard ctx={ctx} />
+    <GameCard ctx={ctx} />
+    {soFar}
     <PhotosCard ctx={ctx} />
     <LawsCard ctx={ctx} />
     <ClockCard ctx={ctx} />
@@ -336,6 +353,9 @@ function TableTab(ctx: Ctx) {
   );
 }
 
+// Matches .split in play.module.scss.
+const TWO_COLUMNS = "(min-width: 760px)";
+
 function LogTab({ log, ...ctx }: Ctx & { log: ActionLog }) {
   const [who, setWho] = useState<string>("everyone");
   const order = useOrderedFactionIds("SPEAKER");
@@ -343,7 +363,7 @@ function LogTab({ log, ...ctx }: Ctx & { log: ActionLog }) {
   const rows = log.filter((e) => sentence(e, ctx.short, ctx.isFaction) && (who === "everyone" || ctx.subject(e) === who)).slice(0, 300);
   const roundOf = useMemo(() => roundsOf(log), [log]);
   return (
-    <section className={kit.card} aria-label="Game log">
+    <section className={cx(kit.card, styles.log)} aria-label="Game log">
       <p className={kit.eyebrow}><span>Game log</span><span>Newest first</span></p>
       {group.length ? (
         <div className={kit.banner}>
