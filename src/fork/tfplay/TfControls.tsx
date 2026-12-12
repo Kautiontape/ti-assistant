@@ -44,8 +44,10 @@ export function TfCardControls({ card, active, ctx }: { card: string; active: Fa
 
 // Tyrannus: a new speaker, then the benediction token (the tyrant) to someone
 // who is neither the speaker nor the tyrant. Each is a transfer, so it confirms.
-// Witching Hour (TfComponents.tsx) is the same with allowSpeakerToBeTyrant, as
-// upstream's: only the tyrant is left out, and there's no action card draw.
+// Witching Hour (TfComponents.tsx) is the same with allowSpeakerToBeTyrant,
+// following the card text: the speaker may become the tyrant, only the tyrant
+// is left out, and there's no action card draw. (Upstream's flag of that name
+// does the reverse: it still leaves out the speaker and lets the tyrant stay.)
 export function TyrannusPrimary({ active, ctx, allowSpeakerToBeTyrant }: { active: FactionId; ctx: Ctx; allowSpeakerToBeTyrant?: boolean }) {
   const { factions, short, w } = ctx;
   const currentTurn = useCurrentTurn();
