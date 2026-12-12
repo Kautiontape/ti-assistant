@@ -4,14 +4,16 @@
 // player's time while their FactionTimer is; every write carries the game time,
 // which the agenda timers and the results' timers read back. /play runs the same
 // two timers, so a game played on /play keeps that data, and offers pause.
-// Secondary timers stay off: upstream starts them once the primary is marked
-// done (MARK_PRIMARY), which /play doesn't send.
+// It also runs upstream's secondary timers (<faction>-secondary), which the
+// game-over results show; see useSecondaryTimers.
 import { use, useEffect } from "react";
 import { TimerContext } from "../../context/contexts";
-import { useActionLog, useGameId, useTimers, useViewOnly } from "../../context/dataHooks";
+import { useActionLog, useCurrentTurn, useGameId, useTimers, useViewOnly } from "../../context/dataHooks";
+import { useFactions } from "../../context/factionDataHooks";
 import { useActiveFactionId } from "../../context/gameDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { getNthMostRecentAction } from "../../util/api/actionLog";
+import { getSelectedActionFromLog } from "../../util/api/data";
 import { useSetGlobalPause } from "../../util/api/setPause";
 import { fmtDuration } from "./logic";
 import type { Ctx } from "./ui";
@@ -32,6 +34,27 @@ export function useUpstreamTimers() {
     if (viewOnly || !timed) return;
     return timerFns.activateTimer(timed);
   }, [viewOnly, timerFns, timed]);
+  useSecondaryTimers();
+}
+
+// Each player's time on a strategy card's secondary, as upstream's
+// FactionSecondaryTimer counts it: while their secondary is still pending.
+// Upstream starts the clock once the primary is marked done (MARK_PRIMARY),
+// which /play doesn't send, so here it runs from the card being played.
+function useSecondaryTimers() {
+  const timerFns = use(TimerContext);
+  const viewOnly = useViewOnly();
+  const phase = useGameState().phase;
+  const active = useActiveFactionId();
+  const factions = useFactions();
+  const selected = getSelectedActionFromLog(useCurrentTurn());
+  const card = phase === "ACTION" && !!selected && selected !== "Tactical" && selected !== "Component" && selected !== "Pass";
+  const pending = card ? Object.values(factions).filter((f): f is Faction => !!f && f.id !== active && (f.secondary ?? "PENDING") === "PENDING").map((f) => f.id).sort().join("|") : "";
+  useEffect(() => {
+    if (viewOnly || !pending) return;
+    const stops = pending.split("|").map((id) => timerFns.activateTimer(`${id}-secondary`));
+    return () => stops.forEach((stop) => stop());
+  }, [viewOnly, timerFns, pending]);
 }
 
 export function usePause() {

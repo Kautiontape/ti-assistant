@@ -46,6 +46,7 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
   const upgrades = useUpgrades();
   const attachments = useAttachments();
   const options = useOptions();
+  const alliance = (options["game-variant"] ?? "normal").startsWith("alliance");
   const f = factions[id];
   if (!f) return null;
 
@@ -76,6 +77,7 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
         <Chip faction={id} factions={factions} short={short} />
         <span className={kit.grow} />
         {speaker === id ? <Tag>Speaker</Tag> : null}
+        {alliance && f.alliancePartner ? <Tag>Allied with {short(f.alliancePartner)}</Tag> : null}
         {passed.includes(id) ? <Tag>Passed</Tag> : null}
         <span className={styles.vp}>{pts.total}</span>
       </div>

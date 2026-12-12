@@ -298,6 +298,7 @@ function TableTab(ctx: Ctx) {
   const passed = usePassedFactionIds();
   const state = useGameState();
   const strategyCards = useStrategyCards();
+  const alliance = (useOptions()["game-variant"] ?? "normal").startsWith("alliance");
   return (
     <>
     <section className={kit.card} aria-label="Players">
@@ -310,6 +311,7 @@ function TableTab(ctx: Ctx) {
               {r.id === active ? <Tag tone="now">Playing</Tag> : null}
               {passed.includes(r.id) ? <Tag>Passed</Tag> : null}
               {state.speaker === r.id ? <Tag>Speaker</Tag> : null}
+              {alliance && factions[r.id]?.alliancePartner ? <Tag>Allied with {short(factions[r.id]?.alliancePartner)}</Tag> : null}
               {getStrategyCardsForFaction(strategyCards, r.id).map((c) => <CardTag key={c.id} card={c} used={c.used} still />)}
             </span>}
             end={<span className={styles.vp} style={{ color: "var(--ink)" }}>{r.total}</span>} />

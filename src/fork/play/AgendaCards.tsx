@@ -170,7 +170,7 @@ function RidersSheet({ d, close, ctx }: { d: AgendaData; close: () => void; ctx:
   const [outcome, setOutcome] = useState<Optional<string>>();
   const played = getPlayedRiders(d.currentTurn).filter((r) => r.faction);
   const can = players(ctx).filter((id) => canFactionPredict(id, d.currentTurn));
-  const riders = who ? ridersFor(who, d.currentTurn, factions, d.options) : [];
+  const riders = who ? ridersFor(who, d.currentTurn, factions, d.options, d.state.phase) : [];
   const targets = getTargets(d.ballot, factions, d.strategyCards, d.planets, d.agendas, d.objectives, d.options, d.intl).filter((t) => t.id !== "Abstain");
   const label = (o: string) => outcomeLabel(d, ctx, o);
   const name = (r: string) => riderString(r, d.intl);
