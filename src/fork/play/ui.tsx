@@ -10,6 +10,7 @@ import type { useWrite } from "./useWrite";
 import type { AgendaCardKind } from "./AgendaCards";
 import type { StatusAbility } from "./StatusAbilities";
 import type { StrategySwap } from "./StrategyAbilities";
+import type { LogPlace } from "./logText";
 
 export { Chip, cx, pcolor, Swatch } from "../ui/kit";
 // Older name for the kit's Sheet.
@@ -67,6 +68,13 @@ export type Ctx = {
   short: (id: Optional<string>) => string;
   isFaction: (id: string) => boolean;
   subject: (e: ActionLogEntry<GameUpdateData>) => Optional<FactionId>;
+  // The Imperial picks that scored a point (logText.ts's imperialPoints), once per log change.
+  imperial: WeakSet<ActionLogEntry<GameUpdateData>>;
+  // Each entry's phase, turn and whose turn it was (logText.ts's placesOf), once per log change.
+  places: WeakMap<ActionLogEntry<GameUpdateData>, LogPlace>;
+  // The log's sentence for an entry (logic.ts's sentence) with the points it scored
+  // that upstream logs nowhere else; null for bookkeeping entries.
+  line: (e: ActionLogEntry<GameUpdateData>) => string | null;
   describe: (entries: ActionLog) => string;
   seat: Optional<FactionId>;
   helping: Optional<FactionId>;

@@ -9,7 +9,8 @@ import { useActiveFactionId, useOrderedFactionIds } from "../../context/gameData
 import { useGameState } from "../../context/stateDataHooks";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
-import { actorOf, checksAndBalancesTargets, claimablePlanets, groupKey, newestGroup, roundsOf, sentence, subjectOf, turnOwners } from "./logic";
+import { actorOf, checksAndBalancesTargets, claimablePlanets, fmtDuration, groupKey, newestGroup, roundsOf, sentence, subjectOf, turnOwners } from "./logic";
+import { actorNote, entryKeys, imperialPoints, phaseDurations, placesOf } from "./logText";
 import { ActionLog, Optional } from "../../util/types/types";
 import styles from "./play.module.scss";
 import { useWrite } from "./useWrite";
@@ -86,11 +87,23 @@ export default function PlayApp() {
   const short = (id: Optional<string>) => (id ? factions[id as FactionId]?.shortname ?? id : "Someone");
   const isFaction = (id: string) => !!factions[id as FactionId];
   const owners = useMemo(() => turnOwners(log, state.activeplayer, state.phase), [log, state.activeplayer, state.phase]);
-  const subject = (e: ActionLogEntry<GameUpdateData>) => subjectOf(e, owners.get(e));
+  // Where each entry happened, for the Log's headings. Its turn owners match turnOwners
+  // (the same END_TURN rule) and add the last turn of a game that ended in the action phase.
+  const places = useMemo(() => placesOf(log, { phase: state.phase, activeplayer: state.activeplayer, finalPhase: state.finalPhase }),
+    [log, state.phase, state.activeplayer, state.finalPhase]);
+  // A memo, so it changes only with the log and whose turn it is: the memos that read it
+  // (imperial here, the rounds in PlayerSheet, the Log's lines) can list it as a dependency.
+  const subject = useMemo(() => (e: ActionLogEntry<GameUpdateData>) => subjectOf(e, owners.get(e) ?? places.get(e)?.owner), [owners, places]);
+  // Imperial picks that scored a point: upstream gives it without a log line of its own.
+  const imperial = useMemo(() => imperialPoints(log, subject), [log, subject]);
+  const line = (e: ActionLogEntry<GameUpdateData>) => {
+    const s = sentence(e, short, isFaction);
+    return s && imperial.has(e) ? `${s} and scored an Imperial point (Mecatol Rex)` : s;
+  };
   useRegisterTfNames(); // log and Undo text use card names, not ids (tfall)
   const describe = (entries: ActionLog) => {
     const parts = [...entries].reverse().map((e) => {
-      const s = sentence(e, short, isFaction);
+      const s = line(e);
       const who = subject(e);
       return s ? (who && !/^[A-Z]/.test(s) ? `${short(who)} ${s}` : s) : null;
     }).filter(Boolean);
@@ -125,7 +138,7 @@ export default function PlayApp() {
   const controls = (id: Optional<FactionId>) => !!id && (id === seat || id === helping || table);
   const hide = useOptions().hide;
   const tracks = (s: AppSection) => !hide?.includes(s);
-  const ctx = { factions, short, isFaction, subject, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks };
+  const ctx = { factions, short, isFaction, subject, imperial, places, line, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks };
   const docked = !!sheet && dockInfo && INFO_SHEETS.has(sheet.kind);
 
   return (
@@ -263,15 +276,14 @@ function Race({ factions, short, open }: Ctx) {
   );
 }
 
-function FeedRow({ e, factions, short, isFaction, subject }: { e: ActionLogEntry<GameUpdateData> } & Pick<Ctx, "factions" | "short" | "isFaction" | "subject">) {
+function FeedRow({ e, factions, short, subject, line }: { e: ActionLogEntry<GameUpdateData> } & Pick<Ctx, "factions" | "short" | "subject" | "line">) {
   const mounted = useMounted();
-  const s = sentence(e, short, isFaction);
+  const s = line(e);
   if (!s) return null;
   const who = subject(e);
   const actor = actorOf(e);
   const capital = /^[A-Z]/.test(s);
-  const by = actor?.as && actor.seat ? `${short(actor.seat)} did this for ${short(actor.as)}${actor.table ? " on the shared screen" : ""}`
-    : actor?.table ? "On the shared screen" : null;
+  const by = actorNote(actor, who, short, s);
   return (
     <li>
       {who ? <Swatch faction={who} color={factions[who]?.color} small /> : <span />}
@@ -282,11 +294,16 @@ function FeedRow({ e, factions, short, isFaction, subject }: { e: ActionLogEntry
 }
 
 function Recent({ log, onLog, ...ctx }: Ctx & { log: ActionLog; onLog: () => void }) {
-  const items = log.filter((e) => sentence(e, ctx.short, ctx.isFaction)).slice(0, 3);
+  const items: ActionLogEntry<GameUpdateData>[] = [];
+  for (const e of log) {
+    if (items.length === 3) break;
+    if (ctx.line(e)) items.push(e);
+  }
+  const keys = entryKeys(items);
   return (
     <section className={kit.card} aria-label="What just happened">
       <p className={kit.eyebrow}><span>Just happened</span><Button kind="quiet" onClick={onLog}>Full log</Button></p>
-      <ul className={styles.feed}>{items.map((e, i) => <FeedRow key={`${e.timestampMillis}-${i}`} e={e} {...ctx} />)}</ul>
+      <ul className={styles.feed}>{items.map((e) => <FeedRow key={keys.get(e)} e={e} {...ctx} />)}</ul>
     </section>
   );
 }
@@ -338,12 +355,47 @@ function TableTab(ctx: Ctx) {
   );
 }
 
+// How many rounds the Log shows at first, and how many more each tap adds.
+const LOG_ROUNDS = 2;
+
 function LogTab({ log, ...ctx }: Ctx & { log: ActionLog }) {
   const [who, setWho] = useState<string>("everyone");
+  // The oldest round the reader asked for (0 = the whole game); undefined = the newest
+  // LOG_ROUNDS. A round, not a count back from the newest, so it stays as rounds start.
+  const [shownFrom, setShownFrom] = useState<Optional<number>>();
   const order = useOrderedFactionIds("SPEAKER");
   const group = newestGroup(log);
-  const rows = log.filter((e) => sentence(e, ctx.short, ctx.isFaction) && (who === "everyone" || ctx.subject(e) === who)).slice(0, 300);
+  // Each entry's line and subject once per log change, not on every render.
+  const lines = useMemo(() => {
+    const m = new WeakMap<ActionLogEntry<GameUpdateData>, { line: string | null; subject: Optional<FactionId> }>();
+    for (const e of log) m.set(e, { line: ctx.line(e), subject: ctx.subject(e) });
+    return m;
+  }, [log, ctx.factions, ctx.subject, ctx.imperial]); // what ctx.line and ctx.subject read
+  const lineOf = (e: ActionLogEntry<GameUpdateData>) => lines.get(e)?.line ?? null;
+  const subjectOfRow = (e: ActionLogEntry<GameUpdateData>) => lines.get(e)?.subject;
   const roundOf = useMemo(() => roundsOf(log), [log]);
+  const { places } = ctx;
+  const keys = useMemo(() => entryKeys(log), [log]);
+  // The ADVANCE_PHASE that ended each entry's phase, for its duration; none for the current phase.
+  const phaseEnd = useMemo(() => {
+    const durations = phaseDurations(log);
+    const m = new WeakMap<ActionLogEntry<GameUpdateData>, number>();
+    let ender: Optional<ActionLogEntry<GameUpdateData>>, prev: Optional<string>;
+    for (const e of log) {
+      const phase = places.get(e)?.phase;
+      if (e.data.action === "ADVANCE_PHASE") ender = e;
+      else if (phase !== prev) ender = undefined; // game over and back
+      prev = phase;
+      const d = ender && durations.get(ender);
+      if (d !== undefined) m.set(e, d);
+    }
+    return m;
+  }, [log, places]);
+  const newest = log[0] ? roundOf.get(log[0]) ?? 0 : 0;
+  const oldestShown = Math.min(shownFrom ?? Infinity, Math.max(0, newest - LOG_ROUNDS + 1));
+  const rows = log.filter((e) => (roundOf.get(e) ?? 0) >= oldestShown && lineOf(e) && (who === "everyone" || subjectOfRow(e) === who));
+  const nextFrom = Math.max(0, oldestShown - LOG_ROUNDS), nextTo = oldestShown - 1;
+  const roundName = (r: number) => (r === 0 ? "Setup" : `Round ${r}`);
   return (
     <section className={kit.card} aria-label="Game log">
       <p className={kit.eyebrow}><span>Game log</span><span>Newest first</span></p>
@@ -356,15 +408,29 @@ function LogTab({ log, ...ctx }: Ctx & { log: ActionLog }) {
       <Choices label="Show" value={who} onChange={setWho}
         options={[{ value: "everyone", label: "Everyone" }, ...order.map((id) => ({ value: id as string, label: ctx.short(id) }))]} />
       <ul className={styles.feed}>{rows.map((e, i) => {
-        const r = roundOf.get(e);
-        const head = r !== undefined && (i === 0 || roundOf.get(rows[i - 1]!) !== r);
+        const r = roundOf.get(e) ?? 0, place = places.get(e);
+        const before = i > 0 ? rows[i - 1]! : undefined, was = before && places.get(before);
+        const roundHead = !before || roundOf.get(before) !== r;
+        const phaseHead = !!place && !(r === 0 && place.phase === "SETUP") && (roundHead || was?.phase !== place.phase);
+        const turnHead = !!place?.owner && (phaseHead || roundHead || was?.turn !== place.turn);
+        const d = phaseEnd.get(e);
         return (
-          <Fragment key={`${e.timestampMillis}-${i}`}>
-            {head ? <li className={styles.feedHead}><h3>{r === 0 ? "Setup" : `Round ${r}`}</h3></li> : null}
-            <FeedRow e={e} {...ctx} />
+          <Fragment key={keys.get(e)}>
+            {roundHead ? <li className={styles.feedHead}><h3>{roundName(r)}</h3></li> : null}
+            {phaseHead ? <li className={styles.feedSub}><h4>{place.phase === "END" ? PHASES.END : `${PHASES[place.phase] ?? place.phase} phase`}{d !== undefined ? ` · ${fmtDuration(d * 1000)}` : ""}</h4></li> : null}
+            {turnHead ? <li className={styles.feedTurn}><h5>{ctx.short(place.owner)}&rsquo;s turn</h5></li> : null}
+            <FeedRow e={e} {...ctx} line={lineOf} subject={subjectOfRow} />
           </Fragment>
         );
       })}</ul>
+      {oldestShown > 0 ? (
+        <div className={kit.line} style={{ flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+          <Button kind="quiet" onClick={() => setShownFrom(nextFrom)}>
+            {nextFrom === nextTo ? `Show ${nextTo === 0 ? "setup" : `round ${nextTo}`}` : "Show earlier rounds"}
+          </Button>
+          {oldestShown > LOG_ROUNDS ? <Button kind="quiet" onClick={() => setShownFrom(0)}>Show the whole game</Button> : null}
+        </div>
+      ) : null}
     </section>
   );
 }

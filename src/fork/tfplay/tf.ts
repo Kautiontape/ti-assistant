@@ -125,7 +125,7 @@ export function tfSentence(data: GameUpdateData, name: (id: string) => string): 
     case "JOIN_SPLICE": return `${name(ev.factionId)} joined the splice`;
     case "LEAVE_SPLICE": return `${name(ev.factionId)} left the splice`;
     case "USE_GENOME": return `used ${nm(ev.genomeId)}`;
-    case "UNDO_GENOME": return null;
+    case "UNDO_GENOME": return `took back ${nm(ev.genomeId)}`; // kept when USE_GENOME was an earlier turn
     case "CHOOSE_EDICT": return `resolved the edict ${nm(ev.edictId)}`;
     case "HIDE_EDICT": return `took back the edict ${nm(ev.edictId)}`;
     case "SET_TYRANT": return ev.newTyrant ? `${name(ev.newTyrant)} is the tyrant` : "Nobody is the tyrant";

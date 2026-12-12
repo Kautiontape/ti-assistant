@@ -4,6 +4,7 @@ import { getActionCardTargets, getClaimedPlanets, getFactionVotes, getPlayedRide
 import { canResearchTech, getFactionPreReqs } from "../../util/techs";
 import { ActionLog, Optional } from "../../util/types/types";
 import { tfSentence } from "../tfplay/tf";
+import { moreSentence, pointSuffix, type ManualPoints } from "./logText";
 
 export type NameOf = (id: Optional<string>) => string;
 type Entry = ActionLogEntry<GameUpdateData>;
@@ -68,8 +69,8 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
       return `played ${ev.action}`;
     case "UNSELECT_ACTION": return `changed their mind about ${ev.action === "Tactical" || ev.action === "Component" ? `a ${String(ev.action).toLowerCase()} action` : ev.action}`;
     // The first to take Mecatol Rex gets the Custodians token's point (upstream's TacticalAction).
-    case "CLAIM_PLANET": return `took control of ${ev.planet}${ev.prevOwner ? ` from ${name(ev.prevOwner)}` : ev.planet === "Mecatol Rex" ? " and the Custodians token (+1 point)" : ""}`;
-    case "UNCLAIM_PLANET": return `lost ${ev.planet}`;
+    case "CLAIM_PLANET": return `took control of ${ev.planet}${ev.prevOwner ? ` from ${name(ev.prevOwner)}` : ev.planet === "Mecatol Rex" ? " and the Custodians token (+1 point)" : ""}${pointSuffix(e.data, name)}`;
+    case "UNCLAIM_PLANET": return `lost ${ev.planet}${pointSuffix(e.data, name)}`;
     case "ADD_ATTACHMENT": return `attached ${ev.attachment} to ${ev.planet}`;
     case "REMOVE_ATTACHMENT": return `removed ${ev.attachment} from ${ev.planet}`;
     case "ADD_TECH": return ev.researchAgreement ? `gained ${ev.tech} (Research Agreement)` : `researched ${ev.tech}`;
@@ -88,14 +89,14 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "MARK_SECONDARY": return ev.state === "DONE" ? "followed the secondary" : ev.state === "SKIPPED" ? "skipped the secondary" : null;
     case "SET_SPEAKER": return "became speaker";
     case "PLAY_COMPONENT": return `used ${ev.name}`;
-    case "GAIN_RELIC": return `gained ${ev.relic}`;
+    case "GAIN_RELIC": return `gained ${ev.relic}${pointSuffix(e.data, name)}`;
     case "COMMIT_TO_EXPEDITION": return ev.factionId ? `committed to the ${EXPEDITION_NAMES[ev.expedition] ?? ev.expedition} expedition` : `took back the ${EXPEDITION_NAMES[ev.expedition] ?? ev.expedition} expedition`;
     case "REVEAL_AGENDA": return `Agenda revealed: ${ev.agenda}`;
     case "CAST_VOTES": {
       const n = (ev.votes ?? 0) + (ev.extraVotes ?? 0);
       return ev.votes ? `cast ${n} vote${n === 1 ? "" : "s"} for ${who(ev.target)}` : "abstained";
     }
-    case "RESOLVE_AGENDA": return `${ev.agenda}: ${who(ev.target)}`;
+    case "RESOLVE_AGENDA": return `${ev.agenda}: ${who(ev.target)}${pointSuffix(e.data, name)}`;
     case "REPEAL_AGENDA": return `Law repealed: ${ev.agenda}`;
     case "START_VOTING": return "Voting started";
     case "HIDE_AGENDA": return ev.veto ? `Agenda vetoed: ${ev.agenda}` : null;
@@ -106,7 +107,6 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "SELECT_SUB_COMPONENT": return ev.subComponent && ev.subComponent !== "None" ? `chose ${ev.subComponent}` : null;
     case "SELECT_FACTION": return ev.faction && ev.faction !== "None" ? `chose ${name(ev.faction)}` : null;
     case "PURGE_TECH": return `purged ${ev.techId}`;
-    case "UNPURGE_TECH": return null;
     case "PURGE_SYSTEM": return `purged system ${ev.systemId}`;
     case "UPDATE_PLANET_STATE": return ev.state === "PURGED" ? `purged ${ev.planet}` : null;
     case "GIFT_OF_PRESCIENCE": return ev.faction === "Naalu Collective" ? "Naalu kept the 0 token" : `Naalu gave the 0 token to ${name(ev.faction)}`;
@@ -116,7 +116,7 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "SPEAKER_TIE_BREAK": return ev.tieBreak && ev.tieBreak !== "None" ? `broke the tie: ${who(ev.tieBreak)}` : null;
     case "PLAY_PROMISSORY_NOTE": return `played ${ev.card}`;
     case "PLAY_ACTION_CARD": return `played ${ev.card}`;
-    case "MANUAL_VP_UPDATE": return `${ev.vps > 0 ? "gained" : "lost"} ${Math.abs(ev.vps)} point${Math.abs(ev.vps) === 1 ? "" : "s"} by hand`;
+    case "MANUAL_VP_UPDATE": return `${ev.vps > 0 ? "gained" : "lost"} ${Math.abs(ev.vps)} point${Math.abs(ev.vps) === 1 ? "" : "s"} by hand${typeof ev.reason === "string" && ev.reason ? `: ${ev.reason}` : ""}`;
     case "MANUAL_VOTE_UPDATE": return `${ev.votes > 0 ? "has" : "lost"} ${Math.abs(ev.votes)} ${ev.votes > 0 ? "more " : ""}vote${Math.abs(ev.votes) === 1 ? "" : "s"} available, set by hand`;
     case "END_GAME": return "The game ended";
     case "START_COMBAT": return `started a ${ev.kind} combat with ${name(ev.defender)}${ev.planet ? ` on ${ev.planet}` : ""}`;
@@ -124,13 +124,16 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
       return ev.winner === "None" ? `ended the combat with ${name(ev.defender)} with no winner`
         : ev.winner === ev.faction ? `won the combat against ${name(ev.defender)}` : `lost the combat to ${name(ev.defender)}`;
     case "CONTINUE_GAME": return "The game continued";
-    default: return tfSentence(e.data, who); // Twilight's Fall (src/fork/tfplay/tf.ts)
+    default: { // logText.ts (with the Shard's point on LOSE_RELIC, PURGE_RELIC, UNPURGE_RELIC); Twilight's Fall (src/fork/tfplay/tf.ts)
+      const more = moreSentence(e.data, who);
+      return more !== null ? more + pointSuffix(e.data, name) : tfSentence(e.data, who);
+    }
   }
 }
 
 // The round each entry falls in (0 for setup). ADVANCE_PHASE records the phase
-// and round it ends; a round ends with the agenda phase, or with the status
-// phase when the agenda phase is skipped.
+// and round it ends; a round ends with the agenda phase (the edict phase in
+// Twilight's Fall), or with the status phase when that phase is skipped.
 export function roundsOf(log: ActionLog): WeakMap<Entry, number> {
   const out = new WeakMap<Entry, number>();
   let round = 0;
@@ -139,7 +142,7 @@ export function roundsOf(log: ActionLog): WeakMap<Entry, number> {
     if (e.data.action !== "ADVANCE_PHASE") continue;
     const ev = (e.data as { event?: { state?: { phase?: string; round?: number }; skipAgenda?: boolean } }).event;
     const phase = ev?.state?.phase, r = ev?.state?.round ?? round;
-    round = phase === "SETUP" ? 1 : phase === "AGENDA" || (phase === "STATUS" && ev?.skipAgenda) ? r + 1 : r;
+    round = phase === "SETUP" ? 1 : phase === "AGENDA" || phase === "EDICT" || (phase === "STATUS" && ev?.skipAgenda) ? r + 1 : r;
   }
   return out;
 }
@@ -170,8 +173,11 @@ export interface PointGroup { label: string; points: number; items: string[] }
 const OTHER_GROUPS: Record<string, string> = { "Imperial Point": "Imperial", "Custodians Token": "Custodians", "Support for the Throne": "Support for the Throne" };
 const GROUP_ORDER = ["Stage I", "Stage II", "Secret", "Imperial", "Custodians", "Support for the Throne", "Other", "Adjustments"];
 
-// Points by source; the same sums as upstream's computeVPs.
-export function pointsBySource(objectives: Partial<Record<ObjectiveId, Objective>>, factionId: FactionId, manual: number) {
+// Points by source; the same sums as upstream's computeVPs. With `rounds`
+// (logText.ts's pointRounds) each item says the round it came, and points by hand their reasons.
+export function pointsBySource(objectives: Partial<Record<ObjectiveId, Objective>>, factionId: FactionId, manual: number,
+  rounds?: { byObjective: Map<string, number[]>; manual: ManualPoints[] }) {
+  const when = (r: Optional<number[]>, n: number) => (r && r.length === n ? ` (round${n > 1 ? "s" : ""} ${r.join(", ")})` : "");
   const groups: Record<string, PointGroup> = {};
   let total = 0;
   for (const o of Object.values(objectives)) {
@@ -182,13 +188,16 @@ export function pointsBySource(objectives: Partial<Record<ObjectiveId, Objective
     const pts = o.points * n;
     const g = (groups[label] ??= { label, points: 0, items: [] });
     g.points += pts;
-    g.items.push(n > 1 ? `${o.name} ×${n}` : o.name);
+    g.items.push(`${n > 1 ? `${o.name} ×${n}` : o.name}${when(rounds?.byObjective.get(o.id), n)}`);
     total += pts;
   }
   if (manual) {
     const g = (groups.Adjustments ??= { label: "Adjustments", points: 0, items: [] });
     g.points += manual;
-    g.items.push(`${manual > 0 ? "+" : ""}${manual} by hand`);
+    const signed = (n: number) => `${n > 0 ? "+" : ""}${n}`;
+    const listed = rounds?.manual.length && rounds.manual.reduce((n, m) => n + m.vps, 0) === manual ? rounds.manual : undefined;
+    if (listed) g.items.push(...listed.map((m) => `${signed(m.vps)} by hand, round ${m.round}${m.reason ? `: ${m.reason}` : ""}`));
+    else g.items.push(`${signed(manual)} by hand`);
     total += manual;
   }
   return { total, groups: GROUP_ORDER.filter((k) => groups[k]).map((k) => groups[k]!) };
