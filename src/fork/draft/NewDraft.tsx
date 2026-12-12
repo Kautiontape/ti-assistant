@@ -7,7 +7,7 @@ import { useState } from "react";
 import { BASE_OPTIONS } from "../../../server/data/options";
 import FactionIcon from "../../components/FactionIcon/FactionIcon";
 import styles from "../play/play.module.scss";
-import { Button, Choices, cx, kit, Switch, rootAttrs, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, cx, kit, More, Stepper, Switch, rootAttrs, useDevicePrefs } from "../ui/kit";
 import draftStyles from "./draft.module.scss";
 import { layoutFor, needsPok } from "./layout";
 import { DEFAULT_LIMITS, draftOrder, drawFactions, generateSlices, MAX_SLICES, MILTY_SLOTS, newSeed, parseSlices, PLAYER_COUNTS, sliceLimit, sliceStats, slicesProblems, tilePool, type DraftLimits } from "./milty";
@@ -122,11 +122,7 @@ export default function NewDraft() {
     <div className={styles.field} role="group" aria-label={label}>
       <span>{label}</span>
       <span className={draftStyles.fieldEnd}>
-        <span className={styles.stepper}>
-          <button type="button" aria-label={`Fewer: ${label}`} disabled={value <= min} onClick={() => set(Math.max(min, +(value - step).toFixed(1)))}>−</button>
-          <b className={styles.num}>{value}</b>
-          <button type="button" aria-label={`More: ${label}`} disabled={value >= max} onClick={() => set(Math.min(max, +(value + step).toFixed(1)))}>+</button>
-        </span>
+        <Stepper value={value} onChange={set} min={min} max={max} step={step} less={`Fewer: ${label}`} more={`More: ${label}`} />
         {extra}
       </span>
     </div>
@@ -175,8 +171,7 @@ export default function NewDraft() {
             : num("Slices", sliceCount, setSlices, players, sliceMax)}
           {num("Factions", factions, setFactionCount, players, factionMax, 1,
             <Button size="small" disabled={factions >= factionMax} onClick={() => setFactionCount(factionMax)} aria-label={`Max: ${factionMax} factions`}>Max</Button>)}
-          <details className={styles.item}>
-            <summary>Advanced options</summary>
+          <More title="Advanced options">
             <div className={draftStyles.advanced}>
             <p className={kit.eyebrow}><span>Slice limits</span></p>
             <p className={kit.sub}>{custom ? "Not used for slices entered by hand. " : ""}Optimal value counts each planet's higher number, or half of each when they're equal, as on milty.shenanigans.be.</p>
@@ -238,7 +233,7 @@ export default function NewDraft() {
               </>
             ) : null}
             </div>
-          </details>
+          </More>
           {error ? <p className={kit.banner} role="alert">{error}</p> : null}
           <Button kind="primary" size="tall" block disabled={pending} onClick={make}>Make the draft</Button>
         </section>

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { newSeed, tilePool } from "../draft/milty";
 import { useBase } from "../draft/useDraft";
 import styles from "../play/play.module.scss";
-import { Button, Choices, cx, kit, rootAttrs, Stepper, Switch, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, cx, kit, More, rootAttrs, Stepper, Switch, useDevicePrefs } from "../ui/kit";
 import { maxPacks, PRESETS, presetOf, type TfRules } from "./draft";
 import { generate } from "./generate";
 import { boardLayout } from "./board";
@@ -97,13 +97,12 @@ export default function NewTfDraft() {
           <p className={kit.eyebrow}><span>Rules</span></p>
           <Choices label="Setup rules" hideLabel value={preset ?? "custom"} onChange={(v) => v !== "custom" && setRules(PRESETS[v as keyof typeof PRESETS])}
             options={[{ value: "rulebook", label: "Rulebook" }, { value: "tidraft", label: "tidraft" }, ...(preset ? [] : [{ value: "custom", label: "Mixed" }])]} />
-          <details className={styles.item}>
-            <summary>Change the rules</summary>
+          <More title="Change the rules">
             <Choices label="Reference cards" value={rules.cards} onChange={(v) => set({ cards: v })} options={[{ value: "pass", label: "Deal 3, keep and pass" }, { value: "packs", label: "Packs in the snake" }]} />
             <Choices label="Home systems" value={rules.home} onChange={(v) => set({ home: v })} options={[{ value: "open", label: "Open, speaker first" }, { value: "secret", label: "Secret, all at once" }]} />
             <Choices label="Kings" value={rules.kings} onChange={(v) => set({ kings: v })} options={[{ value: "order", label: "After seating, speaker last" }, { value: "snake", label: "Snake pick" }]} />
             <Switch label="Council Keleres in the deck" detail="As a home, it draws a faction no one holds" checked={rules.keleres} onChange={(b) => set({ keleres: b })} />
-          </details>
+          </More>
           <ol className={tf.steps}>
             {runThrough(style, rules).map(([t, s]) => <li key={t}><b>{t}</b><span>{s}</span></li>)}
           </ol>
@@ -112,11 +111,10 @@ export default function NewTfDraft() {
           <label className={styles.field}><span>Slices</span><Stepper value={slices} onChange={(v) => setExtra(v - n)} min={n} max={mostSlices} less="Fewer slices" more="More slices" /></label>
           {rules.cards === "packs" ? <label className={styles.field}><span>Card packs</span><Stepper value={packCount} onChange={(v) => setPacks(v - n)} min={n} max={maxPacks(rules.keleres)} less="Fewer packs" more="More packs" /></label> : null}
           <Choices label="Victory points" value={String(vp)} onChange={(v) => setVp(Number(v))} options={[10, 14].map((v) => ({ value: String(v), label: `${v} points` }))} />
-          <details className={styles.item}>
-            <summary>Order and seed</summary>
+          <More title="Order and seed">
             <Switch label="Keep the players' order" detail="Snake in the order above instead of a random one" checked={keepOrder} onChange={setKeepOrder} />
             <input className={kit.search} placeholder="Seed (optional)" value={seed} onChange={(e) => setSeed(e.target.value)} aria-label="Seed" />
-          </details>
+          </More>
           {error ? <p className={kit.banner} role="alert">{error}</p> : null}
           <Button kind="primary" size="tall" block disabled={pending} onClick={make}>Make the draft</Button>
         </section>

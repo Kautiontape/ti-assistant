@@ -7,7 +7,7 @@ import { useCurrentTurn, useOptions } from "../../context/dataHooks";
 import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
 import type { Ctx } from "../play/ui";
-import { Button, Cite, kit, RowAction, Rows, Section, Sheet } from "../ui/kit";
+import { Button, Choices, Cite, kit, RowAction, Rows, Section, Sheet } from "../ui/kit";
 import { cardEvent, gainedIn, isTwilightsFall, TYPE_NAMES, type TfType } from "./tf";
 import { THING_KIND, useTfCards } from "./TfThings";
 
@@ -92,13 +92,7 @@ export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, titl
           </div>
         ) : null}
         {types.length > 1 ? (
-          <div className={kit.choices} role="radiogroup" aria-label="Card type">
-            {types.map((t) => (
-              <button key={t} type="button" role="radio" aria-checked={type === t} className={kit.choice} onClick={() => setType(t)}>
-                <span className={kit.radio} aria-hidden="true" /><span>{cap(TYPE_NAMES[t].one)}</span>
-              </button>
-            ))}
-          </div>
+          <Choices label="Card type" hideLabel value={type} onChange={setType} options={types.map((t) => ({ value: t, label: cap(TYPE_NAMES[t].one) }))} />
         ) : null}
         <input className={kit.search} type="search" placeholder={`Find ${TYPE_NAMES[type].one === "ability" ? "an" : "a"} ${TYPE_NAMES[type].one}`} value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Find a card`} />
         <Rows>

@@ -12,7 +12,7 @@ import { Optional } from "../../util/types/types";
 import { ANOMALIES, sliceStats, toPixel } from "../draft/milty";
 import { useBase } from "../draft/useDraft";
 import styles from "../play/play.module.scss";
-import { Button, Choices, cx, kit, RowAction, RowLink, Rows, Sheet, Swatch, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, cx, kit, More, RowAction, RowLink, Rows, Sheet, Swatch, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
 import { KELERES, PRIORITY } from "./cards";
 import { holding, kingOf, presetOf, status, type SecretStep, type SnakeKind, type TfDraft } from "./draft";
 import { boardLayout } from "./board";
@@ -140,10 +140,9 @@ function Live({ d }: { d: TfDraft }) {
             ) : null}
             <p className={kit.sub}>Draft code <b className={kit.num}>{d.id}</b>. Others join at /draft/tf with this code.</p>
           </section>
-          <details className={cx(kit.card, styles.item)}>
-            <summary>How this draft runs</summary>
+          <More title="How this draft runs" className={kit.card}>
             <ol className={tf.steps}>{runThrough(d.style, d.rules).map(([t, x]) => <li key={t}><b>{t}</b><span>{x}</span></li>)}</ol>
-          </details>
+          </More>
         </div>
       </main>
 

@@ -15,9 +15,9 @@ carries `kit.root` and its screen's `.root`.
 | Job | Look | Component | Examples |
 |---|---|---|---|
 | Act: does the step, or asks to confirm it | A rectangle with a verb. One primary (filled) per step; the rest are secondary. Dashed when acting for another player. | `Button` | Tactical, End turn, Pass, Confirm, Take it back, Do it for Sol |
-| Open: shows the next step's options or more about something | A full-width row with a chevron (›), or an arrow (↗) for another page or a file to save (`download`) | `RowLink` in `Rows` | Points changed?, Take a planet, Start a combat, a player in the race |
+| Open: shows the next step's options or more about something | A full-width row with a chevron (›), or an arrow (↗) for another page or a file to save (`download`). A row that opens more in place turns its chevron down while open. | `RowLink` in `Rows`; `More` for text or options that open in place | Points changed?, Take a planet, Start a combat, a player in the race; The steps of the phase, Advanced options |
 | Pick and act: a list where a tap acts at once | A row with an accent verb at the end | `RowAction` | planets to take, objectives to score, techs to research |
-| Choose: sets something on this screen; never writes to the game | Pills with a radio mark, under a question; the chosen one is filled. Rows with a radio mark for long lists. A switch for on or off. | `Choices`, `Switch` | Whose points changed?, Against whom?, the map overlay, theme |
+| Choose: sets something on this screen; never writes to the game | Pills with a radio mark, under a question; the chosen one is filled. Rows with a radio mark for long lists. A switch for on or off. − and + either side of a number; `step` sets how far one tap moves it (0.5 for the draft's slice limits). | `Choices`, `Switch`, `Stepper` | Whose points changed?, Against whom?, the map overlay, theme, how many slices |
 | Learn: a game thing's text | The name with a dotted underline; opens a popout (a bottom sheet on a phone, beside the name on a wider screen, a preview on mouse hover) | `Cite` | techs, relics, leaders and abilities in a player's sheet |
 | State: shows status | A flat, borderless tag; never tappable. "Now" has a dot. | `Tag` | Passed, Speaker, Played, Up: Sol |
 
