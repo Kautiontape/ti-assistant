@@ -13,7 +13,7 @@ import { Optional } from "../../util/types/types";
 import { bonusOffered, fmtDuration, VOTE_BONUSES, votingOrder } from "./logic";
 import { useAgendaTimes } from "./Clock";
 import { BeforeVotingRows, DictatePolicyRows, ResolveFollowUps, StartOfAgendaRows } from "./AgendaCards";
-import { available, canVote, outcomeLabel, playedBonuses, useAgendaData, voteTotal, type AgendaData } from "./agendaData";
+import { available, canVote, outcomeLabel, playedBonuses, useAgendaData, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
 import styles from "./play.module.scss";
 import type { Ctx, Sheet } from "./ui";
 import { Button, Chip, Choices, cx, kit, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Stepper, Switch, Tag } from "../ui/kit";
@@ -249,9 +249,11 @@ export function VotesCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order: F
         {order.map((id) => {
           const v = d.votes.get(id);
           const can = canVote(d, ctx, id);
+          // Why they can't vote goes under the name: "Can't vote: Assassinate Representative" is too wide for the row's end on a phone.
+          const why = whyNoVote(d, ctx, id)?.replace(/^Can't vote(: )?/, "");
           return (
             <RowLink key={id} disabled={!can} onClick={() => open({ kind: "vote", faction: id })} label={`${short(id)}: vote`}
-              title={<Chip faction={id} factions={factions} short={short} small />}
+              title={<Chip faction={id} factions={factions} short={short} small />} detail={why ? why[0]!.toUpperCase() + why.slice(1) : undefined}
               end={v ? <Tag tone="done">{v.target === "Abstain" || !v.votes ? "Abstained" : `${voteTotal(d, id, v.votes, v.extraVotes ?? 0, playedBonuses(d, id))} · ${outcomeLabel(d, ctx, v.target)}`}</Tag>
                 : !can ? "Can't vote" : id === next ? <Tag tone="now">Up next</Tag> : "Waiting"} />
           );
