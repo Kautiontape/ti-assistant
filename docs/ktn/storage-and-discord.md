@@ -30,7 +30,35 @@ bucket is private, and the app's routes read it back.
   ends the game (seam S9), and by the daily cron (`/api/fork/export`, cron
   header only, blocked by nginx) for every game changed since its last export.
   A game is saved within a day of any change, long before its 30 days run out.
-  `forkPrivate/<gameId>.exportedUpdate` remembers what was exported.
+  `forkPrivate/<gameId>.exportedUpdateTime` remembers what was exported: the
+  game document's `updateTime`, which Firestore sets, not the game's
+  `lastUpdate`, which is the phone's clock (one phone set ahead would otherwise
+  block later exports, and one set back would drop the game from the daily job).
+  The daily job looks at every game (they expire, so there are few) and
+  compares the two. Exports run one at a time per game, whoever asks; a request
+  that arrives during one runs it once more afterwards, so an older file can't
+  land last and be marked fresh. A finished
+  game's direct messages go in only once they are open to every seat (10 minutes
+  after the end, `DM_OPEN_GRACE_MS`, assumed; Shawn may change it), so it exports
+  again then (a timer in `afterUpdate.ts`, the daily job or a download, whichever
+  comes first), and at once without them if the game goes back on;
+  `exportedMessages` remembers whether the file holds them
+  (docs/ktn/seats-and-notes.md, "The export"). Adding or
+  deleting a photo doesn't save the game, so the photo routes call
+  `photosChanged`: it sets `exportedUpdateTime: -1`, so the daily job (or the
+  next download) picks the game up, and a finished game (phase END) exports
+  again at once.
+- **Downloading the export** (`/api/fork/download/<gameId>`, the Table tab's
+  "Download the export" row, shown once the game is over): the file from the
+  bucket, exported first if the game is over and its file is missing, older
+  than the game's last change, or out of step with its messages (one export at a time per game, however many
+  phones ask). It isn't under `/api/fork/export` because nginx blocks that
+  whole prefix, which belongs to the daily job. 404 when storage is off or
+  there's no export yet. The `messages` list (direct messages, only ever in a finished game's
+  export) is removed unless they are open and the request's `X-Seat-Key`
+  opens a seat in it, the same rule as the "All messages" view
+  (docs/ktn/seats-and-notes.md). The row fetches the file with the phone's
+  seat key rather than linking to it, since a link can't send that header.
 
 **To turn it on in production:** create the default bucket in the Firebase
 console (Storage, Get started, a US region such as us-east1), then set
@@ -72,9 +100,14 @@ longer than 40 characters are cut short in them.
   post starts a thread named for the date, the game code and the factions,
   and everything after goes in it. With a text channel's webhook, posts go
   straight into the channel.
-- **Defaults:** a game posts everything when the server has a webhook. Games
-  made by a Milty or Twilight's Fall draft use the defaults; change them in
-  game settings. Turning posts on mid-game doesn't replay what came before.
+- **Defaults:** a game posts everything when the server has a webhook. The
+  new-game page and both new-draft pages (Milty, Twilight's Fall) offer the
+  same choice. A draft keeps it in `forkDrafts/<id>/private/discord` (no rule
+  lets a browser read it, so a webhook never sits in the public draft) until
+  the game is made, gives it to the game before the game's first save, then
+  deletes it. If it can't be saved, the game is made anyway and the page says
+  so; game settings can change it. Turning posts on mid-game doesn't replay
+  what came before.
 - **Rate limits:** one request at a time per webhook, 0.4 s apart, waiting out
   any 429.
 

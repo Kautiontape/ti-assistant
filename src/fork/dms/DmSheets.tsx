@@ -4,6 +4,7 @@
 // the game ends (seat key, app/api/fork/messages); never in the game, the log or
 // the replay. Nothing here limits what anyone can do in the game.
 import { useEffect, useRef, useState } from "react";
+import { useGameState } from "../../context/stateDataHooks";
 import type { Ctx } from "../play/ui";
 import { SeatPanel } from "../notes/SeatPanel";
 import { useSeatKey } from "../notes/seatClient";
@@ -88,6 +89,7 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const end = useRef<HTMLDivElement>(null);
+  const ended = useGameState().phase === "END"; // no sending once it's over, even before the messages open
   const lines = threadWith(dm.lines, seat, other);
   const newest = lines[lines.length - 1]?.at ?? 0;
   // Reading it: mark it seen when it opens and whenever something new arrives, and keep the newest in view.
@@ -113,7 +115,7 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
         )) : <p className={kit.sub}>{dm.loaded ? "No messages yet." : "Loading…"}</p>}
         <div ref={end} />
       </div>
-      {dm.over ? null : (
+      {dm.over || ended ? null : (
         <>
           <label className={kit.label} htmlFor="dm-text">Message {short(other)}</label>
           <textarea id="dm-text" className={styles.text} value={text} maxLength={DM_LIMITS.text} placeholder="A deal, a warning, a secret…"

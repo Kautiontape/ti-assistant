@@ -40,7 +40,7 @@ import { PhotoReminder, PhotosCard, PhotoSheet } from "./Photos";
 import { MessagesCard, MessagesSheet } from "../dms/DmSheets";
 import { NotesCard, NotesSheet } from "../notes/NotesSheet";
 import { SeatPanel } from "../notes/SeatPanel";
-import { useSeatKey } from "../notes/seatClient";
+import { seatHeaders, useSeatKey, useSeatMap } from "../notes/seatClient";
 import { TechTreeSheet } from "./TechTreeSheet";
 import { FrontierSheet } from "./Frontier";
 import { OfflineBanner } from "./Offline";
@@ -314,6 +314,34 @@ function Recent({ log, onLog, ...ctx }: Ctx & { log: ActionLog; onLog: () => voi
   );
 }
 
+// The permanent export (app/api/fork/download/[gameId]), only once the game is over.
+// Fetched rather than linked so the seat key goes along: a phone with a seat gets the messages in it.
+function ExportRow({ gameId }: { gameId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await fetch(`/api/fork/download/${gameId}`, { headers: seatHeaders(gameId), cache: "no-store" });
+      if (!r.ok) throw new Error(`export ${r.status}`);
+      const url = URL.createObjectURL(await r.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: `ti-export-${gameId}.json` });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <RowAction onClick={save} verb="Save" disabled={busy} title="Download the export" detail="The permanent copy: the game, its log, the photo list and, on a phone with a seat, the messages" />
+      {failed ? <p className={kit.sub} role="alert" style={{ padding: "8px 6px" }}>The export isn't ready. Try again in a minute.</p> : null}
+    </>
+  );
+}
+
 function TableTab(ctx: Ctx) {
   const { factions, short, open } = ctx;
   const rows = useRace(factions);
@@ -350,6 +378,7 @@ function TableTab(ctx: Ctx) {
       <Rows flush>
         <RowLink onClick={() => open({ kind: "results" })} title="How the game went" detail="Points and technology by round, the map by round, time per player" />
         <RowLink href={`/api/${ctx.gameId}/download`} download={`ti-game-${ctx.gameId}.json`} title="Download the game" detail="The setup, timers and full log as a JSON file" />
+        {state.phase === "END" ? <ExportRow gameId={ctx.gameId} /> : null}
       </Rows>
     </section>
     <PhotosCard ctx={ctx} />
@@ -462,13 +491,16 @@ function DeviceSheet({ close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & De
   const { factions, short } = ctx;
   const order = useOrderedFactionIds("SPEAKER");
   const [theme, setTheme] = useTheme();
-  const seatKey = useSeatKey(ctx.gameId, ctx.seat); // claims the seat on the server; acting never waits for it
+  const seatKey = useSeatKey(ctx.gameId, ctx.seat); // claims nothing: picking a seat only sets focus; the panel's confirm claims
+  // Which seats are set up on this phone or another (asked again after a claim, join or release); nothing when offline.
+  const seatMap = useSeatMap(ctx.gameId, `${ctx.seat ?? ""}|${seatKey.status}`, !seatKey.busy && seatKey.status !== "checking");
+  const setUpOn = (id: string) => (seatMap?.[id] === "this" ? "set up on this phone" : seatMap?.[id] === "other" ? "set up on another phone" : undefined);
   return (
     <KitSheet title="This device" close={close}>
       <Choices label="Whose phone is this?" value={ctx.seat ?? "watching"} onChange={(v) => setSeat(v === "watching" ? undefined : v as FactionId)}
-        options={[...order.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small /> })), { value: "watching", label: "Nobody's: just watching" }]} />
+        options={[...order.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small />, note: setUpOn(id) })), { value: "watching", label: "Nobody's: just watching" }]} />
       <p className={kit.sub}>Your seat decides what this phone leads with and whose private notes it can read. It doesn't limit what you can do.</p>
-      {ctx.seat ? <SeatPanel seatKey={seatKey} short={short} seat={ctx.seat} /> : null}
+      {ctx.seat ? <SeatPanel seatKey={seatKey} short={short} seat={ctx.seat} onReleased={() => setSeat(undefined)} /> : null}
       <div className={kit.section}>
         <Choices label="Show actions" value={prefs.always ? "always" : "seat"} onChange={(v) => setPrefs({ always: v === "always" })}
           options={[{ value: "seat", label: "For this seat's turn", note: "others tap “Do it for…”" }, { value: "always", label: "Always, for whoever is up", note: "a shared iPad or laptop" }]} />

@@ -7,6 +7,7 @@ import "server-only";
 // same document holds seat keys (seats.ts): a phone claims a seat for a key
 // and a PIN, as on /play, and needs that key (X-Seat-Key) to read the seat's
 // hand or make its secret and home picks. Public picks and undo stay open to anyone.
+// The game's Discord choice waits beside them, in private/discord (../draft/server).
 import { randomBytes } from "node:crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { POST as dataUpdate } from "../../../app/api/[gameId]/dataUpdate/route";
@@ -21,6 +22,7 @@ import {
   type Action, type SecretStep, type StoredTfDraft, type StoredTfSecret, type TfDraft, type TfRules, type TfSecret,
 } from "./draft";
 import { ANOMALIES, tileProblem, type DraftSystem } from "../draft/milty";
+import { applyDiscord, checkDiscord, discordDoc, dropDiscord } from "../draft/server";
 import { boardLayout } from "./board";
 import { arrangeFor, playerCounts, type Style } from "./layouts";
 import { seatOpens } from "./seats";
@@ -79,6 +81,7 @@ function checkSetup(body: Record<string, unknown>) {
 export async function createTfDraft(body: Record<string, unknown>) {
   const setup = checkSetup(body);
   const rules = checkRules(body.rules);
+  const discord = checkDiscord(body.discord, (m) => new TfDraftError(400, m));
   const n = setup.players.length;
   const seed = String(body.seed ?? "").slice(0, 40) || Math.random().toString(36).slice(2, 10);
   const packCount = rules.cards === "packs" ? Math.min(maxPacks(rules.keleres), Math.max(n, Number(body.packs) || n)) : 0;
@@ -99,6 +102,7 @@ export async function createTfDraft(body: Record<string, unknown>) {
   const batch = db.batch();
   batch.set(ref, { ...toStored(draft), deleteAt: Timestamp.fromDate(deleteAt) });
   batch.set(ref.collection(PRIVATE).doc("hands"), { ...secretToStored(secret), deleteAt: Timestamp.fromDate(deleteAt) });
+  if (discord) batch.set(discordDoc(ref), { ...discord, deleteAt: Timestamp.fromDate(deleteAt) });
   await batch.commit();
   return id;
 }
@@ -199,7 +203,8 @@ export function tfGamePayload(d: TfDraft, baseFactions: Record<string, { color?:
 
 const CLAIM_MS = 60_000;
 
-export async function startTfGame(id: string) {
+// discordSaved is false only when the draft's Discord choice didn't reach the game.
+export async function startTfGame(id: string): Promise<{ gameId: string; discordSaved?: false }> {
   const db = await getFirestoreAdmin();
   const claimed = await db.runTransaction(async (tx) => {
     const { ref, d } = await read(tx, id);
@@ -209,7 +214,7 @@ export async function startTfGame(id: string) {
     tx.update(ref, { creating: Date.now() });
     return { draft: d, ref };
   });
-  if ("gameId" in claimed) return claimed.gameId as string;
+  if ("gameId" in claimed) return { gameId: claimed.gameId as string };
   const ref = claimed.ref;
   try {
     const intl = await getIntl("en");
@@ -220,6 +225,8 @@ export async function startTfGame(id: string) {
     }));
     const { gameid } = (await res.json()) as { gameid?: string };
     if (!res.ok || !gameid) throw new Error(`create-game answered ${res.status}`);
+    // Before the first dataUpdate: each save posts to Discord by the settings it finds.
+    const discordSaved = await applyDiscord(ref, gameid);
     for (const event of choices) {
       const r = await dataUpdate(new Request(`http://localhost/api/${gameid}/dataUpdate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -228,9 +235,11 @@ export async function startTfGame(id: string) {
       if (!r.ok) throw new Error(`CHOOSE_TF_FACTION for ${event.factionId} answered ${r.status}`);
     }
     await ref.update({ gameId: gameid, creating: FieldValue.delete() });
+    await dropDiscord(ref);
     // The hands aren't needed once the game exists: everything is public now.
-    await ref.collection(PRIVATE).doc("hands").delete();
-    return gameid;
+    // A failed delete is logged, not a failed start (the TTL removes it).
+    await ref.collection(PRIVATE).doc("hands").delete().catch((e) => console.error(`tfdraft: ${id}'s hands not deleted`, e));
+    return { gameId: gameid, ...(discordSaved ? {} : { discordSaved: false as const }) };
   } catch (e) {
     await ref.update({ creating: FieldValue.delete() });
     throw e;

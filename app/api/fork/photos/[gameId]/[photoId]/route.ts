@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { canEditGame } from "../../../../../../server/util/fetch";
 import { unpostPhoto } from "../../../../../../src/fork/server/discord";
+import { photosChanged } from "../../../../../../src/fork/server/exportGame";
 import { deletePhoto, getBucket, photoPath, storageReady, validGameId } from "../../../../../../src/fork/server/storage";
 import { getFirestoreAdmin } from "../../../../../../src/util/server";
 
@@ -29,5 +30,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ game
   if (!(await canEditGame(gameId))) return NextResponse.json({ error: "This game is locked." }, { status: 403 });
   await deletePhoto(gameId, photoId);
   unpostPhoto(gameId, photoId).catch((e) => console.log(`discord photo delete: ${gameId}`, e));
+  photosChanged(gameId).catch((e) => console.log(`export after photo delete: ${gameId}`, e));
   return NextResponse.json({ ok: true });
 }
