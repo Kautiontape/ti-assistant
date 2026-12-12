@@ -10,6 +10,7 @@ import { hasTech } from "../../util/api/techs";
 import { Events } from "../../util/api/events";
 import { outcomeString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
+import type { Seen } from "./useWrite";
 import { bonusOffered, fmtDuration, riderPayoutText, ridersPaid, VOTE_BONUSES, votingOrder } from "./logic";
 import { useAgendaTimes } from "./Clock";
 import { BeforeVotingRows, DictatePolicyRows, ResolveFollowUps, StartOfAgendaRows } from "./AgendaCards";
@@ -176,7 +177,8 @@ export function CovertOutcomes({ d, ctx }: { d: AgendaData; ctx: Ctx }) {
 export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx; faction: FactionId; onDone?: () => void }) {
   const { short, w, seat, factions } = ctx;
   // The vote as the form showed it when it opened: another phone's vote since then refuses this one.
-  const [opened] = useState(w.seen);
+  // After a failed save the form follows the live vote: a lost answer may have saved it, and a refusal was said.
+  const [opened, setOpened] = useState<Optional<Seen>>(w.seen);
   const avail = available(d, ctx, faction);
   // Executive Order votes in the action phase; upstream always asks for the votes each player has there (VotingColumn's manualVotes), and doesn't save them.
   const eo = d.state.phase !== "AGENDA";
@@ -222,6 +224,7 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
     const sum = voteTotal(d, faction, votes, votes ? extraVotes : 0, keep);
     const text = votes ? `${short(faction)} cast ${sum} vote${s(sum)} for ${label(t)}` : `${short(faction)} abstained`;
     if (await w.write([...plays, Events.CastVotesEvent(faction, votes, votes ? extraVotes : 0, t)], text, faction, opened)) onDone?.();
+    else setOpened(undefined);
   };
   return (
     <>
