@@ -39,7 +39,8 @@ export function ExpeditionButton({ active, ctx }: { active: FactionId; ctx: Ctx 
   const currentTurn = useCurrentTurn();
   if (!on) return null;
   const taken = Object.keys(expedition).length;
-  const mine = getLatestExpedition(currentTurn, active);
+  const latest = getLatestExpedition(currentTurn, active);
+  const mine = latest && expedition[latest.expedition] === active ? latest : undefined;
   if (taken >= 6 && !mine) return null;
   return <RowLink onClick={() => ctx.open({ kind: "expedition", faction: active })} title="Thunder's Edge expedition" detail={mine ? `${ctx.short(active)} committed: ${nameOf(mine.expedition)}` : `${taken} of 6 slots taken`} />;
 }
@@ -49,7 +50,10 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
   const expedition = useExpedition();
   const currentTurn = useCurrentTurn();
   const thundersEdge = usePlanet("Thunder's Edge");
-  const mine = getLatestExpedition(currentTurn, faction);
+  // A Table-tab fix can move the slot to someone else this turn; the commit
+  // stays in the log, so it is the player's own only while they still hold it.
+  const latest = getLatestExpedition(currentTurn, faction);
+  const mine = latest && expedition[latest.expedition] === faction ? latest : undefined;
   const complete = Object.keys(expedition).length >= 6;
   const tied = complete ? leaders(expedition) : [];
   const newOwner = getNewOwner(currentTurn, "Thunder's Edge");
@@ -129,7 +133,7 @@ export function ExpeditionCard({ ctx }: { ctx: Ctx }) {
             <Fragment key={id}>
               <RowLink onClick={() => setEditing(editing === id ? undefined : id)} title={label}
                 end={who ? <Chip faction={who} factions={ctx.factions} short={ctx.short} small player={false} /> : <span className={kit.sub}>Open</span>} />
-              {editing === id ? <SlotFix id={id} label={label} who={who} done={() => setEditing(undefined)} ctx={ctx} /> : null}
+              {editing === id ? <SlotFix key={`${id}:${who ?? OPEN}`} id={id} label={label} who={who} done={() => setEditing(undefined)} ctx={ctx} /> : null}
             </Fragment>
           );
         })}
