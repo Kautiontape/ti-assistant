@@ -9,7 +9,7 @@ import { Events } from "../../util/api/events";
 import { applyPlanetAttachments } from "../../util/planets";
 import { Optional } from "../../util/types/types";
 import { TfCardsSheet } from "../tfplay/TfCards";
-import { gainedIn } from "../tfplay/tf";
+import { gainedIn, tfNames } from "../tfplay/tf";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows } from "../ui/kit";
 
@@ -126,7 +126,7 @@ export function Transpose({ active, ctx }: { active: FactionId; ctx: Ctx }) {
         <Rows>
           {[{ from: active, to: who }, { from: who, to: active }].map(({ from, to }) => {
             const got = gainedIn(currentTurn, to).filter((g) => g.type === "ABILITY");
-            return <RowLink key={to} onClick={() => setGiving({ from, to })} title={`${short(to)} takes an ability from ${short(from)}`} detail={got.length ? `Took ${got.map((g) => g.id).join(", ")}` : undefined} />;
+            return <RowLink key={to} onClick={() => setGiving({ from, to })} title={`${short(to)} takes an ability from ${short(from)}`} detail={got.length ? `Took ${got.map((g) => tfNames.get(g.id) ?? g.id).join(", ")}` : undefined} />;
           })}
         </Rows>
       ) : null}
