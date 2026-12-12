@@ -13,6 +13,7 @@ import { actorOf, checksAndBalancesTargets, claimablePlanets, groupKey, newestGr
 import { ActionLog, Optional } from "../../util/types/types";
 import styles from "./play.module.scss";
 import { useWrite } from "./useWrite";
+import { useUndoKey } from "./undoKey";
 import NowEdict from "../tfplay/NowEdict"; // Twilight's Fall (tfall)
 import { TfSetupCard, TyrantCard } from "../tfplay/TfTable";
 import { useRegisterTfNames } from "../tfplay/TfThings";
@@ -98,6 +99,7 @@ export default function PlayApp() {
   const { prefs, setPrefs } = useDevicePrefs();
   const table = prefs.always;
   const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }));
+  useUndoKey(() => void w.undoNewest(groupKey(newestGroup(log))), log.length > 0); // Ctrl/Cmd+Z, same server check as the Log tab's Undo
   const wide = useMedia(WIDE);
   const dockInfo = wide && prefs.dock === "beside";
   const [mapBig, setMapBig] = useState(false);
