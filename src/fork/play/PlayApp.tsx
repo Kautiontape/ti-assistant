@@ -34,6 +34,7 @@ import { LawSheet, LawsCard } from "./Laws";
 import { PlayerEditSheet } from "./PlayerEdit";
 import { PassSheet, PuppetsSheet, SkipTurnSheet } from "./TurnControls";
 import { ResultsSheet } from "./Results";
+import { ReplaySheet } from "./Replay";
 import { GameCard, GameSettingsSheet } from "./GameInfo";
 import { PhotoReminder, PhotosCard, PhotoSheet } from "./Photos";
 import { MessagesCard, MessagesSheet } from "../dms/DmSheets";
@@ -590,6 +591,8 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
       return <PhotoSheet id={sheet.id} close={close} ctx={ctx} />;
     case "results":
       return <ResultsSheet close={close} ctx={ctx} />;
+    case "replay":
+      return <ReplaySheet close={close} ctx={ctx} />;
     case "skip":
       return <SkipTurnSheet faction={sheet.faction} close={close} ctx={ctx} />;
     case "puppets":

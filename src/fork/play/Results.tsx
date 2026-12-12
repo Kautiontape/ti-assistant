@@ -12,7 +12,7 @@ import { fmtDuration } from "./logic";
 import styles from "./play.module.scss";
 import { useReplay, type Replay } from "./results";
 import type { Ctx } from "./ui";
-import { Button, Choices, cx, kit, pcolor, Sheet as KitSheet, Swatch, Switch } from "../ui/kit";
+import { Button, Choices, cx, kit, pcolor, RowLink, Rows, Sheet as KitSheet, Swatch, Switch } from "../ui/kit";
 import { POINT_TYPES, sumByTypes, TECH_TYPES } from "./resultsSum";
 
 type View = "points" | "techs" | "map" | "time";
@@ -26,6 +26,7 @@ export function ResultsSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
     <KitSheet title="How the game went" close={close}>
       <Choices label="Show" hideLabel value={view} onChange={setView}
         options={[{ value: "points", label: "Points" }, ...(ctx.tracks("TECHS") ? [{ value: "techs" as View, label: "Technology" }] : []), { value: "map", label: "Map" }, { value: "time", label: "Time" }]} />
+      <Rows><RowLink onClick={() => ctx.open({ kind: "replay" })} title="Replay the game" detail="The log, combats, board photos and messages in order" /></Rows>
       {view === "time" ? <TimeView replay={replay} ctx={ctx} />
         : failed ? <p className={kit.sub}>The replay couldn't run in this browser, so the rounds can't be shown.</p>
         : !replay ? <p className={kit.sub} role="status" aria-live="polite">Replaying the game…</p>
