@@ -151,9 +151,10 @@ export default function NowAction(ctx: Ctx) {
           <h2 className={kit.title}>Follow the secondary?</h2>
           <p className={kit.sub}>{(isCard as StrategyCard).secondary}</p>
           <div className={kit.buttons}>
-            <Button kind="primary" disabled={w.pending} onClick={() => selected === "Technology" && ctx.tracks("TECHS")
+            {/* Nekro Virus can't research on the Technology secondary (ActionPhase.tsx). */}
+            <Button kind="primary" disabled={w.pending} onClick={() => selected === "Technology" && seat !== "Nekro Virus" && ctx.tracks("TECHS")
               ? open({ kind: "research", faction: seat!, follow: true })
-              : w.write(followEvents(selected, seat!), `${short(seat)} followed the secondary`)}>{selected === "Technology" && ctx.tracks("TECHS") ? "Follow and research" : "Follow"}</Button>
+              : w.write(followEvents(selected, seat!), `${short(seat)} followed the secondary`)}>{selected === "Technology" && seat !== "Nekro Virus" && ctx.tracks("TECHS") ? "Follow and research" : "Follow"}</Button>
             <Button disabled={w.pending} onClick={() => w.write([Events.MarkSecondaryEvent(seat!, "SKIPPED")], `${short(seat)} skipped the secondary`)}>Skip</Button>
           </div>
         </section>
