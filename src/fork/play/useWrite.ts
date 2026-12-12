@@ -14,6 +14,7 @@ import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { updateGameData } from "../../util/api/handler";
 import { getOppositeHandler } from "../../util/api/opposite";
+import { getHandler } from "../../util/api/gameLog";
 import { updateActionLog } from "../../util/api/update";
 import { poster } from "../../util/api/util";
 import { ActionLog, Optional } from "../../util/types/types";
@@ -66,6 +67,11 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "SELECT_ACTION":
       // Changing the action (one is already shown) replaces it, so only the first pick is guarded.
       return { phase: state.phase, active: state.activeplayer, ...(turn.some((x) => x.data.action === "SELECT_ACTION") ? {} : { noAction: true }) };
+    case "MARK_SECONDARY": {
+      // A Follow/Skip that arrives after End turn must not land on the next player's card.
+      const card = (turn.find((x) => x.data.action === "SELECT_ACTION")?.data as { event?: { action?: string } } | undefined)?.event?.action;
+      return { phase: state.phase, active: state.activeplayer, ...(card ? { card } : {}) };
+    }
     case "START_COMBAT":
       return { noCombat: true };
     case "END_COMBAT":
@@ -76,6 +82,38 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       return { phase: state.phase, agendaNum: state.agendaNum, ...(agendas[e.event.agenda]?.resolved ? {} : { unresolved: e.event.agenda }) };
   }
   return undefined;
+}
+
+// Upstream's useDataUpdate (src/util/api/dataUpdate.ts), but a refused write
+// says why: the server's 409 (src/fork/server/guard.ts) names what changed.
+type Sent = { ok: true } | { ok: false; conflict?: string };
+function useCheckedUpdate() {
+  const databaseFns = use(DatabaseFnsContext);
+  return async (data: GameUpdateData): Promise<Sent> => {
+    const now = Date.now();
+    const gameTime: number = databaseFns.getValue("timers.game") ?? 0;
+    const gameId = databaseFns.getValue("gameId");
+    if (!gameId || databaseFns.getValue("viewOnly")) return { ok: false };
+    const sent = fetch(`/api/${gameId}/dataUpdate`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ ...data, timestamp: now, gameTime }) });
+    databaseFns.update((stored) => {
+      const handler = getHandler(stored, data);
+      if (!handler || !handler.validate()) return stored;
+      updateGameData(stored, handler.getUpdates());
+      updateActionLog(stored, handler, now, stored.timers?.game ?? 0);
+      if (stored.timers) stored.timers.paused = false;
+      return stored;
+    }, "CLIENT");
+    try {
+      const res = await sent;
+      if (res.status === 200) return { ok: true };
+      const body = await res.json().catch(() => ({}));
+      databaseFns.reset();
+      return { ok: false, conflict: res.status === 409 && typeof body?.message === "string" ? body.message : undefined };
+    } catch {
+      databaseFns.reset();
+      return { ok: false };
+    }
+  };
 }
 
 // Upstream's useUndo (src/util/api/undo.ts), with the server time of the entry
@@ -109,6 +147,7 @@ export interface Toast { id: number; text: string; undo?: boolean; tone?: "error
 // this device hasn't entered); /play opens its password sheet.
 export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLog) => string, table = false, locked?: () => void) {
   const dataUpdate = useDataUpdate();
+  const send = useCheckedUpdate();
   const undo = useCheckedUndo();
   const state = useGameState();
   const gameId = useGameId();
@@ -133,10 +172,11 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     setPending(true);
     const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id: `${seat ?? "nobody"}:${Date.now()}`, ...(table ? { table: true } : {}) };
     let ok = true;
+    let conflict: Optional<string>;
     for (const event of events) {
       const expect = expectFor(event, state, log, agendas);
-      const res = await dataUpdate(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
-      if (res === undefined) { ok = false; break; }
+      const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
+      if (!res.ok) { ok = false; conflict = res.conflict; break; }
     }
     if (ok) {
       // Some writes cancel an earlier entry instead of adding one (taking back a
@@ -150,7 +190,9 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     busy.current = false;
     setPending(false);
     if (!ok) {
-      show({ text: `Not saved: ${label}. Someone may have just done it, or the connection dropped; check and try again.`, tone: "error" });
+      show({ text: conflict
+        ? `Not saved: ${label}. The game changed first (${conflict}). Check the screen, then try again if it still applies.`
+        : `Not saved: ${label}. Someone may have just done it, or the connection dropped; check and try again.`, tone: "error" });
     }
     return ok;
   }
