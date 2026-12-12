@@ -11,6 +11,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ gameId:
   const { gameId } = await params;
   if (!storageReady()) return NextResponse.json({ ready: false, photos: [] });
   if (!validGameId(gameId)) return NextResponse.json({ error: "There's no such game." }, { status: 404 });
+  if (!(await (await getFirestoreAdmin()).collection("games").doc(gameId).get()).exists) return NextResponse.json({ error: "There's no such game." }, { status: 404 });
   return NextResponse.json({ ready: true, photos: await listPhotos(gameId) }, { headers: { "Cache-Control": "no-store" } });
 }
 
