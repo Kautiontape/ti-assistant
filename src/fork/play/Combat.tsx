@@ -107,8 +107,10 @@ export function EndCombatSheet({ before, close, ctx }: { before?: string; close:
     const event: EndCombatEvent = { faction: combat.attacker, defender: combat.defender, winner };
     const won = winner === "None" ? `${short(combat.attacker)} and ${short(combat.defender)}: no winner` : `${short(winner)} won the combat`;
     const label = take && winner !== "None" ? `${won} and took control of ${take.name}${take.owner ? ` from ${short(take.owner)}` : ""}` : won;
-    const events = [{ action: "END_COMBAT", event } as unknown as GameUpdateData];
-    if (take && winner !== "None") events.push(Events.ClaimPlanetEvent(winner, take.id));
+    // The claim goes first: END_COMBAT's guard reads the log inside its transaction, and on the emulator a write
+    // straight after it on the same game waits on that read's lock and times out (the claim then didn't save).
+    const events: GameUpdateData[] = take && winner !== "None" ? [Events.ClaimPlanetEvent(winner, take.id)] : [];
+    events.push({ action: "END_COMBAT", event } as unknown as GameUpdateData);
     if (await w.write(events, label, combat.attacker)) close();
   };
   return (
