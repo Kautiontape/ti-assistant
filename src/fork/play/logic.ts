@@ -4,6 +4,7 @@ import { getActionCardTargets, getClaimedPlanets, getFactionVotes, getPlayedRide
 import { canResearchTech, getFactionPreReqs } from "../../util/techs";
 import { ActionLog, Optional } from "../../util/types/types";
 import { tfSentence } from "../tfplay/tf";
+import { moreSentence } from "./logText";
 
 export type NameOf = (id: Optional<string>) => string;
 type Entry = ActionLogEntry<GameUpdateData>;
@@ -106,7 +107,6 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "SELECT_SUB_COMPONENT": return ev.subComponent && ev.subComponent !== "None" ? `chose ${ev.subComponent}` : null;
     case "SELECT_FACTION": return ev.faction && ev.faction !== "None" ? `chose ${name(ev.faction)}` : null;
     case "PURGE_TECH": return `purged ${ev.techId}`;
-    case "UNPURGE_TECH": return null;
     case "PURGE_SYSTEM": return `purged system ${ev.systemId}`;
     case "UPDATE_PLANET_STATE": return ev.state === "PURGED" ? `purged ${ev.planet}` : null;
     case "GIFT_OF_PRESCIENCE": return ev.faction === "Naalu Collective" ? "Naalu kept the 0 token" : `Naalu gave the 0 token to ${name(ev.faction)}`;
@@ -124,7 +124,7 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
       return ev.winner === "None" ? `ended the combat with ${name(ev.defender)} with no winner`
         : ev.winner === ev.faction ? `won the combat against ${name(ev.defender)}` : `lost the combat to ${name(ev.defender)}`;
     case "CONTINUE_GAME": return "The game continued";
-    default: return tfSentence(e.data, who); // Twilight's Fall (src/fork/tfplay/tf.ts)
+    default: return moreSentence(e.data, who) ?? tfSentence(e.data, who); // logText.ts; Twilight's Fall (src/fork/tfplay/tf.ts)
   }
 }
 
