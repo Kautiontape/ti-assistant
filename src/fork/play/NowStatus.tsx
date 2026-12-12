@@ -12,11 +12,11 @@ import { sortStrategyCards } from "../../util/strategyCards";
 import { Optional } from "../../util/types/types";
 import {
   missingHomePlanets, revealableObjectives, revealStage, scorablePublics, scorableSecrets,
-  fmtDuration, scoredThisPhase, SFTT, throneHolder,
+  scoredThisPhase, SFTT, throneHolder,
 } from "./logic";
 import styles from "./play.module.scss";
 import { StatusAbilities } from "./StatusAbilities";
-import { useTurnClock } from "./turnClock";
+import { TurnClock } from "./turnClock";
 import { HelpBanner, type Ctx, type Sheet } from "./ui";
 import { Button, Chip, Choices, cx, kit, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import { TfStatusFinish } from "../tfplay/TfTable";
@@ -46,7 +46,6 @@ export default function NowStatus(ctx: Ctx) {
   const agendaUnlocked = useAgendaUnlocked();
   const options = useOptions();
   const order = useScoringOrder();
-  const clock = useTurnClock();
   const who = helping ?? seat;
   const revealed = revealedThisPhase(currentTurn);
   const hideObjectives = !!options.hide?.includes("OBJECTIVES");
@@ -107,7 +106,7 @@ export default function NowStatus(ctx: Ctx) {
       </section>
 
       <section className={kit.card} aria-label="Table steps">
-        <p className={kit.eyebrow}><span>Table steps</span>{clock !== undefined ? <span className={kit.num}>Phase {fmtDuration(clock)}</span> : null}</p>
+        <p className={kit.eyebrow}><span>Table steps</span><TurnClock prefix="Phase " /></p>
         {hideObjectives ? null : revealed.length ? (
           <Rows>
             {revealed.map((id) => (
