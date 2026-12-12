@@ -12,7 +12,8 @@ import { fmtDuration } from "./logic";
 import styles from "./play.module.scss";
 import { useReplay, type Replay } from "./results";
 import type { Ctx } from "./ui";
-import { Button, Choices, cx, kit, pcolor, Sheet as KitSheet, Swatch } from "../ui/kit";
+import { Button, Choices, cx, kit, pcolor, Sheet as KitSheet, Swatch, Switch } from "../ui/kit";
+import { POINT_TYPES, sumByTypes, TECH_TYPES } from "./resultsSum";
 
 type View = "points" | "techs" | "map" | "time";
 // last is -1 while the replay is still coming in, so no round is called the end yet.
@@ -45,7 +46,8 @@ function Progress({ replay }: { replay: Replay }) {
 }
 
 // Totals per player per round, as a line chart, a legend that highlights a
-// player, and a table. Tap or point at a round for its values.
+// player, and a table. Tap or point at a round for its values. Switches choose
+// which objective types or technology colours count, as upstream's graphs do.
 function ByRound({ replay, ctx, what }: { replay: Replay; ctx: Ctx; what: "points" | "techs" }) {
   const { factions, short } = ctx;
   const [focus, setFocus] = useState<Optional<FactionId>>();
@@ -57,21 +59,42 @@ function ByRound({ replay, ctx, what }: { replay: Replay; ctx: Ctx; what: "point
   const [chosen, setAt] = useState<Optional<number>>();
   const at = chosen ?? newest;
   const ids = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => a.mapPosition - b.mapPosition).map((f) => f.id);
+  // Types switched off, per graph; everything counts until someone switches one off.
+  const [off, setOff] = useState<Record<"points" | "techs", ReadonlySet<string>>>({ points: new Set(), techs: new Set() });
+  // Upstream never counts tech type OTHER; Twilight's Fall's technologies are all OTHER, so offer it when a game has some.
+  const otherTechs = what === "techs" && rounds.some((r) => ids.some((id) => (replay.rounds[r]?.techs[id]?.OTHER ?? 0) > 0));
+  const kinds = what === "points" ? POINT_TYPES : [...TECH_TYPES, ...(otherTechs ? [{ type: "OTHER" as TechType, label: "Other" }] : [])];
+  const types = new Set<string>(kinds.map((k) => k.type).filter((t) => !off[what].has(t)));
+  const toggle = (type: string, on: boolean) => {
+    if (!on && types.size <= 1) return; // keep at least one type counting
+    const next = new Set(off[what]);
+    if (on) next.delete(type); else next.add(type);
+    setOff({ ...off, [what]: next });
+  };
   const value = (r: number, id: FactionId) => {
     const round = replay.rounds[r];
-    const by = what === "points" ? round?.victoryPoints[id] : round?.techs[id];
-    return by ? Object.values(by).reduce((n: number, v) => n + (v as number), 0) : 0;
+    return sumByTypes(what === "points" ? round?.victoryPoints[id] : round?.techs[id], types, what);
   };
-  const max = Math.max(1, ...rounds.flatMap((r) => ids.map((id) => value(r, id))));
+  const values = rounds.flatMap((r) => ids.map((id) => value(r, id)));
+  const max = Math.max(1, ...values);
+  // Points added by hand count as Other and can be negative.
+  const min = Math.min(0, ...values);
   const unit = what === "points" ? "points" : "technologies";
   // Chart geometry in viewBox units; it scales to the sheet's width.
   const W = 320, H = 180, L = 28, B = 22, T = 8, R = 10;
   const x = (r: number) => L + ((W - L - R) * (rounds.length > 1 ? rounds.indexOf(r) / (rounds.length - 1) : 0.5));
-  const y = (v: number) => T + (H - T - B) * (1 - v / max);
-  const ticks = [0, Math.round(max / 2), max].filter((v, i, a) => a.indexOf(v) === i);
+  const y = (v: number) => T + (H - T - B) * (1 - (v - min) / (max - min));
+  const ticks = [min, 0, Math.round(max / 2), max].filter((v, i, a) => a.indexOf(v) === i);
   const atValues = ids.map((id) => ({ id, v: value(at, id) })).sort((a, b) => b.v - a.v);
   return (
     <div style={{ display: "grid", gap: 10 }}>
+      <div role="group" aria-label="Count">
+        <p className={kit.label}>Count</p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", columnGap: 16 }}>
+          {kinds.map((k) => <Switch key={k.type} label={k.label} checked={types.has(k.type)} onChange={(on) => toggle(k.type, on)} />)}
+        </div>
+        {types.size === 1 ? <p className={kit.sub}>At least one type has to count.</p> : null}
+      </div>
       <svg className={styles.chart} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${what === "points" ? "Points" : "Technologies"} by round`}
         onPointerMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();

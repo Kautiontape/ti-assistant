@@ -72,7 +72,7 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "UNCLAIM_PLANET": return `lost ${ev.planet}`;
     case "ADD_ATTACHMENT": return `attached ${ev.attachment} to ${ev.planet}`;
     case "REMOVE_ATTACHMENT": return `removed ${ev.attachment} from ${ev.planet}`;
-    case "ADD_TECH": return `researched ${ev.tech}`;
+    case "ADD_TECH": return ev.researchAgreement ? `gained ${ev.tech} (Research Agreement)` : `researched ${ev.tech}`;
     case "REMOVE_TECH": return `removed ${ev.tech}`;
     case "SCORE_OBJECTIVE":
       return ev.objective === "Support for the Throne" && ev.key ? `received Support for the Throne from ${name(ev.key)}` : `scored ${ev.objective}`;

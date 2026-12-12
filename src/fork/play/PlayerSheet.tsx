@@ -1,13 +1,14 @@
 "use client";
 // A player's sheet: what they hold and how they got their points, from data
 // upstream already tracks. Each component's name opens its text in a popout.
-import { useActionCards, useActionLog, useAgendas, useLeaders, usePlanets, useRelics, useStrategyCards, useTechs, useUpgrades } from "../../context/dataHooks";
+import { useActionCards, useActionLog, useAgendas, useAttachments, useLeaders, useOptions, usePlanets, useRelics, useStrategyCards, useTechs, useUpgrades } from "../../context/dataHooks";
 import { usePassedFactionIds } from "../../context/factionDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useSpeaker } from "../../context/stateDataHooks";
 import { getStrategyCardsForFaction } from "../../util/helpers";
 import { statText, unitRows } from "./units";
 import { combats, pointsBySource, SFTT } from "./logic";
+import { planetTotals } from "./planetTotals";
 import { TfOwnedCards } from "../tfplay/TfCards";
 import styles from "./play.module.scss";
 import { playedActionCards } from "./NowActionCards";
@@ -43,13 +44,17 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
   const actionCards = useActionCards();
   const log = useActionLog();
   const upgrades = useUpgrades();
+  const attachments = useAttachments();
+  const options = useOptions();
   const f = factions[id];
   if (!f) return null;
 
   const pts = pointsBySource(objectives, id, f.vps ?? 0);
   const cards = getStrategyCardsForFaction(strategyCards, id);
   const owned = Object.values(planets).filter((p): p is Planet => p?.owner === id).sort((a, b) => a.name.localeCompare(b.name));
-  const res = owned.reduce((n, p) => n + p.resources, 0), inf = owned.reduce((n, p) => n + p.influence, 0);
+  const totals = planetTotals(owned, attachments, { xxchaHero: id === "Xxcha Kingdom" && leaders["Xxekir Grom"]?.state === "readied", expansions: options.expansions });
+  const planetCounts = ([[totals.cultural, "cultural"], [totals.hazardous, "hazardous"], [totals.industrial, "industrial"], [totals.legendary, "legendary"], [totals.skips, totals.skips === 1 ? "tech skip" : "tech skips"], [totals.attached, "with attachments"]] as const)
+    .filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`).join(" · ");
   const myTechs = Object.keys(f.techs ?? {}).map((t) => techs[t as TechId]).filter((t): t is Tech => !!t);
   const myLeaders = Object.values(leaders).filter((l): l is Leader => !!l && l.faction === id)
     .sort((a, b) => ["AGENT", "COMMANDER", "HERO"].indexOf(a.type) - ["AGENT", "COMMANDER", "HERO"].indexOf(b.type));
@@ -142,8 +147,9 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
       ) : null}
 
       {ctx.tracks("PLANETS") ? (
-        <Section title="Planets" count={`${owned.length} · ${res} res · ${inf} inf`}>
+        <Section title="Planets" count={`${totals.count} · ${totals.resources} resources · ${totals.influence} influence`}>
           <Items items={owned.map((p) => ({ thing: { kind: "planet", id: p.id }, name: p.attachments?.length ? `${p.name} (${p.attachments.length} attached)` : p.name }))} empty="None" />
+          {planetCounts ? <p className={kit.sub}>{planetCounts}</p> : null}
         </Section>
       ) : null}
 

@@ -12,6 +12,8 @@ import { useTfThingRender } from "../tfplay/TfThings";
 const TECH_KIND: Record<string, string> = { GREEN: "Biotic technology", BLUE: "Propulsion technology", YELLOW: "Cybernetic technology", RED: "Warfare technology", UPGRADE: "Unit upgrade" };
 const PREREQ: Record<string, string> = { GREEN: "green", BLUE: "blue", YELLOW: "yellow", RED: "red" };
 const cap = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
+// A breakthrough's synergy colours, in words (upstream draws tech icons).
+const SYNERGY: Record<string, string> = { GREEN: "Biotic (green)", BLUE: "Propulsion (blue)", YELLOW: "Cybernetic (yellow)", RED: "Warfare (red)" };
 
 const Text = ({ children }: { children: React.ReactNode }) => <p className={kit.popText}>{children}</p>;
 const Facts = ({ items }: { items: (string | false | undefined)[] }) => {
@@ -20,6 +22,19 @@ const Facts = ({ items }: { items: (string | false | undefined)[] }) => {
 };
 
 type Info = Optional<{ kind: string; title: string; body: React.ReactNode }>;
+
+const UnitFacts = ({ st, type }: { st: UnitStats; type?: string }) =>
+  <Facts items={[type, `Cost ${statText(st.cost)}`, `Combat ${statText(st.combat)}`, st.move ? `Move ${st.move}` : undefined, st.capacity ? `Capacity ${st.capacity}` : undefined]} />;
+
+// A card's other side (upstream's reverse toggle in FactionPanel's FactionUnit and breakthrough).
+const OtherSide = ({ u }: { u: Unit }) => (
+  <>
+    <p className={kit.eyebrow}><span>Other side: {u.name}</span></p>
+    <UnitFacts st={u.stats} type={u.type} />
+    {u.abilities?.length ? <Text>{u.abilities.map(abilityText).join("\n")}</Text> : null}
+    {u.description ? <Text>{u.description}</Text> : null}
+  </>
+);
 
 export function useThingRender() {
   const strategyCards = useStrategyCards();
@@ -34,6 +49,20 @@ export function useThingRender() {
   const factions = useFactions();
   const components = useComponents();
   const upgrades = useUpgrades();
+  // Ssruu has every other player's agent's text (upstream's AllAgentsList in
+  // FactionPanel.tsx): agents of factions in the game, and JR-XS455-O's if owned.
+  const ssruuCopies = () => {
+    const agents = Object.values(leaders).filter((l): l is Leader => !!l && l.type === "AGENT" && l.id !== "Ssruu" && !!l.faction && !!factions[l.faction])
+      .sort((a, b) => (a.faction ?? "").localeCompare(b.faction ?? ""));
+    const jr = relics["JR-XS455-O"];
+    return (
+      <>
+        <p className={kit.eyebrow}><span>Can copy</span></p>
+        {agents.map((a) => <Text key={a.id}><b>{factions[a.faction!]?.shortname ?? a.faction}: {a.name}.</b> {a.description}</Text>)}
+        {jr?.owner ? <Text><b>{jr.name}:</b> {jr.description}</Text> : null}
+      </>
+    );
+  };
   return (t: Thing): Info => {
     switch (t.kind) {
       case "strategyCard": {
@@ -48,7 +77,10 @@ export function useThingRender() {
         const x = techs[t.id as TechId];
         if (!x) return;
         const pre = x.prereqs.map((p) => PREREQ[p] ?? p.toLowerCase());
-        return { kind: TECH_KIND[x.type] ?? "Technology", title: x.name, body: <><Facts items={[pre.length ? `Needs ${pre.join(", ")}` : "No prerequisites"]} /><Text>{x.description}</Text></> };
+        // Who has it, in map order (upstream's TechModal lists owners per tech).
+        const owners = Object.values(factions).filter((f): f is Faction => !!f && !!f.techs?.[x.id] && f.techs[x.id]?.state !== "purged")
+          .sort((a, b) => a.mapPosition - b.mapPosition).map((f) => f.shortname ?? f.name);
+        return { kind: TECH_KIND[x.type] ?? "Technology", title: x.name, body: <><Facts items={[pre.length ? `Needs ${pre.join(", ")}` : "No prerequisites", owners.length ? `Owned by ${owners.join(", ")}` : "Nobody has it yet"]} /><Text>{x.description}</Text></> };
       }
       case "relic": {
         const x = relics[t.id as RelicId];
@@ -57,7 +89,7 @@ export function useThingRender() {
       case "leader": {
         const x = leaders[t.id as LeaderId];
         if (!x) return;
-        return { kind: cap(x.type), title: x.name, body: <>{x.unlock ? <Facts items={[`Unlock: ${x.unlock}`]} /> : null}<Text>{x.description}</Text></> };
+        return { kind: cap(x.type), title: x.name, body: <>{x.unlock ? <Facts items={[`Unlock: ${x.unlock}`]} /> : null}<Text>{x.description}</Text>{x.id === "Ssruu" ? ssruuCopies() : null}</> };
       }
       case "objective": {
         const x = objectives[t.id as ObjectiveId];
@@ -98,9 +130,12 @@ export function useThingRender() {
         const u = f && unitRows(f, techs, (n) => upgrades[n as TFUnitUpgradeId]?.owner === fid).find((r) => r.key === key);
         if (!u) return;
         const st = u.stats;
+        // A unique unit's row key is its name; an upgraded one (keyed by its tech) shows the upgrade, as upstream does.
+        const back = f.units?.find((x) => x.name === key)?.reverse;
         return { kind: `${u.source === "upgrade" ? "Unit upgrade" : u.upgraded ? "Upgraded faction unit" : "Faction unit"} · ${u.type}`, title: u.name,
-          body: <><Facts items={[`Cost ${statText(st.cost)}`, `Combat ${statText(st.combat)}`, st.move ? `Move ${st.move}` : undefined, st.capacity ? `Capacity ${st.capacity}` : undefined]} />
-            {u.abilities.length ? <Text>{u.abilities.map(abilityText).join("\n")}</Text> : null}{u.text ? <Text>{u.text}</Text> : null}</> };
+          body: <><UnitFacts st={st} />
+            {u.abilities.length ? <Text>{u.abilities.map(abilityText).join("\n")}</Text> : null}{u.text ? <Text>{u.text}</Text> : null}
+            {back ? <OtherSide u={back} /> : null}</> };
       }
       case "promissory": {
         const [fid, name] = t.id.split("|");
@@ -109,7 +144,11 @@ export function useThingRender() {
       }
       case "breakthrough": {
         const b = factions[t.id as FactionId]?.breakthrough;
-        return b?.name ? { kind: "Breakthrough", title: b.name, body: <Text>{b.description}</Text> } : undefined;
+        if (!b?.name) return;
+        return { kind: "Breakthrough", title: b.name, body: <>
+          {b.synergy ? <Facts items={[`Synergy: ${SYNERGY[b.synergy.left] ?? cap(b.synergy.left)} and ${SYNERGY[b.synergy.right] ?? cap(b.synergy.right)}`]} /> : null}
+          <Text>{b.description}</Text>
+          {b.reverse ? <OtherSide u={b.reverse} /> : null}</> };
       }
       case "component": {
         const x = Object.values(components).find((c) => c?.name === t.id);
