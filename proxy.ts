@@ -1,6 +1,7 @@
 import Negotiator from "negotiator";
 import { NextRequest, NextResponse } from "next/server";
 import { forkStart } from "./src/fork/home/proxy"; // ktn seam S8
+import { forkApi } from "./src/fork/server/apiLimit"; // ktn seam S8
 
 const locales = ["en", "de", "fr", "ru", "pl", "pt-BR"];
 
@@ -18,6 +19,8 @@ function getLocale(request: NextRequest) {
 }
 
 export function proxy(request: NextRequest) {
+  const api = forkApi(request); // ktn seam S8: /api's body limit, then on to the route
+  if (api) return api;
   // Check if there is any supported locale in the pathname
   const { pathname } = request.nextUrl;
   const pathnameHasLocale = locales.some(
@@ -39,7 +42,7 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Skip all internal paths (_next)
-    "/((?!service-worker|\.well-known|images|api|_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt).*)",
+    "/((?!service-worker|\.well-known|images|api/fork/photos/|_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt).*)",
     // Optional: only run on root (/) URL
     // '/'
   ],
