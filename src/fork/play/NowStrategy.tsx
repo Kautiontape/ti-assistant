@@ -5,7 +5,9 @@ import { useActiveFactionId, useOnDeckFactionId, useOrderedFactionIds } from "..
 import { Events } from "../../util/api/events";
 import { sortStrategyCards } from "../../util/strategyCards";
 import styles from "./play.module.scss";
+import { fmtDuration } from "./logic";
 import { EndOfStrategyRows, StartOfStrategy } from "./StrategyAbilities";
+import { useTurnClock } from "./turnClock";
 import { HelpBanner, type Ctx } from "./ui";
 import { Button, CardTag, Chip, cx, kit, pcolor, RowLink, Rows, Tag } from "../ui/kit";
 
@@ -17,6 +19,7 @@ export default function NowStrategy(ctx: Ctx) {
   const next = onDeck && onDeck !== active ? onDeck : undefined;
   const order = useOrderedFactionIds("SPEAKER");
   const strategyCards = useStrategyCards();
+  const clock = useTurnClock();
   const cards = sortStrategyCards(Object.values(strategyCards).filter((c): c is StrategyCard => !!c), true);
   const picks = (id: FactionId) => cards.filter((c) => c.faction === id);
   const mine = ctx.controls(active);
@@ -28,7 +31,7 @@ export default function NowStrategy(ctx: Ctx) {
       {active && mine ? (
         <section className={kit.card} aria-label="Pick a card">
           {helping && helping !== seat ? <HelpBanner who={active} short={short} stop={() => setHelping(undefined)} /> : null}
-          <p className={kit.eyebrow}><span>{active === seat ? "Your pick" : `${short(active)}'s pick`}</span></p>
+          <p className={kit.eyebrow}><span>{active === seat ? "Your pick" : `${short(active)}'s pick`}</span>{clock !== undefined ? <span className={kit.num}>{fmtDuration(clock)}</span> : null}</p>
           {next ? <p className={kit.sub}>Next: {short(next)}</p> : null}
           {active !== seat && !helping ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div> : null}
           <Rows>
@@ -43,7 +46,7 @@ export default function NowStrategy(ctx: Ctx) {
       ) : null}
 
       <section className={cx(kit.card, styles.hero)} style={active ? { ["--c" as string]: pcolor(factions[active]?.color) } : undefined} aria-label="Pick order">
-        <p className={kit.eyebrow}><span>Pick order</span><span className={kit.num}>{order.filter((id) => picks(id).length).length} of {order.length}</span></p>
+        <p className={kit.eyebrow}><span>Pick order</span><span className={kit.num}>{order.filter((id) => picks(id).length).length} of {order.length}{active && clock !== undefined ? ` · ${fmtDuration(clock)}` : ""}</span></p>
         <ul className={styles.list}>
           {order.map((id, i) => (
             <li key={id}>
