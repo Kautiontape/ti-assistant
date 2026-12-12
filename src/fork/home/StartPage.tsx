@@ -12,21 +12,27 @@ import { Button, cx, kit, RowLink, Rows, rootAttrs, useDevicePrefs } from "../ui
 
 type Recent = { gameId: string; seat: string };
 
-// Games this device has a seat in (PlayApp's useSeat keeps "play-seat-<id>"),
-// the last one opened first ("play-last").
+// Games this device has opened: seated ones (PlayApp's useSeat keeps
+// "play-seat-<id>") and watched ones ("play-games", newest first). The last one
+// opened ("play-last") comes first, then "play-games" order, then the rest by id.
 function useRecentGames() {
   const [games, setGames] = useState<Recent[]>([]);
   const [last, setLast] = useState<string>();
   useEffect(() => {
     try {
-      const out: Recent[] = [];
+      const seats = new Map<string, string>();
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i) ?? "";
         const m = k.match(/^play-seat-(.+)$/);
-        if (m) out.push({ gameId: m[1]!, seat: localStorage.getItem(k) ?? "" });
+        if (m) seats.set(m[1]!, localStorage.getItem(k) ?? "");
       }
+      let seen: unknown = [];
+      try { seen = JSON.parse(localStorage.getItem("play-games") ?? "[]"); } catch { /* bad JSON: ignore it */ }
+      const order = Array.isArray(seen) ? seen.filter((g): g is string => typeof g === "string" && !!g) : [];
       const l = localStorage.getItem("play-last") ?? undefined;
-      setGames(out.sort((a, b) => Number(b.gameId === l) - Number(a.gameId === l) || a.gameId.localeCompare(b.gameId)));
+      const rank = (id: string) => (id === l ? -1 : order.includes(id) ? order.indexOf(id) : order.length);
+      const ids = [...new Set([...seats.keys(), ...order])];
+      setGames(ids.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map((gameId) => ({ gameId, seat: seats.get(gameId) ?? "" })));
       setLast(l);
     } catch { /* private mode: no recent games */ }
   }, []);
