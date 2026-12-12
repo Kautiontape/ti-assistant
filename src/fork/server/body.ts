@@ -7,7 +7,14 @@ import { NextResponse } from "next/server";
 // over the limit is refused unread; a chunked body is counted as it streams.
 const no = { "Cache-Control": "no-store" };
 const err = (error: string, status: number) => NextResponse.json({ error }, { status, headers: no });
-const tooBig = () => err("That request is too big.", 413);
+// A refused body is never read to its end: on a keep-alive socket the sender's
+// next request would stall until the socket times out (review NEW-SEC-2), so
+// a 413 also closes the connection.
+const tooBig = () => {
+  const res = err("That request is too big.", 413);
+  res.headers.set("Connection", "close");
+  return res;
+};
 const unreadable = () => err("That request isn't readable.", 400);
 
 export type ReadJson = { ok: true; body: unknown } | { ok: false; res: NextResponse };
