@@ -1,7 +1,8 @@
 "use client";
 // Now, setup phase: starting choices (technologies, Council Keleres' home
 // system), Rapid Mobilization when that event is on, the speaker reveals two
-// stage I objectives, then the game starts.
+// stage I objectives, then the game starts. Each player's starting units and
+// technologies are listed, as upstream's StartingComponents shows them.
 // When the game can start comes from upstream's setupPhaseComplete; the rest of
 // setup happens on the board. Twilight's Fall home systems and starting units stay on the table screen.
 import { useState } from "react";
@@ -22,6 +23,17 @@ import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 
 const TECH_TYPE: Record<string, string> = { GREEN: "Biotic", BLUE: "Propulsion", YELLOW: "Cybernetic", RED: "Warfare", UPGRADE: "Unit upgrade" };
+// Upstream's unitOrder (StartingComponents.tsx) and its unit names (Strings.Units), lower-cased: [one, many].
+const UNIT_ORDER = ["Carrier", "Cruiser", "Destroyer", "Dreadnought", "Flagship", "War Sun", "Fighter", "Infantry", "Space Dock", "PDS"];
+const UNIT_NAME: Record<string, [string, string]> = {
+  Carrier: ["carrier", "carriers"], Cruiser: ["cruiser", "cruisers"], Destroyer: ["destroyer", "destroyers"], Dreadnought: ["dreadnought", "dreadnoughts"],
+  Fighter: ["fighter", "fighters"], Flagship: ["flagship", "flagships"], Infantry: ["infantry", "infantry"], Mech: ["mech", "mechs"],
+  PDS: ["PDS", "PDS"], "Space Dock": ["space dock", "space docks"], "War Sun": ["war sun", "war suns"],
+};
+const unitName = (u: string, n: number) => (UNIT_NAME[u] ?? [u, u])[n === 1 ? 0 : 1];
+// A faction's starting units in upstream's order, as [unit, count].
+const startingUnits = (f: Optional<Faction>) => Object.entries(f?.startswith?.units ?? {})
+  .filter((e): e is [string, number] => !!e[1]).sort((a, b) => UNIT_ORDER.indexOf(a[0]) - UNIT_ORDER.indexOf(b[0]));
 
 function useRevealed() {
   return useLogEntries<RevealObjectiveData>("REVEAL_OBJECTIVE").map((e) => e.data.event.objective);
@@ -95,12 +107,25 @@ export default function NowSetup(ctx: Ctx) {
         <details>
           <summary className={kit.sub} style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>On the board (not tracked)</summary>
           <p className={kit.sub}>
-            Build the galaxy and shuffle the decks. Everyone takes their starting units, planets and technologies.
+            Build the galaxy and shuffle the decks. {tf ? "Everyone takes their starting units, planets and technologies." : "Everyone takes the starting units listed below, their home planets and starting technologies."}
             Each player draws 2 secret objectives and keeps 1, then the secret deck is reshuffled. Draw 5 stage I and 5 stage II objectives.
           </p>
         </details>
         <MapString ctx={ctx} />
       </section>
+
+      {tf ? null : (
+        <section className={kit.card} aria-label="Starting units">
+          <p className={kit.eyebrow}><span>Starting units</span></p>
+          <Rows flush>
+            {seatFirst.map((id) => (
+              <RowLink key={id} onClick={() => open({ kind: "starting", faction: id })} label={`${short(id)}: starting units`}
+                title={<Chip faction={id} factions={factions} short={short} small />}
+                detail={startingUnits(factions[id]).map(([u, n]) => `${n} ${unitName(u, n)}`).join(", ")} />
+            ))}
+          </Rows>
+        </section>
+      )}
 
       {choosers.length ? (
         <section className={kit.card} aria-label="Starting choices">
@@ -327,6 +352,54 @@ export function RapidSheet({ faction: id, close, ctx }: { faction: FactionId; cl
         </div>
       ) : null}
       <Button kind={r.done ? "primary" : "secondary"} block onClick={close}>Done</Button>
+    </KitSheet>
+  );
+}
+
+// One player's starting components, as upstream's StartingComponents lists
+// them: units, technologies (the ones still to choose are under Starting
+// choices), Crimson Rebellion's breakthrough and the home planets. Nothing here writes.
+export function StartingSheet({ faction: id, close, ctx }: { faction: FactionId; close: () => void; ctx: Ctx }) {
+  const { factions, short } = ctx;
+  const techs = useTechs();
+  const planets = usePlanets();
+  const options = useOptions();
+  const f = factions[id];
+  if (!f) return null;
+  const units = startingUnits(f);
+  const t = startingTechChoices(f, techs, options);
+  const homes = (f.startswith?.planets ?? []).map((p) => planets[p]?.name ?? p);
+  const line = (k: string, name: React.ReactNode, end?: React.ReactNode) => (
+    <p key={k} className={kit.line} style={{ justifyContent: "space-between", margin: 0, minHeight: 32 }}><span>{name}</span>{end}</p>
+  );
+  return (
+    <KitSheet title={`${short(id)}: starting units`} close={close}>
+      <div className={kit.section}>
+        <p className={kit.eyebrow}><span>Units</span></p>
+        {units.length ? units.map(([u, n]) => line(u, unitName(u, n).replace(/^./, (c) => c.toUpperCase()), <span className={kit.num}>{n}</span>))
+          : <p className={kit.sub}>No starting units.</p>}
+      </div>
+      {ctx.tracks("TECHS") ? (
+        <div className={kit.section}>
+          <p className={kit.eyebrow}><span>Technologies</span></p>
+          {t.chosen.map((x) => line(x.id, x.name, <span className={kit.sub}>{TECH_TYPE[x.type] ?? x.type}</span>))}
+          {!t.chosen.length && !f.startswith?.choice ? <p className={kit.sub}>No starting technology.</p> : null}
+          {t.left ? <p className={kit.sub}>Plus {t.left} to choose under Starting choices.</p> : null}
+        </div>
+      ) : null}
+      {id === "Crimson Rebellion" && f.breakthrough?.name ? (
+        <div className={kit.section}>
+          <p className={kit.eyebrow}><span>Breakthrough</span></p>
+          {line("breakthrough", f.breakthrough.name)}
+        </div>
+      ) : null}
+      {homes.length && ctx.tracks("PLANETS") ? (
+        <div className={kit.section}>
+          <p className={kit.eyebrow}><span>Home planets</span></p>
+          <p className={kit.sub}>{homes.join(", ")}</p>
+        </div>
+      ) : null}
+      <Button kind="primary" block onClick={close}>Done</Button>
     </KitSheet>
   );
 }
