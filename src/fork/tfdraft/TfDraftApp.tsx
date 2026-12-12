@@ -283,6 +283,7 @@ function Live({ d }: { d: TfDraft }) {
         <Sheet title={`${nameOf(sheet.player)}'s PIN`} close={() => setSheet(undefined)}>
           <p className={kit.confirm} role="status">{nameOf(sheet.player)}&apos;s seat is on this phone. Its PIN is <b className={kit.num}>{sheet.pin}</b>: another phone joins this seat with it.</p>
           <p className={kit.sub}>It&apos;s shown once. Anyone with it can see {nameOf(sheet.player)}&apos;s cards. For a new PIN later, tap &ldquo;You&rdquo; at the top; a new PIN doesn&apos;t sign out phones that already joined.</p>
+          {sheet.player !== me ? <p className={kit.sub}>This phone set up {nameOf(sheet.player)}&apos;s seat, so only this phone can show a new PIN or sign other phones out. {nameOf(sheet.player)}&apos;s own phone joins with the PIN.</p> : null}
           {(sheet.others ?? 0) > 0 && !sheet.signOut ? <Button block disabled={seatBusy} onClick={() => setSheet({ ...sheet, signOut: true, error: undefined })}>Sign out other phones</Button> : null}
           {sheet.signOut ? (
             <>
