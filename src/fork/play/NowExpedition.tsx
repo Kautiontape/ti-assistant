@@ -163,7 +163,7 @@ function SlotFix({ id, label, who, done, ctx }: { id: ExpeditionId; label: strin
       {changed ? (
         <>
           <p className={kit.confirm}>{sentence}</p>
-          <Button kind="primary" block disabled={w.pending} onClick={fix}>Confirm</Button>
+          <Button kind="primary" block forOther={(next ?? who) !== ctx.seat} disabled={w.pending} onClick={fix}>Confirm</Button>
         </>
       ) : null}
     </div>
