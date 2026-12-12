@@ -71,7 +71,7 @@ export function BeforeVotingRows({ ctx }: { ctx: Ctx }) {
   );
 }
 
-// faction, rider: who played which card, when the action card sheet opens this one.
+// faction, rider: who played which card, when the action card sheet opens this one (Veto and Riders only).
 export function AgendaCardSheet({ card, faction, rider, close, ctx }: { card: AgendaCardKind; faction?: FactionId; rider?: string; close: () => void; ctx: Ctx }) {
   const d = useAgendaData();
   switch (card) {

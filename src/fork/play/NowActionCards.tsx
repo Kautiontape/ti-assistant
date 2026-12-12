@@ -4,6 +4,7 @@
 // (src/util/model/playActionCard.ts); the fork's actor field says who played it.
 import { useState } from "react";
 import { useActionCards, useActionLog } from "../../context/dataHooks";
+import { getLogEntries } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { ActionLog, Optional } from "../../util/types/types";
 import type { AgendaCardKind } from "./AgendaCards";
@@ -57,7 +58,8 @@ export function ActionCardSheet({ faction, close, ctx }: { faction?: FactionId; 
   const log = useActionLog();
   const d = useAgendaData();
   // When NowAgenda and ExecutiveOrder show BeforeVotingRows, whose Riders and Veto rows open the same sheets.
-  const beforeVoting = !!d.agenda && !d.state.votingStarted;
+  // An Executive Order resolved this turn keeps its agenda in the turn with voting reset, as ExecutiveOrder.tsx checks.
+  const beforeVoting = !!d.agenda && !d.state.votingStarted && !getLogEntries(d.currentTurn, "RESOLVE_AGENDA").length;
   const [who, setWho] = useState<Optional<FactionId>>(faction ?? helping ?? seat);
   // The player a card like Sabotage or Direct Hit was aimed at, kept in the event's target.
   const [aiming, setAiming] = useState(false);
@@ -95,7 +97,7 @@ export function ActionCardSheet({ faction, close, ctx }: { faction?: FactionId; 
             <Rows>
               {group.map((c) => {
                 const kind = ownSheet(c.id);
-                return kind ? <RowLink key={c.id} onClick={() => ctx.open({ kind: "agendaCard", card: kind, faction: who, rider: c.id })} title={c.name} detail={c.description} />
+                return kind ? <RowLink key={c.id} onClick={() => ctx.open({ kind: "agendaCard", card: kind, faction: who, rider: kind === "Riders" ? c.id : undefined })} title={c.name} detail={c.description} />
                   : <RowAction key={c.id} verb="Record" disabled={w.pending || !who} onClick={() => record(c)} title={c.name} detail={c.description} />;
               })}
             </Rows>
