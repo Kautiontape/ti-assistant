@@ -145,7 +145,7 @@ export default function NowStatus(ctx: Ctx) {
           </div>
         ) : null}
         {options.expansions.includes("TWILIGHTS FALL") ? (
-          <TfStatusFinish ctx={ctx} />
+          <TfStatusFinish ctx={ctx} locked={locked} />
         ) : agendaUnlocked ? (
           <Button kind="primary" size="tall" block disabled={w.pending || locked}
             onClick={() => w.write([Events.AdvancePhaseEvent()], "The agenda phase started")}>Start the agenda phase</Button>

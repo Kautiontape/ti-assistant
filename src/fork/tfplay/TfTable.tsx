@@ -54,15 +54,16 @@ export function TyrantCard({ ctx }: { ctx: Ctx }) {
 }
 
 // The status phase's last step. Upstream's StatusPhase.tsx: with a tyrant the
-// edict phase follows; without one the next round starts.
-export function TfStatusFinish({ ctx }: { ctx: Ctx }) {
+// edict phase follows; without one the next round starts, or the edict phase
+// anyway. Locked like NowStatus's own buttons until an objective is revealed.
+export function TfStatusFinish({ ctx, locked }: { ctx: Ctx; locked?: boolean }) {
   const { w, short } = ctx;
   const tyrant = useTyrant();
   const { round } = useGameState();
   if (tyrant) {
     return (
       <>
-        <Button kind="primary" size="tall" block disabled={w.pending} onClick={() => w.write([Events.AdvancePhaseEvent()], "The edict phase started")}>Start the edict phase</Button>
+        <Button kind="primary" size="tall" block disabled={w.pending || locked} onClick={() => w.write([Events.AdvancePhaseEvent()], "The edict phase started")}>Start the edict phase</Button>
         <p className={kit.sub}>{short(tyrant)} is the tyrant and resolves an edict.</p>
       </>
     );
@@ -70,7 +71,8 @@ export function TfStatusFinish({ ctx }: { ctx: Ctx }) {
   return (
     <>
       <p className={kit.sub}>Nobody is the tyrant, so there&apos;s no edict phase this round.</p>
-      <Button kind="primary" size="tall" block disabled={w.pending} onClick={() => w.write([Events.AdvancePhaseEvent(true)], `Round ${round + 1} started`)}>Start round {round + 1}</Button>
+      <Button kind="primary" size="tall" block disabled={w.pending || locked} onClick={() => w.write([Events.AdvancePhaseEvent(true)], `Round ${round + 1} started`)}>Start round {round + 1}</Button>
+      <Button block disabled={w.pending || locked} onClick={() => w.write([Events.AdvancePhaseEvent()], "The edict phase started")}>Start the edict phase anyway</Button>
     </>
   );
 }
