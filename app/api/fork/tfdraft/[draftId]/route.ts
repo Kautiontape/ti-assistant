@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { readJson } from "../../../../../src/fork/server/body";
+import { clientOf } from "../../../../../src/fork/server/seatClaim";
 import { changeTfDraft, handOf, startTfGame, TfDraftError } from "../../../../../src/fork/tfdraft/server";
 import { claimDraftSeat } from "../../../../../src/fork/tfdraft/seats";
 
@@ -38,7 +39,7 @@ export async function POST(req: Request, { params }: RouteContext<"/api/fork/tfd
     const body = read.body as Record<string, unknown>;
     if (body.action === "start") return NextResponse.json(await startTfGame(draftId));
     if (body.action === "claim") {
-      const r = await claimDraftSeat(draftId, body.player, { key: seatKey(req), pin: typeof body.pin === "string" ? body.pin.slice(0, 12) : undefined, newPin: body.newPin === true });
+      const r = await claimDraftSeat(draftId, body.player, { key: seatKey(req), pin: typeof body.pin === "string" ? body.pin.slice(0, 12) : undefined, newPin: body.newPin === true, client: clientOf(req) });
       if (!r.ok) return NextResponse.json({ error: r.error, ...(r.taken ? { taken: true } : {}) }, { status: r.status });
       return NextResponse.json({ key: r.key, ...(r.pin ? { pin: r.pin } : {}) });
     }
