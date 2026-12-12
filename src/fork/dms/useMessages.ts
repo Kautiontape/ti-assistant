@@ -4,6 +4,7 @@
 // is open, slowly otherwise (for the unread count), and not at all while the
 // page is hidden. What a phone has read is kept in localStorage.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useGameState } from "../../context/stateDataHooks";
 import { getSeatKey, seatHeaders } from "../notes/seatClient";
 import { markSeen, unreadTotal, type Line, type Seen } from "./model";
 
@@ -23,6 +24,8 @@ export function useMessages(gameId: string, seat: string | undefined, open: bool
   const [st, setSt] = useState<DmState>({ lines: [], over: false, loaded: false, offline: false });
   const [seen, setSeen] = useState<Seen>({});
   const [tick, setTick] = useState(0);
+  // The game's phase, so the end of the game shows at once and the lines are fetched again then (everyone's become readable).
+  const phase = useGameState().phase;
   const alive = useRef(true);
   const lines = useRef<Line[]>([]);
   lines.current = st.lines;
@@ -57,7 +60,7 @@ export function useMessages(gameId: string, seat: string | undefined, open: bool
     const wake = () => { if (!document.hidden) run(); };
     document.addEventListener("visibilitychange", wake);
     return () => { dead = true; clearTimeout(timer); document.removeEventListener("visibilitychange", wake); };
-  }, [gameId, seat, open, enabled, tick]);
+  }, [gameId, seat, open, enabled, tick, phase]);
 
   // The conversation with `other` has been looked at.
   const read = useCallback((other: string) => {
@@ -80,5 +83,5 @@ export function useMessages(gameId: string, seat: string | undefined, open: bool
   }, [gameId]);
 
   const unread = seat ? unreadTotal(st.lines, seat, seen) : 0;
-  return { ...st, seen, unread, read, send, refresh: () => setTick((t) => t + 1) };
+  return { ...st, over: st.over || phase === "END", seen, unread, read, send, refresh: () => setTick((t) => t + 1) };
 }
