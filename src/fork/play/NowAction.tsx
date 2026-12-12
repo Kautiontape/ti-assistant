@@ -8,7 +8,7 @@ import { getClaimedPlanets, getSelectedFaction, getSelectedSubComponent } from "
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
-import { fmtDuration, openCombat, sentence, turnStartedAt } from "./logic";
+import { fmtDuration, openCombat, stepLine, turnStartedAt } from "./logic";
 import { CardControls, CARDS_WITH_CONTROLS, SecondariesCard } from "./NowCards";
 import { StartCombatButton } from "./Combat";
 import { ComponentControls, usePlayedComponent } from "./NowComponent";
@@ -76,7 +76,7 @@ export default function NowAction(ctx: Ctx) {
   const started = turnStartedAt(log);
   const steps = [...currentTurn].reverse()
     .filter((e) => e.data.action !== "SELECT_ACTION" && !(mine && e.data.action === "PLAY_COMPONENT"))
-    .map((e) => sentence(e, short, ctx.isFaction)).filter((s): s is string => !!s);
+    .map((e) => stepLine(e, short, ctx.isFaction, active)).filter((s): s is string => !!s); // each names who did it (row 46)
   const select = (action: Action, label: string) => w.write([Events.SelectActionEvent(action)], label, active);
   const actionName = selected === "Tactical" ? "Tactical action" : selected === "Component" ? "Component action" : selected === "Pass" ? "Passing" : selected ? `${selected}: primary` : null;
   const factionPage = `/game/${ctx.gameId}/${encodeURIComponent(active)}`;
