@@ -13,8 +13,9 @@ import { DatabaseFnsContext } from "../../context/contexts";
 import { extractFactionIds, processMapString } from "../../util/map";
 import { Optional } from "../../util/types/types";
 import styles from "../play/play.module.scss";
-import { Button, Choices, cx, kit, pcolor, RowLink, Rows, rootAttrs, Sheet, Stepper, Swatch, Switch, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, Cite, cx, kit, pcolor, RowLink, Rows, rootAttrs, Sheet, Stepper, Swatch, Switch, useDevicePrefs } from "../ui/kit";
 import { DiscordChoice, DiscordFields, saveDiscord, useDiscordStatus, WEBHOOK } from "../play/DiscordSettings";
+import { EXPANSION_NAMES, FactionPopouts } from "./FactionInfo";
 
 type Seat = { id?: FactionId; color?: FactionColor; playerName?: string; alliancePartner?: number };
 type Hidden = "TECHS" | "PLANETS" | "OBJECTIVES" | "RELICS";
@@ -33,7 +34,6 @@ const TRACK: [Hidden, string, string][] = [
 const MAP_STYLES: Record<number, MapStyle[]> = { 3: ["standard"], 4: ["standard", "warp", "skinny"], 5: ["standard", "warp", "skinny"], 6: ["standard", "large"], 7: ["standard", "warp"], 8: ["standard", "warp"] };
 const STYLE_NAMES: Record<MapStyle, string> = { standard: "Standard", warp: "Warp", skinny: "Skinny", large: "Large" };
 const VARIANTS: [GameVariant, string, number][] = [["normal", "Normal", 10], ["alliance-separate", "Alliance, separate points", 14], ["alliance-combined", "Alliance, combined points", 22]];
-const EXPANSION_NAMES: Partial<Record<Expansion, string>> = { POK: "Prophecy of Kings", "CODEX ONE": "Codex I", "CODEX TWO": "Codex II", "CODEX THREE": "Codex III", "CODEX FOUR": "Codex IV", "THUNDERS EDGE": "Thunder's Edge", "TWILIGHTS FALL": "Twilight's Fall", "DISCORDANT STARS": "Discordant Stars" };
 const MAP_STRING = /^((([0-9]{1,4}((A|B)[0-5]?)?)|(P[1-8])|(-1))(\s+|$))+$/;
 
 export default function NewGame() {
@@ -199,6 +199,7 @@ export default function NewGame() {
   const seat = typeof sheet === "number" ? sheet : undefined;
   return (
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}>
+    <FactionPopouts expansions={[...expansions]}>
       <header className={styles.top}>
         <div className={styles.phase}><span className={styles.phaseName}>New game</span><span className={styles.round}>TI Assistant</span></div>
         <span className={styles.turn} />
@@ -326,6 +327,7 @@ export default function NewGame() {
           <Button block onClick={() => setSheet(undefined)}>Done</Button>
         </Sheet>
       ) : null}
+    </FactionPopouts>
     </div>
   );
 }
@@ -346,7 +348,7 @@ function SeatSheet({ i, seats, count, alliance, factions, colours, seatName, clo
         <p className={kit.label}>Faction</p>
         {s.id && !changing ? (
           <>
-            <div className={kit.line}><Swatch faction={s.id} color={s.color} /><b>{factions.find((f) => f.id === s.id)?.name ?? s.id}</b></div>
+            <div className={kit.line}><Swatch faction={s.id} color={s.color} /><Cite thing={{ kind: "faction", id: s.id }}>{factions.find((f) => f.id === s.id)?.name ?? s.id}</Cite></div>
             <div className={kit.buttons}>
               <Button onClick={() => setChanging(true)}>Change</Button>
               <Button onClick={() => { clearFaction(); setChanging(true); }}>No faction</Button>

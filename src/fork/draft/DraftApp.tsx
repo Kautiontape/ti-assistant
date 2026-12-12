@@ -9,7 +9,8 @@ import GameMap from "../../components/Map/GameMap";
 import { getFactionSystemNumber } from "../../util/map";
 import { Optional } from "../../util/types/types";
 import styles from "../play/play.module.scss";
-import { Button, Choices, cx, kit, RowLink, Rows, Sheet as KitSheet, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, Cite, cx, kit, RowLink, Rows, Sheet as KitSheet, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
+import { FactionPopouts } from "../home/FactionInfo";
 import { layoutFor } from "./layout";
 import { buildMapString, drawFactions, holdings, newSeed, pickerAt, sliceStats, type Draft, type Layout, type PickKind, type TileInfo } from "./milty";
 import { draftableFactions, makeSlices } from "./NewDraft";
@@ -124,6 +125,7 @@ function Live({ draft: d }: { draft: Draft }) {
 
   return (
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}>
+    <FactionPopouts expansions={d.expansions as Expansion[]}>
       <header className={styles.top}>
         <div className={styles.phase}>
           <span className={styles.phaseName}>Milty draft</span>
@@ -267,6 +269,7 @@ function Live({ draft: d }: { draft: Draft }) {
         <PickSheet d={d} sheet={sheet} w={w} acting={acting} owner={took(sheet.kind, sheet.value)} nameOf={nameOf} fname={fname} pending={api.pending}
           close={() => setSheet(undefined)} pick={() => pick(sheet.kind, sheet.value)} />
       ) : null}
+    </FactionPopouts>
     </div>
   );
 }
@@ -301,7 +304,7 @@ function PickSheet({ d, sheet, w, acting, owner, nameOf, fname, pending, close, 
           <p className={kit.sub}>Optimal {sliceStats(tiles.map(base.info)).optimal.resources} resources, {sliceStats(tiles.map(base.info)).optimal.influence} influence. Total {sliceStats(tiles.map(base.info)).total.resources} / {sliceStats(tiles.map(base.info)).total.influence}.</p>
         </>
       ) : kind === "faction" ? (
-        <div className={kit.line}><FactionIcon factionId={String(value) as FactionId} size={40} /><span className={kit.sub}>{base.factions[String(value)]?.expansion === "BASE" ? "Base game" : base.factions[String(value)]?.expansion}</span></div>
+        <div className={kit.line}><FactionIcon factionId={String(value) as FactionId} size={40} /><Cite thing={{ kind: "faction", id: String(value) }}>{base.factions[String(value)]?.name ?? String(value)}</Cite><span className={kit.sub}>{base.factions[String(value)]?.expansion === "BASE" ? "Base game" : base.factions[String(value)]?.expansion}</span></div>
       ) : null}
       {owner !== undefined ? <p className={kit.sub}>{nameOf(owner)} has this.</p>
         : can ? (
