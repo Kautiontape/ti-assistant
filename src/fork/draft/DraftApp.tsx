@@ -142,9 +142,9 @@ function Live({ draft: d }: { draft: Draft }) {
               <p className={kit.eyebrow}><span>Draft done</span></p>
               <h2 className={kit.title}>The game is ready</h2>
               <p className={kit.sub}>Game code <b className={kit.num}>{d.gameId}</b></p>
-              <p className={kit.sub}>Setup (starting technologies and the like) happens on the table screen. Then everyone plays from their phone.</p>
+              <p className={kit.sub}>Open the game: everyone does setup there (starting technologies and the like) on their own phone, then plays from it.</p>
               <Button kind="primary" size="tall" block onClick={() => openGame(d.gameId!)}>Open the game{mine?.faction ? ` as ${fname(mine.faction)}` : ""}</Button>
-              <Rows><RowLink href={`/game/${d.gameId}/main`} external title="Open the table screen" /></Rows>
+              <Rows><RowLink href={`/game/${d.gameId}/main`} external title="Open the table screen" detail="Optional: upstream's shared screen" /></Rows>
             </section>
           ) : done ? (
             <section className={cx(kit.card, styles.hero)} aria-label="Everyone has picked">
