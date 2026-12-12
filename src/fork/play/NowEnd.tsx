@@ -97,6 +97,7 @@ export default function NowEnd(ctx: Ctx) {
           ))}
         </Rows>
         <ResultsRow open={open} />
+        <Rows><RowLink onClick={() => open({ kind: "replay" })} title="Replay the game" detail="The log, combats, board photos and messages in order" /></Rows>
       </section>
       <CombatSummary {...ctx} />
       <section className={kit.card} aria-label="Back to the game">

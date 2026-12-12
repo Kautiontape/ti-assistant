@@ -32,6 +32,7 @@ export type Sheet =
   | { kind: "frontier"; faction: FactionId }
   | { kind: "skip"; faction: FactionId }
   | { kind: "results" }
+  | { kind: "replay" }
   | { kind: "objectives" }
   | { kind: "gameSettings" }
   | { kind: "photo"; id: string }
