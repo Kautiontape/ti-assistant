@@ -22,13 +22,14 @@ export class ForkConflict extends Error {}
 
 // Open means the newest START_COMBAT/END_COMBAT is a start: the screen's rule (combats()/openCombat() in
 // src/fork/play/logic.ts), so an extra END or a combat left open across End turn reads the same here.
-// A combat left open across End turn isn't in this turn's log: look further back.
+// A combat left open across End turn isn't in this turn's log: ask for the newest combat entry in the whole log,
+// however far back (one indexed query, data.action + timestampMillis desc, like upstream's turn-boundary query).
 async function combatOpen(t: Transaction, gameRef: DocumentReference<DocumentData>, turn: ActionLogEntry<GameUpdateData>[]) {
-  const isCombat = (e: ActionLogEntry<GameUpdateData>) => e.data.action === "START_COMBAT" || e.data.action === "END_COMBAT";
-  let last = turn.find(isCombat);
+  const combat = ["START_COMBAT", "END_COMBAT"];
+  let last = turn.find((e) => combat.includes(e.data.action));
   if (!last) {
-    const recent = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(50));
-    last = recent.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>).find(isCombat);
+    const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").where("data.action", "in", combat).limit(1));
+    last = newest.docs[0]?.data() as ActionLogEntry<GameUpdateData> | undefined;
   }
   return last?.data.action === "START_COMBAT";
 }
