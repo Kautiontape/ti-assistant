@@ -120,16 +120,21 @@ The Twilight's Fall draft (`src/fork/tfdraft/`, routes `app/[locale]/draft/tf/`
 and `app/api/fork/tfdraft/`) adds no seam. Its drafts are `forkDrafts`
 documents with `format: "twilightsFall"`, so the existing read rule and TTL
 cover them. Dealt hands and secret picks sit in `forkDrafts/{id}/private/hands`,
-which no rule lets a browser read; the API hands each player their own cards
-and deletes the document when the game is created. That document also holds
-the draft's seat keys (`seats`, `src/fork/tfdraft/seats.ts`) and the server-only
-seed for Council Keleres' draw. A phone claims a seat with
+which no rule lets a browser read; the API hands each player their own cards.
+That document also holds the draft's seat keys (`seats`,
+`src/fork/tfdraft/seats.ts`) and the server-only seed for Council Keleres' draw
+(a draft made before the seed existed gets one on its next change). When the
+game is created the document keeps only the seats' key hashes, so a phone
+holding a seat that asks for its cards gets 410 "The game has been created."
+while any other phone gets the usual 403. A phone claims a seat with
 `POST {action: "claim", player}` for a key and a 6-digit PIN (a taken seat
 needs its PIN, as /play's seats do; see `seats-and-notes.md`) and sends the key
 as `X-Seat-Key` to read that seat's hand and make its secret and home picks.
-Public picks and undo stay open to anyone. The TTL doesn't reach that
+Public picks and undo stay open to anyone; each undo is noted in the draft's
+`undoLog` with what it took back and, if the phone sent a key, its seat
+(`by`). The TTL doesn't reach that
 document: it carries `deleteAt`, but `setup-ttl.sh` has no policy for the
-`private` collection group, so an abandoned draft's hands stay until someone
+`private` collection group, so an abandoned draft's hands, and a finished draft's key hashes, stay until someone
 adds `private` to its list and runs it again. If an upstream merge
 breaks it, look at:
 
