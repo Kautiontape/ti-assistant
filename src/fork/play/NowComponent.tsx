@@ -7,6 +7,7 @@ import { useActionCards, useComponents, useCurrentTurn, useLeaders, usePlanets, 
 import { getLogEntries } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { hasTech } from "../../util/api/techs";
+import { Optional } from "../../util/types/types";
 import type { Ctx } from "./ui";
 import { FRONTIER_COMPONENTS, FrontierRow } from "./Frontier";
 import { ComponentFollowUp, FOLLOW_UPS } from "./ComponentFollowUps";
@@ -66,6 +67,20 @@ function useUsableComponents(factionId: FactionId, factions: Ctx["factions"]): U
   return out;
 }
 
+// The played component, looked up as upstream does (ComponentAction.tsx): components,
+// then action cards, then relics. Not from the usable list: a purged hero or relic
+// drops out of that. Older games logged the display name, so those match by name.
+function usePlayedInfo(played: Optional<string>): Optional<{ id: string; name: string; description: string }> {
+  const components = useComponents();
+  const actionCards = useActionCards();
+  const relics = useRelics();
+  if (!played) return undefined;
+  const byId = components[played] ?? actionCards[played as ActionCardId] ?? relics[played as RelicId];
+  if (byId) return byId;
+  return [...Object.values(components), ...Object.values(actionCards), ...Object.values(relics)]
+    .find((c) => !!c && normalise(c.name) === played);
+}
+
 // The component played this turn, if any (upstream reads the first).
 export function usePlayedComponent() {
   const currentTurn = useCurrentTurn();
@@ -74,9 +89,9 @@ export function usePlayedComponent() {
 }
 
 export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx }) {
-  const { short, w, open, factions } = ctx;
+  const { short, w, open } = ctx;
   const played = usePlayedComponent();
-  const usable = useUsableComponents(active, factions);
+  const info = usePlayedInfo(played);
   if (!played) {
     return (
       <Button kind="primary" block disabled={w.pending} onClick={() => open({ kind: "component", faction: active })} detail="Ability, tech, leader, relic, promissory note or card">
@@ -84,8 +99,6 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
       </Button>
     );
   }
-  // Older games logged the display name: find those by name.
-  const info = usable.find((u) => normalise(u.id) === played) ?? usable.find((u) => normalise(u.name) === played);
   const id = info ? normalise(info.id) : played;
   return (
     <div style={{ display: "grid", gap: 8 }}>
