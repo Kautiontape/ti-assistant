@@ -12,7 +12,7 @@ import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
 import { scoredThisPhase } from "../play/logic";
 import type { Ctx } from "../play/ui";
-import { Button, Chip, Choices, kit } from "../ui/kit";
+import { Button, Chip, Choices, kit, RowLink, Rows, Section, Swatch } from "../ui/kit";
 import { SpliceButton } from "./NowSplice";
 import { TfCardsSheet } from "./TfCards";
 import { gainedIn, SPLICE_CARDS } from "./tf";
@@ -31,7 +31,14 @@ export function TfCardControls({ card, active, ctx }: { card: string; active: Fa
     );
   }
   if (card === "Tyrannus") return <TyrannusPrimary active={active} ctx={ctx} />;
-  if (card === "Aeterna") return <AeternaPrimary active={active} ctx={ctx} />;
+  if (card === "Aeterna") {
+    return (
+      <>
+        <AeternaPrimary active={active} ctx={ctx} />
+        <AeternaFollowers active={active} ctx={ctx} />
+      </>
+    );
+  }
   return null;
 }
 
@@ -102,5 +109,36 @@ function AeternaPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
       <p className={kit.sub}>{mecatol ? `${short(active)} holds Mecatol Rex, so their point was added when Aeterna was chosen.` : `${short(active)} doesn't hold Mecatol Rex, so they draw a secret objective instead.`}</p>
       {paradigm ? <TfCardsSheet faction={active} ctx={ctx} close={() => setParadigm(false)} types={["PARADIGM"]} title={`${short(active)} draws a paradigm`} /> : null}
     </div>
+  );
+}
+
+// Aeterna's secondary: each follower draws 1 secret objective or 1 paradigm
+// (upstream's Aeterna.tsx: "Gain 1 paradigm" for every player not skipping).
+// Only a paradigm is a card the game tracks, so that is what gets recorded.
+function AeternaFollowers({ active, ctx }: { active: FactionId; ctx: Ctx }) {
+  const { factions, short } = ctx;
+  const currentTurn = useCurrentTurn();
+  const order = useOrderedFactionIds("SPEAKER");
+  const { name } = useTfCards();
+  const [drawing, setDrawing] = useState<Optional<FactionId>>();
+  const followers = order.filter((id) => id !== active && factions[id]?.secondary === "DONE");
+  if (!followers.length) return null;
+  return (
+    <Section title="Followers draw a secret objective or a paradigm">
+      <Rows>
+        {followers.map((id) => {
+          const drew = gainedIn(currentTurn, id).filter((g) => g.type === "PARADIGM");
+          return (
+            <RowLink key={id} onClick={() => setDrawing(id)} lead={<Swatch faction={id} color={factions[id]?.color} />} title={short(id)}
+              detail={drew.length ? `Drew ${drew.map((g) => name("PARADIGM", g.id)).join(", ")}. Change it` : "Record a paradigm"} />
+          );
+        })}
+      </Rows>
+      {drawing ? (
+        <TfCardsSheet faction={drawing} ctx={ctx} close={() => setDrawing(undefined)} types={["PARADIGM"]} limit={{ PARADIGM: 1 }}
+          discard={gainedIn(currentTurn, drawing).some((g) => g.type === "PARADIGM")}
+          title={`${short(drawing)} draws a paradigm`} note="Or they drew a secret objective instead: nothing to record." />
+      ) : null}
+    </Section>
   );
 }
