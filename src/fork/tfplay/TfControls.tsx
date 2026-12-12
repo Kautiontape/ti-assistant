@@ -12,7 +12,7 @@ import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
 import { scoredThisPhase } from "../play/logic";
 import type { Ctx } from "../play/ui";
-import { Button, Chip, Choices, kit } from "../ui/kit";
+import { Button, Chip, Choices, kit, RowLink, Rows, Section, Swatch } from "../ui/kit";
 import { SpliceButton } from "./NowSplice";
 import { TfCardsSheet } from "./TfCards";
 import { gainedIn, SPLICE_CARDS } from "./tf";
@@ -26,18 +26,29 @@ export function TfCardControls({ card, active, ctx }: { card: string; active: Fa
     return (
       <div style={{ display: "grid", gap: 8 }}>
         <SpliceButton type={splice} initiator={active} ctx={ctx} primary />
-        <p className={kit.sub}>{card === "Noctis" ? "Then ready up to 2 planets at the table." : card === "Calamitas" ? "Then use PRODUCTION in 1 system at the table." : "Others join by following the secondary."}</p>
+        <p className={kit.sub}>{card === "Noctis" ? "Then ready up to 2 planets at the table." : card === "Calamitas" ? "Then use PRODUCTION in 1 system at the table; followers join the splice by following, and one who uses PRODUCTION at home instead switches it off in the splice." : "Others join by following the secondary."}</p>
       </div>
     );
   }
   if (card === "Tyrannus") return <TyrannusPrimary active={active} ctx={ctx} />;
-  if (card === "Aeterna") return <AeternaPrimary active={active} ctx={ctx} />;
+  if (card === "Aeterna") {
+    return (
+      <>
+        <AeternaPrimary active={active} ctx={ctx} />
+        <AeternaFollowers active={active} ctx={ctx} />
+      </>
+    );
+  }
   return null;
 }
 
 // Tyrannus: a new speaker, then the benediction token (the tyrant) to someone
 // who is neither the speaker nor the tyrant. Each is a transfer, so it confirms.
-function TyrannusPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
+// Witching Hour (TfComponents.tsx) is the same with allowSpeakerToBeTyrant,
+// following the card text: the speaker may become the tyrant, only the tyrant
+// is left out, and there's no action card draw. (Upstream's flag of that name
+// does the reverse: it still leaves out the speaker and lets the tyrant stay.)
+export function TyrannusPrimary({ active, ctx, allowSpeakerToBeTyrant }: { active: FactionId; ctx: Ctx; allowSpeakerToBeTyrant?: boolean }) {
   const { factions, short, w } = ctx;
   const currentTurn = useCurrentTurn();
   const speaker = useSpeaker();
@@ -51,7 +62,7 @@ function TyrannusPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   useEffect(() => setNewTyrant(tyrantChange?.newTyrant), [tyrantChange?.newTyrant]);
   const speakerBefore = speakerChange?.prevSpeaker ?? speaker;
   const tyrantBefore = tyrantChange ? tyrantChange.prevTyrant : tyrant;
-  const notTyrant = new Set<FactionId>([speaker, ...(tyrantBefore ? [tyrantBefore] : [])]);
+  const notTyrant = new Set<FactionId>([...(allowSpeakerToBeTyrant ? [] : [speaker]), ...(tyrantBefore ? [tyrantBefore] : [])]);
   const chip = (id: FactionId) => <Chip faction={id} factions={factions} short={short} small player={false} />;
   return (
     <div style={{ display: "grid", gap: 10 }}>
@@ -64,14 +75,14 @@ function TyrannusPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
         </>
       ) : null}
       <Choices label={tyrantChange?.newTyrant ? `New tyrant: ${short(tyrantChange.newTyrant)}` : "Who gets the benediction token (the tyrant)?"} value={newTyrant} onChange={(v) => setNewTyrant(v as FactionId)}
-        options={order.map((id) => ({ value: id as string, disabled: notTyrant.has(id) && id !== tyrantChange?.newTyrant, note: id === speaker ? "speaker" : id === tyrantBefore ? "tyrant" : undefined, label: chip(id) }))} />
+        options={order.map((id) => ({ value: id as string, disabled: notTyrant.has(id) && id !== tyrantChange?.newTyrant, note: id === tyrantBefore ? "tyrant" : id === speaker ? "speaker" : undefined, label: chip(id) }))} />
       {newTyrant && newTyrant !== tyrantChange?.newTyrant ? (
         <>
-          <p className={kit.confirm}>{newTyrant === active ? `${short(active)} keeps the benediction token, becoming the tyrant?` : `${short(active)} gives ${short(newTyrant)} the benediction token, making them the tyrant?`}</p>
+          <p className={kit.confirm}>{tyrantBefore ? `${short(tyrantBefore)} gives ${short(newTyrant)} the benediction token, making them the tyrant?` : `${short(newTyrant)} takes the benediction token, becoming the tyrant?`}</p>
           <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetTyrantEvent(newTyrant)], `${short(newTyrant)} is the tyrant`, active)}>Make {short(newTyrant)} the tyrant</Button>
         </>
       ) : null}
-      <p className={kit.sub}>Then draw 2 action cards at the table.</p>
+      {allowSpeakerToBeTyrant ? null : <p className={kit.sub}>Then draw 2 action cards at the table.</p>}
     </div>
   );
 }
@@ -100,5 +111,35 @@ function AeternaPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
       <p className={kit.sub}>{mecatol ? `${short(active)} holds Mecatol Rex, so their point was added when Aeterna was chosen.` : `${short(active)} doesn't hold Mecatol Rex, so they draw a secret objective instead.`}</p>
       {paradigm ? <TfCardsSheet faction={active} ctx={ctx} close={() => setParadigm(false)} types={["PARADIGM"]} title={`${short(active)} draws a paradigm`} /> : null}
     </div>
+  );
+}
+
+// Aeterna's secondary: each follower draws 1 secret objective or 1 paradigm
+// (upstream's Aeterna.tsx: "Gain 1 paradigm" for every player not skipping).
+// Only a paradigm is a card the game tracks, so that is what gets recorded.
+function AeternaFollowers({ active, ctx }: { active: FactionId; ctx: Ctx }) {
+  const { factions, short } = ctx;
+  const currentTurn = useCurrentTurn();
+  const order = useOrderedFactionIds("SPEAKER");
+  const { name } = useTfCards();
+  const [drawing, setDrawing] = useState<Optional<FactionId>>();
+  const followers = order.filter((id) => id !== active && factions[id]?.secondary === "DONE");
+  if (!followers.length) return null;
+  return (
+    <Section title="Followers draw a secret objective or a paradigm">
+      <Rows>
+        {followers.map((id) => {
+          const drew = gainedIn(currentTurn, id).filter((g) => g.type === "PARADIGM");
+          return (
+            <RowLink key={id} onClick={() => setDrawing(id)} lead={<Swatch faction={id} color={factions[id]?.color} />} title={short(id)}
+              detail={drew.length ? `Drew ${drew.map((g) => name("PARADIGM", g.id)).join(", ")}` : "Record a paradigm"} />
+          );
+        })}
+      </Rows>
+      {drawing ? (
+        <TfCardsSheet faction={drawing} ctx={ctx} close={() => setDrawing(undefined)} types={["PARADIGM"]} limit={{ PARADIGM: 1 }}
+          title={`${short(drawing)} draws a paradigm`} note="Or they drew a secret objective instead: nothing to record." />
+      ) : null}
+    </Section>
   );
 }

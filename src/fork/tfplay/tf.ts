@@ -15,13 +15,32 @@ export const TYPE_NAMES: Record<TfType, { one: string; many: string }> = {
   PARADIGM: { one: "paradigm", many: "paradigms" },
 };
 
+// Setup step 13, the inaugural splice (Twilight's Fall rulebook): each player
+// drafts 3 abilities, 2 unit upgrades and 2 genomes face down, then keeps 2
+// abilities, 1 unit upgrade and 1 genome; a King technology may be taken
+// instead of a card. As upstream's canGainMoreCards (GainSplicedCard.tsx) with
+// InauguralSplice.tsx's targets: done at 4, techs counting toward it; here
+// each type counts only up to its target.
+export const INAUGURAL_KEEP: Record<SpliceType, number> = { ABILITY: 2, UNIT_UPGRADE: 1, GENOME: 1 };
+export function inauguralProgress(counts: Partial<Record<SpliceType, number>>, techs: number) {
+  const types = Object.keys(INAUGURAL_KEEP) as SpliceType[];
+  const target = types.reduce((n, t) => n + INAUGURAL_KEEP[t], 0);
+  const kept = types.reduce((n, t) => n + Math.min(counts[t] ?? 0, INAUGURAL_KEEP[t]), 0);
+  const left = Math.max(0, target - kept - techs);
+  return { done: left === 0, left };
+}
+
 // The strategy cards that start a splice, and its type.
 export const SPLICE_CARDS: Partial<Record<string, SpliceType>> = { Noctis: "GENOME", Calamitas: "UNIT_UPGRADE", Magus: "ABILITY" };
 
-// Following Noctis or Magus joins the splice; reopening the secondary leaves it
-// (upstream's AllSecondaries in StrategicActions/Noctis.tsx). Calamitas'
-// follower may use home-system PRODUCTION instead, so they join by hand.
-const JOIN_ON_FOLLOW = new Set(["Noctis", "Magus"]);
+// Following Noctis, Calamitas or Magus joins the splice; reopening the
+// secondary leaves it (upstream's AllSecondaries in StrategicActions/Noctis.tsx).
+// Calamitas' follower may use PRODUCTION in their home system instead of the
+// splice (upstream: a "Participate" toggle per follower in Calamitas.tsx); that
+// follower switches the splice off in the splice sheet or splice card before
+// cards are turned up. Assumed decision (G27, nobody to ask): most followers
+// splice, so joining on follow saves the common case a tap.
+const JOIN_ON_FOLLOW = new Set(["Noctis", "Calamitas", "Magus"]);
 export function followEvents(card: string, faction: FactionId): GameUpdateData[] {
   return [...(JOIN_ON_FOLLOW.has(card) ? [Events.JoinSpliceEvent(faction)] : []), Events.MarkSecondaryEvent(faction, "DONE")];
 }

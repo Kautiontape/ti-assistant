@@ -8,7 +8,7 @@ import { useAttachments, useCurrentTurn, useOptions, usePlanets, useRelics, useT
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useSpeaker } from "../../context/stateDataHooks";
-import { getResearchAgreementFaction, getResearchedTechs } from "../../util/actionLog";
+import { getResearchAgreementFaction, getResearchedTechs, getSpliceParticipants } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { hasTech } from "../../util/api/techs";
 import { applyAllPlanetAttachments } from "../../util/planets";
@@ -198,7 +198,7 @@ export function SecondariesCard({ card, active, ctx }: { card: StrategyCard; act
   const currentTurn = useCurrentTurn();
   const order = useOrderedFactionIds("SPEAKER").filter((id) => id !== active);
   // Following a Twilight's Fall splice card also joins the splice (followEvents).
-  const mark = (id: FactionId, state: "DONE" | "SKIPPED" | "PENDING") => w.write(state === "DONE" ? followEvents(card.id, id) : state === "PENDING" ? reopenEvents(card.id, id, factions[id]?.secondary === "DONE") : [Events.MarkSecondaryEvent(id, state)],
+  const mark = (id: FactionId, state: "DONE" | "SKIPPED" | "PENDING") => w.write(state === "DONE" ? followEvents(card.id, id) : state === "PENDING" ? reopenEvents(card.id, id, getSpliceParticipants(currentTurn).includes(id)) : [Events.MarkSecondaryEvent(id, state)],
     state === "PENDING" ? `${short(id)}'s secondary is open again` : `${short(id)} ${state === "DONE" ? "followed" : "skipped"} ${card.name}`, id);
   const done = order.filter((id) => (factions[id]?.secondary ?? "PENDING") !== "PENDING").length;
   return (

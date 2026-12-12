@@ -17,6 +17,7 @@ import { Optional } from "../../util/types/types";
 import { startingTechChoices } from "./logic";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
+import { TfSetupFactions } from "../tfplay/TfSetupFactions";
 
 const TECH_TYPE: Record<string, string> = { GREEN: "Biotic", BLUE: "Propulsion", YELLOW: "Cybernetic", RED: "Warfare", UPGRADE: "Unit upgrade" };
 
@@ -111,12 +112,7 @@ export default function NowSetup(ctx: Ctx) {
         </section>
       )}
 
-      {tf ? (
-        <section className={kit.card} aria-label="Twilight's Fall">
-          <p className={kit.sub}>Each King's home system and starting units are chosen on the table screen. A Twilight's Fall draft sets them for you.</p>
-          <Rows><RowLink href={`/game/${gameId}/main`} external title="Open the table screen" /></Rows>
-        </section>
-      ) : null}
+      <TfSetupFactions ctx={ctx} />
 
       <section className={kit.card} aria-label="Start the game">
         {!ready ? (
