@@ -15,6 +15,15 @@ import { validGameId } from "../../../../../src/fork/server/storage";
 const no = { "Cache-Control": "no-store" };
 const err = (error: string, status: number, extra: object = {}) => NextResponse.json({ error, ...extra }, { status, headers: no });
 const keyOf = (req: Request) => { const k = req.headers.get("x-seat-key"); return validKey(k) ? k : undefined; };
+// Who is guessing, for the per-client wrong-PIN limit. The site is behind
+// Cloudflare, so nginx's X-Real-IP is a Cloudflare edge shared by everyone:
+// CF-Connecting-IP (the visitor) comes first, then X-Real-IP, then the first
+// X-Forwarded-For hop. Anyone reaching the origin directly can fake
+// CF-Connecting-IP, but that only gets them to the seat's own limit (30).
+const clientOf = (req: Request) => {
+  const first = (h: string) => req.headers.get(h)?.split(",")[0]?.trim();
+  return (first("cf-connecting-ip") || first("x-real-ip") || first("x-forwarded-for") || "unknown").slice(0, 64);
+};
 
 export async function GET(req: Request, { params }: { params: Promise<{ gameId: string }> }) {
   const { gameId } = await params;
@@ -29,7 +38,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ gameId:
   const body = await req.json().catch(() => undefined);
   if (!body || typeof body.faction !== "string" || body.faction.length > 80) return err("Which seat?", 400);
   if (body.pin !== undefined && !validPin(body.pin)) return err("The PIN is 6 digits.", 400, { taken: true });
-  const r = await claimSeat(gameId, body.faction, { pin: body.pin, key: keyOf(req), newPin: body.newPin === true, signOutOthers: body.signOutOthers === true });
+  const r = await claimSeat(gameId, body.faction, { pin: body.pin, key: keyOf(req), newPin: body.newPin === true, signOutOthers: body.signOutOthers === true, client: clientOf(req) });
   if (!r.ok) return err(r.error, r.status, r.taken ? { taken: true } : {});
   return NextResponse.json({ key: r.key, pin: r.pin, joined: r.joined === true }, { headers: no });
 }

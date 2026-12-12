@@ -36,10 +36,19 @@ exactly the same. It just has no notes.
    If the owner's phone is lost (or its key cleared), nobody can show a new PIN, sign
    phones out or free the seat; phones that joined keep reading it (assumed; a seat's
    first phone was always the only way to show a PIN).
-4. Wrong PINs: 5 per 10 minutes per game and seat, counted in memory (a restart resets it).
-   After that the server answers 429 until the window passes, or until the seat's own
-   phone shows a new PIN, which lifts the lockout (so a player guessing someone else's PIN
-   can't keep the owner's second phone out).
+4. Wrong PINs: 5 per 10 minutes per game, seat and client, and 30 per 10 minutes per game
+   and seat from anyone, counted in memory (a restart resets them). The client is the
+   `CF-Connecting-IP` header (the site is behind Cloudflare, so nginx's `X-Real-IP` is a
+   Cloudflare address shared by everyone), else `X-Real-IP`, else the first
+   `X-Forwarded-For` hop, else "unknown". Anyone reaching the server directly can fake
+   `CF-Connecting-IP`, but still stops at the seat's 30. Over either limit the server
+   answers 429 ("Too many wrong PINs from here." or "… for this seat.") until the window
+   passes. A guesser locks out only their own client, so the owner's second phone can
+   usually still join. Phones on one Wi-Fi share a client, so the owner showing a new PIN
+   (or signing others out) clears every count for the seat, each client's too (assumed:
+   guesses at the old PIN say nothing about the new one). Each try is checked and counted
+   in one step before the server looks at the seat, so tries sent at once can't get past
+   the limit.
 5. A phone that changes seat keeps the old one: the old key is set aside on the phone
    (`play-seat-key-<gameId>-<faction>`) and comes back if it switches back (that is not a
    new claim), so switching never costs the seat or its PIN.
@@ -147,8 +156,8 @@ posts. The daily export (`src/fork/server/exportGame.ts`) copies the game and it
 Not private:
 
 - Anyone with the PIN can read the seat's notes and messages, and the PIN is shown on screen.
+  A phone that joined with it keeps reading until the owner signs the other phones out.
 - A seat's notes can be read by anyone who can read the Firestore project or the server
   (they are not encrypted).
 - Acting: anyone can still act for anyone. Seats never restrict that.
 - Seats are not accounts. Someone at the table who sees a phone's screen sees its notes.
-  A phone that joined with it keeps reading until the owner signs the other phones out.

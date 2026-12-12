@@ -9,7 +9,11 @@ import { hasKey, hashKey, hashPin, MAX_KEYS_PER_SEAT, newPin, newSeatKey, PinLim
 import { noteRef } from "./notes";
 import { privateRef, readPrivate } from "./private";
 
-export const pinLimiter = new PinLimiter();
+// Wrong PINs: 5 per 10 minutes per game+seat+client, so a guesser locks out
+// only themselves, and 30 per 10 minutes per game+seat from anyone. The owner's
+// new PIN clears both for that seat.
+const clientLimiter = new PinLimiter(5);
+const seatLimiter = new PinLimiter(30);
 
 export type ClaimResult =
   | { ok: true; key: string; pin?: string; joined?: boolean }
@@ -28,13 +32,22 @@ const solo = (seat: SeatRecord): SeatRecord => { const s = { ...seat }; delete s
 // already holds the seat's key gets "ok" again. Only the owner's key can ask for
 // a fresh PIN (newPin) or sign every joined phone out (signOutOthers, which also
 // sets a new PIN, so the old one can't bring them back).
-export async function claimSeat(gameId: string, faction: string, opts: { pin?: string; key?: string; newPin?: boolean; signOutOthers?: boolean }): Promise<ClaimResult> {
+export async function claimSeat(gameId: string, faction: string, opts: { pin?: string; key?: string; newPin?: boolean; signOutOthers?: boolean; client?: string }): Promise<ClaimResult> {
   const db = await getFirestoreAdmin();
   const gameRef = db.collection("games").doc(gameId);
   const ref = await privateRef(gameId);
-  const limitKey = `${gameId}:${faction}`;
-  // Only a wrong PIN counts against the limit; it is recorded after the
-  // transaction so a retried transaction can't count it twice.
+  const limitKey = `${gameId}:${faction}`, clientKey = `${limitKey}:${opts.client ?? "unknown"}`;
+  // A try with a PIN is checked against both limits and counted in one step,
+  // before the transaction (so neither parallel tries nor a retried
+  // transaction get past or double count). It is given back afterwards unless
+  // the PIN was wrong.
+  let blocked: string | undefined, held: { seat: number; client: number } | undefined;
+  if (opts.pin) {
+    const wait = (n: number) => `Try again in ${n === 1 ? "1 minute" : `${n} minutes`}, or have the seat's phone show a new PIN.`;
+    if (clientLimiter.blocked(clientKey)) blocked = `Too many wrong PINs from here. ${wait(clientLimiter.waitMinutes(clientKey))}`;
+    else if (seatLimiter.blocked(limitKey)) blocked = `Too many wrong PINs for this seat. ${wait(seatLimiter.waitMinutes(limitKey))}`;
+    else held = { seat: seatLimiter.take(limitKey), client: clientLimiter.take(clientKey) };
+  }
   let wrong = false;
   const result = await db.runTransaction<ClaimResult>(async (tx) => {
     wrong = false;
@@ -61,7 +74,7 @@ export async function claimSeat(gameId: string, faction: string, opts: { pin?: s
       return { ok: true, key: opts.key, pin };
     }
     if (!opts.pin) return { ok: false, status: 409, taken: true, error: "Someone has already taken this seat. Enter its PIN to use it here." };
-    if (pinLimiter.blocked(limitKey)) return { ok: false, status: 429, error: `Too many wrong PINs. Try again in ${pinLimiter.waitMinutes(limitKey)} minutes, or have the seat's phone show a new PIN.` };
+    if (blocked) return { ok: false, status: 429, error: blocked };
     if (hashPin(gameId, faction, opts.pin) !== cur.pinHash) {
       wrong = true;
       return { ok: false, status: 403, taken: true, error: "That PIN isn't right." };
@@ -70,10 +83,12 @@ export async function claimSeat(gameId: string, faction: string, opts: { pin?: s
     const more = [...(cur.moreKeyHashes ?? []), hashKey(key)].slice(-(MAX_KEYS_PER_SEAT - 1));
     save({ ...seats, [faction]: { ...cur, moreKeyHashes: more } });
     return { ok: true, key, joined: true };
-  });
-  if (wrong) pinLimiter.miss(limitKey);
-  // A new PIN from the seat's owner also lifts a lockout someone else's guesses caused.
-  else if (result.ok && (result.joined || result.pin)) pinLimiter.clear(limitKey);
+  }).finally(() => { if (held && !wrong) { seatLimiter.giveBack(limitKey, held.seat); clientLimiter.giveBack(clientKey, held.client); } });
+  if (result.ok && result.joined) { clientLimiter.clear(clientKey); seatLimiter.clear(limitKey); }
+  // A new PIN from the seat's owner lifts every lockout on the seat, each
+  // client's too: guesses at the old PIN say nothing about the new one, and
+  // phones on one Wi-Fi share a client with whoever was guessing.
+  if (result.ok && result.pin) { seatLimiter.clear(limitKey); clientLimiter.clearPrefix(`${limitKey}:`); }
   return result;
 }
 
