@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { changeDraft, DraftError, startGame } from "../../../../../src/fork/draft/server";
+import { readJson } from "../../../../../src/fork/server/body";
 
 // A pick, an undo, a reroll, or creating the game once the draft is done.
 export async function POST(req: Request, { params }: RouteContext<"/api/fork/draft/[draftId]">) {
   const { draftId } = await params;
+  const read = await readJson(req);
+  if (!read.ok) return read.res;
   try {
-    const body = await req.json();
+    const body = read.body as Record<string, unknown>;
     if (body.action === "start") return NextResponse.json({ gameId: await startGame(draftId) });
     return NextResponse.json(await changeDraft(draftId, body));
   } catch (e) {

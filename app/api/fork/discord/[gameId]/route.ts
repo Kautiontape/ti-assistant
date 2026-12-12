@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { canEditGame } from "../../../../../server/util/fetch";
+import { readJson } from "../../../../../src/fork/server/body";
 import { changeDiscord, discordSettings, validWebhook } from "../../../../../src/fork/server/discord";
 import { DISCORD_EVENTS, DiscordEvent } from "../../../../../src/fork/server/private";
 import { validGameId } from "../../../../../src/fork/server/storage";
@@ -16,10 +17,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ gameId:
 export async function POST(req: Request, { params }: { params: Promise<{ gameId: string }> }) {
   const { gameId } = await params;
   if (!validGameId(gameId)) return NextResponse.json({ error: "There's no such game." }, { status: 404 });
+  const read = await readJson(req);
+  if (!read.ok && read.res.status === 413) return read.res;
   if (!(await canEditGame(gameId))) return NextResponse.json({ error: "This game is locked." }, { status: 403 });
   const db = await getFirestoreAdmin();
   if (!(await db.collection("games").doc(gameId).get()).exists) return NextResponse.json({ error: "There's no such game." }, { status: 404 });
-  const body = (await req.json().catch(() => ({}))) as { on?: unknown; events?: unknown; webhook?: unknown };
+  const body = ((read.ok ? read.body : null) ?? {}) as { on?: unknown; events?: unknown; webhook?: unknown };
   const change: { on?: boolean; events?: DiscordEvent[]; webhook?: string | null } = {};
   if (typeof body.on === "boolean") change.on = body.on;
   if (Array.isArray(body.events)) change.events = body.events.filter((e): e is DiscordEvent => DISCORD_EVENTS.includes(e));

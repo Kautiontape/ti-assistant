@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readJson } from "../../../../../src/fork/server/body";
 import { changeTfDraft, handOf, startTfGame, TfDraftError } from "../../../../../src/fork/tfdraft/server";
 
 function fail(e: unknown) {
@@ -20,8 +21,10 @@ export async function GET(req: Request, { params }: RouteContext<"/api/fork/tfdr
 // A pick, a secret pick, an undo, or creating the game once the draft is done.
 export async function POST(req: Request, { params }: RouteContext<"/api/fork/tfdraft/[draftId]">) {
   const { draftId } = await params;
+  const read = await readJson(req);
+  if (!read.ok) return read.res;
   try {
-    const body = await req.json();
+    const body = read.body as Record<string, unknown>;
     if (body.action === "start") return NextResponse.json({ gameId: await startTfGame(draftId) });
     return NextResponse.json(await changeTfDraft(draftId, body));
   } catch (e) {

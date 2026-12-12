@@ -4,6 +4,7 @@ import { claimSeat, releaseSeat, seatFromRequest } from "../../../../../src/fork
 import { hasMessages } from "../../../../../src/fork/server/messages";
 import { noteRef } from "../../../../../src/fork/server/notes";
 import { validGameId } from "../../../../../src/fork/server/storage";
+import { readJson } from "../../../../../src/fork/server/body";
 
 // Seat keys for a game (src/fork/server/seats.ts, docs/ktn/seats-and-notes.md).
 // GET: which seat does my X-Seat-Key open? POST {faction, pin?, newPin?}: claim a
@@ -22,7 +23,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ gameId: 
 export async function POST(req: Request, { params }: { params: Promise<{ gameId: string }> }) {
   const { gameId } = await params;
   if (!validGameId(gameId)) return err("There's no such game.", 404);
-  const body = await req.json().catch(() => undefined);
+  const read = await readJson(req);
+  if (!read.ok && read.res.status === 413) return read.res;
+  const body = read.ok ? (read.body as { faction?: unknown; pin?: unknown; newPin?: unknown } | null) : undefined;
   if (!body || typeof body.faction !== "string" || body.faction.length > 80) return err("Which seat?", 400);
   if (body.pin !== undefined && !validPin(body.pin)) return err("The PIN is 6 digits.", 400, { taken: true });
   const r = await claimSeat(gameId, body.faction, { pin: body.pin, key: keyOf(req), newPin: body.newPin === true });
