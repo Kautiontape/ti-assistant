@@ -66,10 +66,10 @@ export function TyrannusPrimary({ active, ctx, allowSpeakerToBeTyrant }: { activ
         </>
       ) : null}
       <Choices label={tyrantChange?.newTyrant ? `New tyrant: ${short(tyrantChange.newTyrant)}` : "Who gets the benediction token (the tyrant)?"} value={newTyrant} onChange={(v) => setNewTyrant(v as FactionId)}
-        options={order.map((id) => ({ value: id as string, disabled: notTyrant.has(id) && id !== tyrantChange?.newTyrant, note: id === speaker ? "speaker" : id === tyrantBefore ? "tyrant" : undefined, label: chip(id) }))} />
+        options={order.map((id) => ({ value: id as string, disabled: notTyrant.has(id) && id !== tyrantChange?.newTyrant, note: id === tyrantBefore ? "tyrant" : id === speaker ? "speaker" : undefined, label: chip(id) }))} />
       {newTyrant && newTyrant !== tyrantChange?.newTyrant ? (
         <>
-          <p className={kit.confirm}>{newTyrant === active ? `${short(active)} keeps the benediction token, becoming the tyrant?` : `${short(active)} gives ${short(newTyrant)} the benediction token, making them the tyrant?`}</p>
+          <p className={kit.confirm}>{tyrantBefore ? `${short(tyrantBefore)} gives ${short(newTyrant)} the benediction token, making them the tyrant?` : `${short(newTyrant)} takes the benediction token, becoming the tyrant?`}</p>
           <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetTyrantEvent(newTyrant)], `${short(newTyrant)} is the tyrant`, active)}>Make {short(newTyrant)} the tyrant</Button>
         </>
       ) : null}
