@@ -275,6 +275,10 @@ export function useSpliceGuard(active: Optional<FactionId>, selected: Optional<s
   const left = s && s.revealed.length > 0 ? s.left : [];
   const { short } = ctx;
   const done = () => { setAsk(undefined); setSure(false); };
+  // A lagging phone can open the guard for a pick it hasn't seen yet; once nobody is left, close it (the held action
+  // doesn't run: the next tap re-checks). An open SpliceSheet is left alone; its close already calls done().
+  const guarding = !!ask && !splice;
+  useEffect(() => { if (guarding && !left.length) done(); }, [guarding, left.length]);
   const one = type ? TYPE_NAMES[type].one : "";
   const a = /^[aeiou]/.test(one) ? "an" : "a";
   const node = type && active ? (
