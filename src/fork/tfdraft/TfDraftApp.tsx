@@ -49,6 +49,8 @@ function Live({ d }: { d: TfDraft }) {
   const [peek, setPeek] = useState<Optional<number>>();
   const [view, setView] = useState<View>("slice");
   const [sheet, setSheet] = useState<Optional<SheetState>>();
+  // The start's answer: the game was made, but the Discord choice made with the draft didn't save.
+  const [discordLost, setDiscordLost] = useState(false);
   const n = d.players.length;
   const layout = boardLayout(d.style, n);
   const s = status(d);
@@ -96,6 +98,10 @@ function Live({ d }: { d: TfDraft }) {
     const king = me !== undefined ? kingOf(d, me) : undefined;
     if (king) try { localStorage.setItem(`play-seat-${gameId}`, king); } catch {}
     router.push(`/play/${gameId}`);
+  }
+  async function create() {
+    const r = await api.act({ action: "start" });
+    if (r?.discordSaved === false) setDiscordLost(true);
   }
   const took = (kind: SnakeKind, value: number | string): Optional<number> => { const e = d.log.find((x) => x.kind === kind && "value" in x && x.value === value); return e && "player" in e ? e.player : undefined; };
   const last = d.log.at(-1);
@@ -233,6 +239,7 @@ function Live({ d }: { d: TfDraft }) {
           <p className={kit.eyebrow}><span>Draft done</span></p>
           <h2 className={kit.title}>The game is ready</h2>
           <p className={kit.sub}>Game code <b className={kit.num}>{d.gameId}</b>. Its first step is the inaugural splice.</p>
+          {discordLost ? <p className={kit.banner} role="alert">The game was made, but its Discord settings didn&apos;t save. Change them in the game&apos;s settings.</p> : null}
           <Button kind="primary" size="tall" block onClick={() => openGame(d.gameId!)}>Open the game{king ? ` as ${fname(king)}` : ""}</Button>
           <Rows><RowLink href={`/game/${d.gameId}/main`} external title="Open the table screen" /></Rows>
         </section>
@@ -244,7 +251,7 @@ function Live({ d }: { d: TfDraft }) {
           <p className={kit.eyebrow}><span>Draft done</span></p>
           <h2 className={kit.title}>Everyone has picked</h2>
           <p className={kit.sub}>Creating the game builds the map, seats everyone from the speaker, and gives each King its home system and starting units.</p>
-          <Button kind="primary" size="tall" block disabled={api.pending} onClick={() => api.act({ action: "start" })}>{d.creating ? "Creating the game…" : "Create the game"}</Button>
+          <Button kind="primary" size="tall" block disabled={api.pending} onClick={create}>{d.creating ? "Creating the game…" : "Create the game"}</Button>
         </section>
       );
     }

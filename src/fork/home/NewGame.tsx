@@ -61,6 +61,8 @@ export default function NewGame() {
   const [pending, setPending] = useState(false);
   const [discordStatus] = useDiscordStatus();
   const [discord, setDiscord] = useState<DiscordChoice>();
+  // A game made whose Discord choice didn't save: the page says so instead of moving on.
+  const [made, setMade] = useState<string>();
   const discordChoice = discord ?? (discordStatus ? { on: discordStatus.on, events: discordStatus.events } : undefined);
 
   const has = (e: Expansion) => expansions.has(e);
@@ -187,8 +189,9 @@ export default function NewGame() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.gameid) { setError("The game wasn't made. Check the connection and try again."); setPending(false); return; }
-      // The game exists either way; if this doesn't save, game settings can change it.
-      if (discord) await saveDiscord(json.gameid, discord).catch(() => {});
+      // The game exists either way; if this doesn't save, say so: game settings can change it.
+      const saved = !discord || (await saveDiscord(json.gameid, discord).then((r) => r.ok, () => false));
+      if (!saved) { setMade(json.gameid); setPending(false); return; }
       router.push(`/play/${json.gameid}`);
     } catch {
       setError("The game wasn't made. Check the connection and try again.");
@@ -304,10 +307,19 @@ export default function NewGame() {
         </section>
 
         <section className={kit.card} aria-label="Start">
-          {blocker ? <p className={kit.sub}>{blocker}</p> : null}
-          {error ? <p className={kit.sub} role="alert">{error}</p> : null}
-          <Button kind="primary" size="tall" block disabled={!!blocker || pending} onClick={start}>{pending ? "Making the game…" : "Start the game"}</Button>
-          <Button kind="quiet" block onClick={reset}>Start over</Button>
+          {made ? (
+            <>
+              <p className={kit.sub} role="alert">The game was made, but its Discord settings didn&apos;t save. Change them in the game&apos;s settings.</p>
+              <Button kind="primary" size="tall" block onClick={() => router.push(`/play/${made}`)}>Open the game</Button>
+            </>
+          ) : (
+            <>
+              {blocker ? <p className={kit.sub}>{blocker}</p> : null}
+              {error ? <p className={kit.sub} role="alert">{error}</p> : null}
+              <Button kind="primary" size="tall" block disabled={!!blocker || pending} onClick={start}>{pending ? "Making the game…" : "Start the game"}</Button>
+              <Button kind="quiet" block onClick={reset}>Start over</Button>
+            </>
+          )}
         </section>
       </main>
 

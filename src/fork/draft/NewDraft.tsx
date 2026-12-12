@@ -1,11 +1,13 @@
 "use client";
 // /draft: make a Milty draft for 3 to 8 players, or join one by its code. The
 // slices are generated here from upstream's base data (or entered by hand) and
-// sent to the API.
+// sent to the API, with the game's Discord choice if it was changed (kept on
+// the server until the game is made).
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BASE_OPTIONS } from "../../../server/data/options";
 import FactionIcon from "../../components/FactionIcon/FactionIcon";
+import { DiscordChoice, DiscordFields, useDiscordStatus, WEBHOOK } from "../play/DiscordSettings";
 import styles from "../play/play.module.scss";
 import { Button, Choices, cx, kit, Switch, rootAttrs, useDevicePrefs } from "../ui/kit";
 import draftStyles from "./draft.module.scss";
@@ -57,6 +59,10 @@ export default function NewDraft() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [code, setCode] = useState("");
+  const [discordStatus] = useDiscordStatus();
+  const [discord, setDiscord] = useState<DiscordChoice>();
+  const discordChoice = discord ?? (discordStatus ? { on: discordStatus.on, events: discordStatus.events } : undefined);
+  const blocker = discord?.on && (discord.webhook?.trim() ? !WEBHOOK.test(discord.webhook.trim()) : !discordStatus?.serverWebhook) ? "Discord needs a webhook address, or turn its posts off." : "";
 
   const expansions = gameExpansions(pok, te);
   const available = draftableFactions(base.factions, expansions);
@@ -107,6 +113,8 @@ export default function NewDraft() {
         body: JSON.stringify({
           name, players: names.slice(0, players).map((n) => n.trim()), slices: made, factions: drawFactions(available, factionPool ?? [], factions, s),
           order: draftOrder(players, s, keepOrder), seed: s, limits: used, expansions, victoryPoints: vp, customSlices: custom || undefined, factionPool,
+          // Only a changed choice, as the new-game page saves only a changed one.
+          discord: discord ? { on: discord.on, events: discord.events, ...(discord.webhook?.trim() ? { webhook: discord.webhook.trim() } : {}) } : undefined,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -239,8 +247,15 @@ export default function NewDraft() {
             ) : null}
             </div>
           </details>
+          {discordStatus && discordChoice ? (
+            <div className={kit.section} role="group" aria-label="Discord">
+              <p className={kit.eyebrow}><span>Discord</span></p>
+              <DiscordFields value={discordChoice} onChange={setDiscord} serverWebhook={discordStatus.serverWebhook} />
+            </div>
+          ) : null}
+          {blocker ? <p className={kit.sub}>{blocker}</p> : null}
           {error ? <p className={kit.banner} role="alert">{error}</p> : null}
-          <Button kind="primary" size="tall" block disabled={pending} onClick={make}>Make the draft</Button>
+          <Button kind="primary" size="tall" block disabled={pending || !!blocker} onClick={make}>Make the draft</Button>
         </section>
       </main>
     </div>

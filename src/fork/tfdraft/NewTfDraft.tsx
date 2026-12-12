@@ -1,11 +1,13 @@
 "use client";
 // /draft/tf: make a Twilight's Fall draft, or join one by its code. The map is
 // generated here from upstream's base data and sent to the API, which deals
-// the cards itself.
+// the cards itself. The game's Discord choice goes with it if it was changed
+// (kept on the server until the game is made).
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { newSeed, tilePool } from "../draft/milty";
 import { useBase } from "../draft/useDraft";
+import { DiscordChoice, DiscordFields, useDiscordStatus, WEBHOOK } from "../play/DiscordSettings";
 import styles from "../play/play.module.scss";
 import { Button, Choices, cx, kit, rootAttrs, Stepper, Switch, useDevicePrefs } from "../ui/kit";
 import { maxPacks, PRESETS, presetOf, type TfRules } from "./draft";
@@ -36,6 +38,10 @@ export default function NewTfDraft() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [code, setCode] = useState("");
+  const [discordStatus] = useDiscordStatus();
+  const [discord, setDiscord] = useState<DiscordChoice>();
+  const discordChoice = discord ?? (discordStatus ? { on: discordStatus.on, events: discordStatus.events } : undefined);
+  const blocker = discord?.on && (discord.webhook?.trim() ? !WEBHOOK.test(discord.webhook.trim()) : !discordStatus?.serverWebhook) ? "Discord needs a webhook address, or turn its posts off." : "";
   const preset = presetOf(rules);
   const pool = tilePool(base.systems, base.planets, TF_TILES);
   const layout = boardLayout(style, n);
@@ -52,7 +58,11 @@ export default function NewTfDraft() {
     try {
       const res = await fetch("/api/fork/tfdraft", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, players: names.slice(0, n).map((x) => x.trim()), style, rules, slices: g.slices, fixed: g.fixed, packs: packCount, seed: s, keepOrder, victoryPoints: vp }),
+        body: JSON.stringify({
+          name, players: names.slice(0, n).map((x) => x.trim()), style, rules, slices: g.slices, fixed: g.fixed, packs: packCount, seed: s, keepOrder, victoryPoints: vp,
+          // Only a changed choice, as the new-game page saves only a changed one.
+          discord: discord ? { on: discord.on, events: discord.events, ...(discord.webhook?.trim() ? { webhook: discord.webhook.trim() } : {}) } : undefined,
+        }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.id) { setError(json.error ?? "The draft wasn't saved. Check the connection and try again."); return; }
@@ -117,8 +127,15 @@ export default function NewTfDraft() {
             <Switch label="Keep the players' order" detail="Snake in the order above instead of a random one" checked={keepOrder} onChange={setKeepOrder} />
             <input className={kit.search} placeholder="Seed (optional)" value={seed} onChange={(e) => setSeed(e.target.value)} aria-label="Seed" />
           </details>
+          {discordStatus && discordChoice ? (
+            <div className={kit.section} role="group" aria-label="Discord">
+              <p className={kit.eyebrow}><span>Discord</span></p>
+              <DiscordFields value={discordChoice} onChange={setDiscord} serverWebhook={discordStatus.serverWebhook} />
+            </div>
+          ) : null}
+          {blocker ? <p className={kit.sub}>{blocker}</p> : null}
           {error ? <p className={kit.banner} role="alert">{error}</p> : null}
-          <Button kind="primary" size="tall" block disabled={pending} onClick={make}>Make the draft</Button>
+          <Button kind="primary" size="tall" block disabled={pending || !!blocker} onClick={make}>Make the draft</Button>
         </section>
       </main>
     </div>

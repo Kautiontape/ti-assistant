@@ -65,9 +65,14 @@ from Discord; deleting a photo deletes its post. Posts never ping anyone.
   post starts a thread named for the date, the game code and the factions,
   and everything after goes in it. With a text channel's webhook, posts go
   straight into the channel.
-- **Defaults:** a game posts everything when the server has a webhook. Games
-  made by a Milty or Twilight's Fall draft use the defaults; change them in
-  game settings. Turning posts on mid-game doesn't replay what came before.
+- **Defaults:** a game posts everything when the server has a webhook. The
+  new-game page and both new-draft pages (Milty, Twilight's Fall) offer the
+  same choice. A draft keeps it in `forkDrafts/<id>/private/discord` (no rule
+  lets a browser read it, so a webhook never sits in the public draft) until
+  the game is made, gives it to the game before the game's first save, then
+  deletes it. If it can't be saved, the game is made anyway and the page says
+  so; game settings can change it. Turning posts on mid-game doesn't replay
+  what came before.
 - **Rate limits:** one request at a time per webhook, 0.4 s apart, waiting out
   any 429.
 

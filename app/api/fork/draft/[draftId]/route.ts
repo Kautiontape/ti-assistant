@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { changeDraft, DraftError, startGame } from "../../../../../src/fork/draft/server";
 
-// A pick, an undo, a reroll, or creating the game once the draft is done.
+// A pick, an undo, a reroll, or creating the game once the draft is done
+// ({ gameId }, with discordSaved: false if the draft's Discord choice didn't save).
 export async function POST(req: Request, { params }: RouteContext<"/api/fork/draft/[draftId]">) {
   const { draftId } = await params;
   try {
     const body = await req.json();
-    if (body.action === "start") return NextResponse.json({ gameId: await startGame(draftId) });
+    if (body.action === "start") return NextResponse.json(await startGame(draftId));
     return NextResponse.json(await changeDraft(draftId, body));
   } catch (e) {
     if (e instanceof DraftError) return NextResponse.json({ error: e.message }, { status: e.status });

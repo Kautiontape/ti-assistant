@@ -17,12 +17,13 @@ export async function GET(req: Request, { params }: RouteContext<"/api/fork/tfdr
   }
 }
 
-// A pick, a secret pick, an undo, or creating the game once the draft is done.
+// A pick, a secret pick, an undo, or creating the game once the draft is done
+// ({ gameId }, with discordSaved: false if the draft's Discord choice didn't save).
 export async function POST(req: Request, { params }: RouteContext<"/api/fork/tfdraft/[draftId]">) {
   const { draftId } = await params;
   try {
     const body = await req.json();
-    if (body.action === "start") return NextResponse.json({ gameId: await startTfGame(draftId) });
+    if (body.action === "start") return NextResponse.json(await startTfGame(draftId));
     return NextResponse.json(await changeTfDraft(draftId, body));
   } catch (e) {
     return fail(e);

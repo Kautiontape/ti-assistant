@@ -64,6 +64,8 @@ function Live({ draft: d }: { draft: Draft }) {
   const [helping, setHelping] = useState<Optional<number>>();
   const [view, setView] = useState<View>("slice");
   const [sheet, setSheet] = useState<Optional<Sheet>>();
+  // The start's answer: the game was made, but the Discord choice made with the draft didn't save.
+  const [discordLost, setDiscordLost] = useState(false);
   const n = d.players.length;
   const nameOf = (p: Optional<number>) => (p === undefined ? "Someone" : d.players[p] || `Player ${p + 1}`);
   const fname = (f: string) => base.factions[f]?.shortname ?? f;
@@ -92,6 +94,10 @@ function Live({ draft: d }: { draft: Draft }) {
     const faction = me !== undefined ? holdings(d.picks, me).faction : undefined;
     if (faction) try { localStorage.setItem(`play-seat-${gameId}`, faction); } catch {}
     router.push(`/play/${gameId}`);
+  }
+  async function create() {
+    const r = await api.act({ action: "start" });
+    if (r?.discordSaved === false) setDiscordLost(true);
   }
   // Slices entered by hand stay; the factions are drawn again (from the host's choice, if any).
   async function reroll() {
@@ -131,6 +137,7 @@ function Live({ draft: d }: { draft: Draft }) {
               <p className={kit.eyebrow}><span>Draft done</span></p>
               <h2 className={kit.title}>The game is ready</h2>
               <p className={kit.sub}>Game code <b className={kit.num}>{d.gameId}</b></p>
+              {discordLost ? <p className={kit.banner} role="alert">The game was made, but its Discord settings didn&apos;t save. Change them in the game&apos;s settings.</p> : null}
               <p className={kit.sub}>Setup (starting technologies and the like) happens on the table screen. Then everyone plays from their phone.</p>
               <Button kind="primary" size="tall" block onClick={() => openGame(d.gameId!)}>Open the game{mine?.faction ? ` as ${fname(mine.faction)}` : ""}</Button>
               <Rows><RowLink href={`/game/${d.gameId}/main`} external title="Open the table screen" /></Rows>
@@ -140,7 +147,7 @@ function Live({ draft: d }: { draft: Draft }) {
               <p className={kit.eyebrow}><span>Draft done</span></p>
               <h2 className={kit.title}>Everyone has picked</h2>
               <p className={kit.sub}>Creating the game builds the map from the slices and seats everyone by position, speaker first.</p>
-              <Button kind="primary" size="tall" block disabled={api.pending} onClick={() => api.act({ action: "start" })}>{d.creating ? "Creating the game…" : "Create the game"}</Button>
+              <Button kind="primary" size="tall" block disabled={api.pending} onClick={create}>{d.creating ? "Creating the game…" : "Create the game"}</Button>
             </section>
           ) : acting !== undefined ? (
             <section className={cx(kit.card, styles.hero)} aria-label="Your pick">

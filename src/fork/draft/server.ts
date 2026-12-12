@@ -2,12 +2,14 @@ import "server-only";
 // Server side of the draft: the forkDrafts documents, every change to them in
 // a transaction, and creating the game when the draft is done. Browsers only
 // read a draft (deploy/ktn/firebase/firestore.rules); all writes come here.
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, type DocumentReference } from "firebase-admin/firestore";
 import { POST as createGame } from "../../../app/api/create-game/route";
 import { BASE_OPTIONS } from "../../../server/data/options";
 import { getFactions } from "../../../server/data/factions";
 import { getSystems } from "../../../server/data/systems";
 import { getFirestoreAdmin, getIntl } from "../../util/server";
+import { changeDiscord, validWebhook } from "../server/discord";
+import { DISCORD_EVENTS, type DiscordEvent } from "../server/private";
 import { layoutFor, needsPok } from "./layout";
 import { buildMapString, fromStored, holdings, MAX_SLICES, pickProblem, PLAYER_COUNTS, slicesProblems, toStored, type Draft, type DraftSystem, type Pick, type PickKind, type StoredDraft } from "./milty";
 
@@ -16,6 +18,39 @@ export const DRAFTS = "forkDrafts";
 export class DraftError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
+
+// The game's Discord choice, made with a Milty or Twilight's Fall draft. It
+// waits in forkDrafts/<id>/private/discord, which no rule lets a browser read,
+// because it can hold a webhook address; the public draft never has it.
+export type DraftDiscord = { on: boolean; events: DiscordEvent[]; webhook?: string };
+export function checkDiscord(x: unknown, fail: (message: string) => Error): DraftDiscord | undefined {
+  if (x === undefined || x === null) return undefined;
+  const r = x as Record<string, unknown>;
+  if (typeof r.on !== "boolean" || !Array.isArray(r.events) || !(r.webhook === undefined || typeof r.webhook === "string")) throw fail("The Discord settings aren't valid.");
+  const webhook = (r.webhook as string | undefined)?.trim();
+  // The same check and words as a game's own settings (/api/fork/discord).
+  if (webhook && !validWebhook(webhook)) throw fail("That isn't a Discord webhook address (https://discord.com/api/webhooks/…).");
+  return { on: r.on, events: DISCORD_EVENTS.filter((e) => (r.events as unknown[]).includes(e)), ...(webhook ? { webhook } : {}) };
+}
+export const discordDoc = (draft: DocumentReference) => draft.collection("private").doc("discord");
+
+// Gives the new game the draft's Discord choice, if it made one. False when
+// it couldn't be saved: the game is made either way, and its settings can
+// change it.
+export async function applyDiscord(draft: DocumentReference, gameId: string) {
+  try {
+    const snap = await discordDoc(draft).get();
+    if (!snap.exists) return true;
+    const { on, events, webhook } = snap.data() as DraftDiscord;
+    await changeDiscord(gameId, { on, events, ...(webhook ? { webhook } : {}) });
+    return true;
+  } catch (e) {
+    console.error(`draft: game ${gameId}'s Discord settings not saved`, e);
+    return false;
+  }
+}
+// Once the game is made, saved or not: the webhook isn't kept with the draft any longer.
+export const dropDiscord = (draft: DocumentReference) => discordDoc(draft).delete().catch((e) => console.error(`draft: ${draft.id}'s Discord choice not deleted`, e));
 
 const ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 const makeId = () => Array.from({ length: 6 }, () => ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]).join("");
@@ -57,6 +92,7 @@ export function checkSetup(body: Record<string, unknown>, expansions: string[]) 
 export async function createDraft(body: Record<string, unknown>) {
   const expansions = (Array.isArray(body.expansions) ? (body.expansions as string[]).filter((e) => (BASE_OPTIONS.expansions as string[]).includes(e)) : BASE_OPTIONS.expansions) as string[];
   const setup = checkSetup(body, expansions);
+  const discord = checkDiscord(body.discord, (m) => new DraftError(400, m));
   const db = await getFirestoreAdmin();
   let id = makeId();
   while ((await db.collection(DRAFTS).doc(id).get()).exists) id = makeId();
@@ -73,7 +109,11 @@ export async function createDraft(body: Record<string, unknown>) {
     victoryPoints: body.victoryPoints === 14 ? 14 : 10,
     picks: [],
   };
-  await db.collection(DRAFTS).doc(id).set({ ...toStored(draft), deleteAt: Timestamp.fromDate(deleteAt) });
+  const ref = db.collection(DRAFTS).doc(id);
+  const batch = db.batch();
+  batch.set(ref, { ...toStored(draft), deleteAt: Timestamp.fromDate(deleteAt) });
+  if (discord) batch.set(discordDoc(ref), { ...discord, deleteAt: Timestamp.fromDate(deleteAt) });
+  await batch.commit();
   return id;
 }
 
@@ -147,7 +187,8 @@ export function gamePayload(d: Draft, baseFactions: Record<string, { color?: str
 
 const CLAIM_MS = 60_000;
 
-export async function startGame(id: string) {
+// discordSaved is false only when the draft's Discord choice didn't reach the game.
+export async function startGame(id: string): Promise<{ gameId: string; discordSaved?: false }> {
   const db = await getFirestoreAdmin();
   const ref = db.collection(DRAFTS).doc(id);
   const claimed = await db.runTransaction(async (tx) => {
@@ -160,7 +201,7 @@ export async function startGame(id: string) {
     tx.update(ref, { creating: Date.now() });
     return { draft: d };
   });
-  if ("gameId" in claimed) return claimed.gameId as string;
+  if ("gameId" in claimed) return { gameId: claimed.gameId as string };
   try {
     const intl = await getIntl("en");
     const { factions, speaker, options } = gamePayload(claimed.draft, getFactions(intl) as Record<string, { color?: string; colorList?: string[] }>);
@@ -170,8 +211,10 @@ export async function startGame(id: string) {
     }));
     const { gameid } = (await res.json()) as { gameid?: string };
     if (!res.ok || !gameid) throw new Error(`create-game answered ${res.status}`);
+    const discordSaved = await applyDiscord(ref, gameid);
     await ref.update({ gameId: gameid, creating: FieldValue.delete() });
-    return gameid;
+    await dropDiscord(ref);
+    return { gameId: gameid, ...(discordSaved ? {} : { discordSaved: false as const }) };
   } catch (e) {
     await ref.update({ creating: FieldValue.delete() });
     throw e;
