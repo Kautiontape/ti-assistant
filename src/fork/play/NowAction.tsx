@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useActionLog, useCurrentTurn, useOptions, usePlanets, useStrategyCards } from "../../context/dataHooks";
 import { usePassedFactionIds } from "../../context/factionDataHooks";
 import { useActiveFactionId, useOnDeckFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
-import { getClaimedPlanets, getSelectedFaction } from "../../util/actionLog";
+import { getClaimedPlanets, getSelectedFaction, getSelectedSubComponent } from "../../util/actionLog";
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
@@ -62,11 +62,14 @@ export default function NowAction(ctx: Ctx) {
   // Thunder's Edge's Warfare primary is a tactical action of its own (StrategicActions/Warfare.tsx).
   const tactical = selected === "Tactical" || (selected === "Warfare" && te);
   // Who takes the tactical action, for Singularity and Ba'al: Dannel / Blessing of the Yin
-  // give the player a tactical action of sorts; Z'eu hands one to the faction picked (ComponentActions/*.tsx).
+  // give the player a tactical action of sorts; Z'eu hands one to the faction picked (ComponentActions/*.tsx);
+  // Overrule / Mathis Mathinus / Sins of the Father on Warfare play its Thunder's Edge primary (ComponentActions/Overrule.tsx).
   const picked = getSelectedFaction(currentTurn);
+  const overruled = (played === "Overrule" || played === "Mathis Mathinus" || played === "Sins of the Father")
+    && getSelectedSubComponent(currentTurn) === "Warfare";
   const actor = tactical ? active
     : selected !== "Component" ? undefined
-    : played === "Dannel of the Tenth" || played === "Blessing of the Yin" ? active
+    : played === "Dannel of the Tenth" || played === "Blessing of the Yin" || (overruled && te) ? active
     : played === "Z'eu" && picked && picked !== "None" ? picked : undefined;
   const started = turnStartedAt(log);
   const steps = [...currentTurn].reverse()
