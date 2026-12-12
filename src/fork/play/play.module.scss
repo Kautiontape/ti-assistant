@@ -69,6 +69,14 @@
     h3 { margin: 0; font-size: calc(var(--fs) * 0.8); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); font-family: var(--play-display); }
   }
   .feedHead + li { border-top: 0; }
+  // The phase (with how long it took) and, in the action phase, whose turn: quieter than the round.
+  .feedSub { display: block !important; padding: 8px 0 2px !important; border-top: 0 !important;
+    h4 { margin: 0; font-size: calc(var(--fs) * 0.8); font-weight: 600; color: var(--muted); }
+  }
+  .feedTurn { display: block !important; padding: 6px 0 0 !important; border-top: 0 !important;
+    h5 { margin: 0; font-size: calc(var(--fs) * 0.74); font-weight: 500; color: var(--faint); }
+  }
+  .feedSub + li, .feedTurn + li { border-top: 0; }
 
   // ---------- Results ----------
   .chart { width: 100%; height: auto; display: block; touch-action: pan-y; }

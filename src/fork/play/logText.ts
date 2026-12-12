@@ -213,3 +213,71 @@ export function pointRounds(log: LogEntry[], factionId: FactionId, roundOf: Weak
   }
   return { byObjective, manual };
 }
+
+// ---------- where each entry happened ----------
+
+export interface LogPlace { phase: string; turn?: number; owner?: FactionId }
+
+// The phase each entry fell in and, in the action phase, its turn (a number that
+// differs from turn to turn) and whose turn it was. Walks newest first from the
+// game's current phase: an ADVANCE_PHASE entry and older ones are in the phase it
+// ended, END_TURN entries belong to the turn they end (the newest turn is the active
+// player's), CONTINUE_GAME and older are in the game over, and END_GAME and older in
+// the phase the game ended in (the one CONTINUE_GAME went back to, or finalPhase now).
+export function placesOf(log: LogEntry[], now: { phase: string; activeplayer?: string; finalPhase?: string }): WeakMap<LogEntry, LogPlace> {
+  const out = new WeakMap<LogEntry, LogPlace>();
+  const real = (id?: string) => (id && id !== "None" ? (id as FactionId) : undefined);
+  let phase = now.phase, turn = 0;
+  let owner = phase === "ACTION" ? real(now.activeplayer) : undefined;
+  let resumed: { phase: string; owner?: FactionId } | undefined;
+  for (const e of log) {
+    const ev = eventOf(e);
+    switch (e.data.action) {
+      case "ADVANCE_PHASE": phase = ev.state?.phase ?? phase; owner = undefined; turn++; break;
+      case "END_TURN": owner = real(ev.prevFaction); turn++; break;
+      case "CONTINUE_GAME": resumed = { phase, owner }; phase = "END"; owner = undefined; turn++; break;
+      case "END_GAME":
+        if (resumed) ({ phase, owner } = resumed);
+        else {
+          phase = now.finalPhase ?? phase;
+          owner = phase === "ACTION" && now.phase === "END" ? real(now.activeplayer) : undefined;
+        }
+        resumed = undefined;
+        turn++;
+        break;
+    }
+    out.set(e, phase === "ACTION" ? (owner ? { phase, turn, owner } : { phase, turn }) : { phase });
+  }
+  return out;
+}
+
+// A React key per entry that stays with it as newer entries arrive (the log is newest
+// first, so index keys would remount every row): its time and action, with a count
+// only when entries share both, counted from the oldest so a new entry moves none.
+export function entryKeys(entries: LogEntry[]): WeakMap<LogEntry, string> {
+  const out = new WeakMap<LogEntry, string>();
+  const seen = new Map<string, number>();
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]!, base = `${e.timestampMillis}:${e.data.action}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    out.set(e, n ? `${base}:${n}` : base);
+  }
+  return out;
+}
+
+// Game-clock seconds (pauses left out) of the phase each ADVANCE_PHASE ended: from the
+// previous ADVANCE_PHASE, or from the oldest entry for the first phase. None when an
+// end is missing its game time or the clock went backwards.
+export function phaseDurations(log: LogEntry[]): WeakMap<LogEntry, number> {
+  const out = new WeakMap<LogEntry, number>();
+  let start: number | undefined = log.at(-1)?.gameSeconds ?? 0;
+  for (let i = log.length - 1; i >= 0; i--) {
+    const e = log[i]!;
+    if (e.data.action !== "ADVANCE_PHASE") continue;
+    const end = e.gameSeconds;
+    if (end !== undefined && start !== undefined && end >= start) out.set(e, end - start);
+    start = end;
+  }
+  return out;
+}
