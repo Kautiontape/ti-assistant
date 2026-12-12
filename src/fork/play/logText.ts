@@ -92,3 +92,124 @@ export function moreSentence(data: GameUpdateData, name: (id: string) => string)
     default: return null;
   }
 }
+
+// ---------- points upstream scores without a log line of their own ----------
+
+const SHARD = "Shard of the Throne", STYX = "Styx", MECATOL = "Mecatol Rex";
+// Agendas whose elected player scores the agenda as an objective (upstream's
+// resolveAgenda.ts); the Crown relic is "Tomb + Crown of Emphidia", said by PLAY_RELIC's line.
+const POINT_AGENDAS = new Set([SHARD, "The Crown of Emphidia", "Political Censure"]);
+const IMPERIAL = new Set(["Imperial", "Aeterna"]);
+// The components whose sub-component can be Imperial for a point (selectSubComponent.ts);
+// Strategize sends one too, without a point.
+const IMPERIAL_COMPONENTS = new Set(["Mathis Mathinus", "Overrule", "Sins of the Father"]);
+// Upstream's TURN_BOUNDARIES (src/util/api/actionLog.ts), copied: no runtime imports here.
+const TURN_BOUNDARIES = new Set(["ASSIGN_STRATEGY_CARD", "ADVANCE_PHASE", "END_TURN", "HIDE_AGENDA", "RESOLVE_AGENDA", "END_GAME", "CHOOSE_EDICT"]);
+
+// What a line's points did, appended to its sentence: "" when it scored nothing.
+// Shard of the Throne (gainRelic.ts, purgeRelic.ts), Styx (claimPlanet.ts), the
+// point agendas. Mecatol Rex's Custodians point is already in CLAIM_PLANET's sentence.
+export function pointSuffix(data: GameUpdateData, name: (id: string) => string): string {
+  const ev = ((data as { event?: Record<string, unknown> }).event ?? {}) as Record<string, any>;
+  switch (data.action) {
+    case "GAIN_RELIC": return ev.relic === SHARD ? " (+1 point)" : "";
+    case "LOSE_RELIC": return ev.relic === SHARD ? " (−1 point)" : "";
+    // The owner isn't in the event: purgeRelic.ts reads it from the game.
+    case "PURGE_RELIC": return ev.relic === SHARD ? " (its holder loses 1 point)" : "";
+    case "UNPURGE_RELIC": return ev.relic === SHARD ? " (its holder gets 1 point back)" : "";
+    case "CLAIM_PLANET":
+      if (ev.planet !== STYX) return "";
+      return ev.prevOwner ? ` (+1 point; ${name(ev.prevOwner)} loses Styx's point)` : " (+1 point)";
+    case "UNCLAIM_PLANET": return ev.planet === STYX ? " (−1 point)" : "";
+    case "RESOLVE_AGENDA": return POINT_AGENDAS.has(ev.agenda) && ev.target ? " (+1 point)" : "";
+    default: return "";
+  }
+}
+
+type LogEntry = ActionLogEntry<GameUpdateData>;
+const eventOf = (e: LogEntry) => ((e.data as { event?: Record<string, unknown> }).event ?? {}) as Record<string, any>;
+
+// The Imperial (or Aeterna) picks that scored an Imperial Point: upstream scores
+// one for the active player if they hold Mecatol Rex then (selectAction.ts,
+// selectSubComponent.ts). `subject` is whose turn the entry was (PlayApp's).
+// A sub-component scores only when the turn's component is one of IMPERIAL_COMPONENTS:
+// like getCurrentTurnLogEntries, the turn's first PLAY_COMPONENT, and an agenda
+// resolved in the action phase doesn't end the turn.
+export function imperialPoints(log: LogEntry[], subject: (e: LogEntry) => FactionId | undefined): WeakSet<LogEntry> {
+  const out = new WeakSet<LogEntry>();
+  let mecatol: FactionId | undefined;
+  let component: string | undefined; // the current turn's
+  for (let i = log.length - 1; i >= 0; i--) {
+    const e = log[i]!, ev = eventOf(e);
+    if (TURN_BOUNDARIES.has(e.data.action) && !(e.data.action === "RESOLVE_AGENDA" && ev.phase === "ACTION")) component = undefined;
+    switch (e.data.action) {
+      case "PLAY_COMPONENT": component ??= ev.name; break;
+      case "CLAIM_PLANET": if (ev.planet === MECATOL) mecatol = ev.faction; break;
+      case "UNCLAIM_PLANET": if (ev.planet === MECATOL && ev.faction === mecatol) mecatol = undefined; break;
+      case "SELECT_ACTION":
+      case "SELECT_SUB_COMPONENT": {
+        const pick = e.data.action === "SELECT_ACTION" ? ev.action : ev.subComponent;
+        const who = subject(e);
+        const counts = e.data.action === "SELECT_ACTION" || IMPERIAL_COMPONENTS.has(component ?? "");
+        if (counts && IMPERIAL.has(pick) && who && who === mecatol) out.add(e);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+export interface ManualPoints { vps: number; round: number; reason?: string }
+
+// The round each of a faction's point sources came, oldest first: objectives by id
+// (a take-back drops the latest), the Shard of the Throne, Styx, the Custodians
+// token and Imperial Points that upstream scores as objectives, and points by hand.
+export function pointRounds(log: LogEntry[], factionId: FactionId, roundOf: WeakMap<LogEntry, number>,
+  imperial: WeakSet<LogEntry>, subject: (e: LogEntry) => FactionId | undefined) {
+  const byObjective = new Map<string, number[]>();
+  const manual: ManualPoints[] = [];
+  const score = (id: string, round: number) => { const r = byObjective.get(id) ?? []; r.push(round); byObjective.set(id, r); };
+  const unscore = (id: string) => { byObjective.get(id)?.pop(); };
+  // Who holds each single-holder point: upstream replaces its scorers outright.
+  let shardRelic: FactionId | undefined, styx: FactionId | undefined, custodians: FactionId | undefined;
+  const moveTo = (id: string, from: FactionId | undefined, to: FactionId | undefined, round: number) => {
+    if (from === factionId) unscore(id);
+    if (to === factionId) score(id, round);
+    return to;
+  };
+  for (let i = log.length - 1; i >= 0; i--) {
+    const e = log[i]!, ev = eventOf(e), round = roundOf.get(e) ?? 0;
+    const mine = ev.faction === factionId;
+    switch (e.data.action) {
+      case "SCORE_OBJECTIVE": if (mine) score(ev.objective, round); break;
+      case "UNSCORE_OBJECTIVE": if (mine) unscore(ev.objective); break;
+      case "GAIN_RELIC":
+        if (ev.relic !== SHARD) break;
+        shardRelic = ev.faction;
+        if (mine) score(SHARD, round);
+        break;
+      case "LOSE_RELIC":
+        if (ev.relic !== SHARD) break;
+        if (ev.faction === shardRelic) shardRelic = undefined;
+        if (mine) unscore(SHARD);
+        break;
+      case "PURGE_RELIC": if (ev.relic === SHARD && shardRelic === factionId) unscore(SHARD); break;
+      case "UNPURGE_RELIC": if (ev.relic === SHARD && shardRelic === factionId) score(SHARD, round); break;
+      case "RESOLVE_AGENDA": if (POINT_AGENDAS.has(ev.agenda) && ev.target === factionId) score(ev.agenda, round); break;
+      // resolveAgenda.ts's repeal takes back Political Censure's point.
+      case "REPEAL_AGENDA": if (ev.agenda === "Political Censure" && ev.target === factionId) unscore(ev.agenda); break;
+      case "CLAIM_PLANET":
+        if (ev.planet === STYX) styx = moveTo(STYX, styx, ev.faction, round);
+        // Upstream gives the Custodians token to whoever claims Mecatol Rex from nobody.
+        if (ev.planet === MECATOL && !ev.prevOwner) custodians = moveTo("Custodians Token", custodians, ev.faction, round);
+        break;
+      case "UNCLAIM_PLANET": if (ev.planet === STYX) styx = moveTo(STYX, styx, undefined, round); break;
+      case "SELECT_ACTION":
+      case "SELECT_SUB_COMPONENT": if (imperial.has(e) && subject(e) === factionId) score("Imperial Point", round); break;
+      case "MANUAL_VP_UPDATE":
+        if (mine) manual.push(typeof ev.reason === "string" && ev.reason ? { vps: ev.vps, round, reason: ev.reason } : { vps: ev.vps, round });
+        break;
+    }
+  }
+  return { byObjective, manual };
+}

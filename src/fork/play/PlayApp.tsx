@@ -10,7 +10,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
 import { actorOf, checksAndBalancesTargets, claimablePlanets, groupKey, newestGroup, roundsOf, sentence, subjectOf, turnOwners } from "./logic";
-import { actorNote } from "./logText";
+import { actorNote, imperialPoints } from "./logText";
 import { ActionLog, Optional } from "../../util/types/types";
 import styles from "./play.module.scss";
 import { useWrite } from "./useWrite";
@@ -86,11 +86,19 @@ export default function PlayApp() {
   const short = (id: Optional<string>) => (id ? factions[id as FactionId]?.shortname ?? id : "Someone");
   const isFaction = (id: string) => !!factions[id as FactionId];
   const owners = useMemo(() => turnOwners(log, state.activeplayer, state.phase), [log, state.activeplayer, state.phase]);
-  const subject = (e: ActionLogEntry<GameUpdateData>) => subjectOf(e, owners.get(e));
+  // A memo, so it changes only with the log and whose turn it is: the memos that read it
+  // (imperial here, the rounds in PlayerSheet) can list it as a dependency.
+  const subject = useMemo(() => (e: ActionLogEntry<GameUpdateData>) => subjectOf(e, owners.get(e)), [owners]);
+  // Imperial picks that scored a point: upstream gives it without a log line of its own.
+  const imperial = useMemo(() => imperialPoints(log, subject), [log, subject]);
+  const line = (e: ActionLogEntry<GameUpdateData>) => {
+    const s = sentence(e, short, isFaction);
+    return s && imperial.has(e) ? `${s} and scored an Imperial point (Mecatol Rex)` : s;
+  };
   useRegisterTfNames(); // log and Undo text use card names, not ids (tfall)
   const describe = (entries: ActionLog) => {
     const parts = [...entries].reverse().map((e) => {
-      const s = sentence(e, short, isFaction);
+      const s = line(e);
       const who = subject(e);
       return s ? (who && !/^[A-Z]/.test(s) ? `${short(who)} ${s}` : s) : null;
     }).filter(Boolean);
@@ -124,7 +132,7 @@ export default function PlayApp() {
   const controls = (id: Optional<FactionId>) => !!id && (id === seat || id === helping || table);
   const hide = useOptions().hide;
   const tracks = (s: AppSection) => !hide?.includes(s);
-  const ctx = { factions, short, isFaction, subject, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks };
+  const ctx = { factions, short, isFaction, subject, imperial, line, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks };
   const docked = !!sheet && dockInfo && INFO_SHEETS.has(sheet.kind);
 
   return (
@@ -262,9 +270,9 @@ function Race({ factions, short, open }: Ctx) {
   );
 }
 
-function FeedRow({ e, factions, short, isFaction, subject }: { e: ActionLogEntry<GameUpdateData> } & Pick<Ctx, "factions" | "short" | "isFaction" | "subject">) {
+function FeedRow({ e, factions, short, subject, line }: { e: ActionLogEntry<GameUpdateData> } & Pick<Ctx, "factions" | "short" | "subject" | "line">) {
   const mounted = useMounted();
-  const s = sentence(e, short, isFaction);
+  const s = line(e);
   if (!s) return null;
   const who = subject(e);
   const actor = actorOf(e);
@@ -280,7 +288,11 @@ function FeedRow({ e, factions, short, isFaction, subject }: { e: ActionLogEntry
 }
 
 function Recent({ log, onLog, ...ctx }: Ctx & { log: ActionLog; onLog: () => void }) {
-  const items = log.filter((e) => sentence(e, ctx.short, ctx.isFaction)).slice(0, 3);
+  const items: ActionLogEntry<GameUpdateData>[] = [];
+  for (const e of log) {
+    if (items.length === 3) break;
+    if (ctx.line(e)) items.push(e);
+  }
   return (
     <section className={kit.card} aria-label="What just happened">
       <p className={kit.eyebrow}><span>Just happened</span><Button kind="quiet" onClick={onLog}>Full log</Button></p>
@@ -338,7 +350,7 @@ function LogTab({ log, ...ctx }: Ctx & { log: ActionLog }) {
   const [who, setWho] = useState<string>("everyone");
   const order = useOrderedFactionIds("SPEAKER");
   const group = newestGroup(log);
-  const rows = log.filter((e) => sentence(e, ctx.short, ctx.isFaction) && (who === "everyone" || ctx.subject(e) === who)).slice(0, 300);
+  const rows = log.filter((e) => ctx.line(e) && (who === "everyone" || ctx.subject(e) === who)).slice(0, 300);
   const roundOf = useMemo(() => roundsOf(log), [log]);
   return (
     <section className={kit.card} aria-label="Game log">

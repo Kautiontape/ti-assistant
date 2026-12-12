@@ -1,13 +1,15 @@
 "use client";
 // A player's sheet: what they hold and how they got their points, from data
 // upstream already tracks. Each component's name opens its text in a popout.
+import { useMemo } from "react";
 import { useActionCards, useActionLog, useAgendas, useLeaders, usePlanets, useRelics, useStrategyCards, useTechs, useUpgrades } from "../../context/dataHooks";
 import { usePassedFactionIds } from "../../context/factionDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useSpeaker } from "../../context/stateDataHooks";
 import { getStrategyCardsForFaction } from "../../util/helpers";
 import { statText, unitRows } from "./units";
-import { combats, pointsBySource, SFTT } from "./logic";
+import { combats, pointsBySource, roundsOf, SFTT } from "./logic";
+import { pointRounds } from "./logText";
 import { TfOwnedCards } from "../tfplay/TfCards";
 import styles from "./play.module.scss";
 import { playedActionCards } from "./NowActionCards";
@@ -43,10 +45,13 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
   const actionCards = useActionCards();
   const log = useActionLog();
   const upgrades = useUpgrades();
+  // The round each point source came, from the log. Above the early return (a hook);
+  // ctx.subject and ctx.imperial are PlayApp's memos, so this reruns only with the log.
+  const rounds = useMemo(() => pointRounds(log, id, roundsOf(log), ctx.imperial, ctx.subject), [log, id, ctx.imperial, ctx.subject]);
   const f = factions[id];
   if (!f) return null;
 
-  const pts = pointsBySource(objectives, id, f.vps ?? 0);
+  const pts = pointsBySource(objectives, id, f.vps ?? 0, rounds);
   const cards = getStrategyCardsForFaction(strategyCards, id);
   const owned = Object.values(planets).filter((p): p is Planet => p?.owner === id).sort((a, b) => a.name.localeCompare(b.name));
   const res = owned.reduce((n, p) => n + p.resources, 0), inf = owned.reduce((n, p) => n + p.influence, 0);
@@ -85,7 +90,7 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
 
       <Section title="Points" count={pts.total}>
         <ul className={styles.list}>{pts.groups.map((g) => {
-          const detail = g.label === "Support for the Throne" ? `From ${throneFrom.map((x) => short(x)).join(" and ")}` : g.label === "Imperial" || g.label === "Custodians" ? "" : g.items.join(", ");
+          const detail = g.label === "Support for the Throne" ? `From ${throneFrom.map((x) => short(x)).join(" and ")}` : g.items.join(", ");
           return <li key={g.label}><span className={kit.grow}><b>{g.label}</b>{detail ? <><br /><span className={kit.sub}>{detail}</span></> : null}</span><span className={kit.num}>{g.points}</span></li>;
         })}</ul>
       </Section>

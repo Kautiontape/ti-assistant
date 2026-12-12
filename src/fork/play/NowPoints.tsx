@@ -22,6 +22,7 @@ export function PointsSheet({ phase, close, ctx }: { phase: string; close: () =>
   const objectives = useObjectives();
   const [who, setWho] = useState<Optional<FactionId>>(helping ?? seat);
   const [delta, setDelta] = useState(1);
+  const [why, setWhy] = useState("");
   const order = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => a.order - b.order).map((f) => f.id);
   const secretPhase = SECRET_PHASES[phase];
   const secrets = secretPhase ? scorableSecrets(objectives, phase).length : 0;
@@ -29,7 +30,11 @@ export function PointsSheet({ phase, close, ctx }: { phase: string; close: () =>
   const n = Math.abs(delta), pts = `${n} point${n === 1 ? "" : "s"}`;
   const adjust = async () => {
     if (!who || !delta) return;
-    if (await w.write([Events.ManualVPUpdateEvent(who, delta)], `${short(who)} ${delta > 0 ? "gained" : "lost"} ${pts} by hand`, who)) close();
+    // Upstream keeps the event as the log entry (manualVPUpdate.ts), so the reason stays with it.
+    const reason = why.trim();
+    const ev = Events.ManualVPUpdateEvent(who, delta);
+    const data = reason ? ({ ...ev, event: { ...ev.event, reason } } as typeof ev) : ev;
+    if (await w.write([data], `${short(who)} ${delta > 0 ? "gained" : "lost"} ${pts} by hand${reason ? `: ${reason}` : ""}`, who)) close();
   };
   return (
     <Sheet title="Points changed" close={close}>
@@ -53,6 +58,7 @@ export function PointsSheet({ phase, close, ctx }: { phase: string; close: () =>
             <p className={kit.sub}>For points the app doesn't count by itself, such as some agendas, relics or cards. They show as adjustments in the player's points.</p>
             {/* Steps of one, up to 3 either way, skipping 0. */}
             <Stepper value={delta} min={-3} max={3} less="One fewer" more="One more" onChange={(v) => setDelta(v === 0 ? (v > delta ? 1 : -1) : v)} format={(v) => (v > 0 ? `+${v}` : `${v}`)} />
+            <input className={kit.search} type="text" placeholder="Why? (optional)" value={why} maxLength={80} onChange={(e) => setWhy(e.target.value)} aria-label="Why the points changed" />
             <p className={kit.confirm}>{short(who)} {delta > 0 ? "gains" : "loses"} {pts} by hand?</p>
             <Button kind="primary" block disabled={w.pending} onClick={adjust}>{delta > 0 ? "Add" : "Take away"} {pts}</Button>
           </div>

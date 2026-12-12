@@ -66,6 +66,11 @@ export type Ctx = {
   short: (id: Optional<string>) => string;
   isFaction: (id: string) => boolean;
   subject: (e: ActionLogEntry<GameUpdateData>) => Optional<FactionId>;
+  // The Imperial picks that scored a point (logText.ts's imperialPoints), once per log change.
+  imperial: WeakSet<ActionLogEntry<GameUpdateData>>;
+  // The log's sentence for an entry (logic.ts's sentence) with the points it scored
+  // that upstream logs nowhere else; null for bookkeeping entries.
+  line: (e: ActionLogEntry<GameUpdateData>) => string | null;
   describe: (entries: ActionLog) => string;
   seat: Optional<FactionId>;
   helping: Optional<FactionId>;
