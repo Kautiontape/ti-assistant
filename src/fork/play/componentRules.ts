@@ -72,3 +72,23 @@ export function plagiarizeTechs(researchable: Tech[], factions: Partial<Record<F
 export function flayeshTechs(researchable: Tech[]): Tech[] {
   return researchable.filter((t) => !t.faction && t.type !== "UPGRADE").sort((a, b) => a.name.localeCompare(b.name));
 }
+
+// The picking player's breakthrough is offered once unlocked (ComponentSelect's
+// "others" filter); the component itself is built from base data and has no state.
+export function breakthroughUsable(faction: Optional<Faction>): boolean {
+  const state = faction?.breakthrough?.state;
+  return !!state && state !== "locked";
+}
+
+// Why a component is faded in the picker (ComponentSelect): a technology by the
+// player's copy, a leader by the game's leader, the breakthrough by the
+// player's breakthrough, anything else by its own state.
+export function componentFaded(c: Component, faction: Faction, leaders: Partial<Record<LeaderId, Leader>>): Optional<"exhausted" | "used"> {
+  const state = c.type === "TECH" ? faction.techs?.[c.id as TechId]?.state
+    : c.type === "LEADER" ? leaders[c.id as LeaderId]?.state
+    : c.type === "BREAKTHROUGH" ? faction.breakthrough?.state
+    : c.state;
+  if (state === "exhausted") return "exhausted";
+  if (state === "used") return "used";
+  return undefined;
+}
