@@ -2,7 +2,7 @@
 // A King's spliced cards: the player sheet's list (each name opens its text),
 // and one sheet for recording cards gained or discarded, used by the edicts,
 // the inaugural splice and corrections.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useCurrentTurn, useOptions } from "../../context/dataHooks";
 import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
@@ -45,9 +45,9 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Gain (and optionally discard) cards for one player. `types` limits what can
 // be gained; `limit` counts what they've gained this turn against a target;
-// `from` shows only the cards that player holds (Transpose).
-export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, title, note, limit, from }: {
-  faction: FactionId; from?: FactionId; ctx: Ctx; close: () => void; types?: TfType[]; discard?: boolean; title?: string; note?: string;
+// `from` shows only the cards that player holds (Transpose); `extra` follows the note.
+export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, title, note, limit, from, extra }: {
+  faction: FactionId; from?: FactionId; ctx: Ctx; close: () => void; types?: TfType[]; discard?: boolean; title?: string; note?: string; extra?: ReactNode;
   limit?: Partial<Record<TfType, number>>;
 }) {
   const { short, w } = ctx;
@@ -67,6 +67,7 @@ export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, titl
   return (
     <Sheet title={title ?? `${short(faction)}'s cards`} close={close}>
       {note ? <p className={kit.sub}>{note}</p> : null}
+      {extra}
       {limit ? (
         <p className={kit.sub}>
           {Object.entries(limit).map(([t, n]) => `${gained.filter((g) => g.type === t).length} of ${n} ${TYPE_NAMES[t as TfType][n === 1 ? "one" : "many"]}`).join(", ")} recorded this turn.

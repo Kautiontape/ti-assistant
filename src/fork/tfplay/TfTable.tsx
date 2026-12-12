@@ -3,15 +3,16 @@
 // tab, the end of the status phase (into the edict phase, or straight to the
 // next round without a tyrant), and the inaugural splice during setup.
 import { useState } from "react";
-import { useOptions } from "../../context/dataHooks";
+import { useOptions, useTechs } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useGameState, useTyrant } from "../../context/stateDataHooks";
 import { Events } from "../../util/api/events";
+import { getAntimatterForFaction, getWavelengthForFaction } from "../../util/techs";
 import { Optional } from "../../util/types/types";
 import type { Ctx } from "../play/ui";
-import { Button, Chip, kit, RowLink, Rows, Swatch } from "../ui/kit";
+import { Button, Chip, kit, RowAction, RowLink, Rows, Section, Swatch } from "../ui/kit";
 import { ownedBy, TfCardsSheet } from "./TfCards";
-import { isTwilightsFall } from "./tf";
+import { INAUGURAL_KEEP, inauguralProgress, isTwilightsFall, TYPE_NAMES, type SpliceType } from "./tf";
 import { useTfCards } from "./TfThings";
 
 export function TyrantCard({ ctx }: { ctx: Ctx }) {
@@ -49,34 +50,55 @@ export function TfStatusFinish({ ctx }: { ctx: Ctx }) {
   );
 }
 
-// Setup step 13, the inaugural splice: each player keeps 3 abilities, 2 unit
-// upgrades and 2 genomes, one less of any for each King technology they start with.
-const INAUGURAL = { ABILITY: 3, GENOME: 2, UNIT_UPGRADE: 2 } as const;
-
+// Setup step 13, the inaugural splice: after drafting, each player keeps 2
+// abilities, 1 unit upgrade and 1 genome, or a King technology instead of any
+// card (INAUGURAL_KEEP and inauguralProgress in tf.ts).
 export function TfSetupCard({ ctx }: { ctx: Ctx }) {
   const options = useOptions();
+  const techs = useTechs();
   const { byType } = useTfCards();
   const order = useOrderedFactionIds("SPEAKER");
   const [editing, setEditing] = useState<Optional<FactionId>>();
   if (!isTwilightsFall(options)) return null;
-  const { factions, short } = ctx;
-  const counts = (id: FactionId) => Object.fromEntries(ownedBy(byType, id).map((g) => [g.type, g.cards.length])) as Record<string, number>;
-  const done = order.filter((id) => { const c = counts(id); return c.ABILITY! >= INAUGURAL.ABILITY && c.GENOME! >= INAUGURAL.GENOME && c.UNIT_UPGRADE! >= INAUGURAL.UNIT_UPGRADE; }).length;
+  const { factions, short, w } = ctx;
+  const counts = (id: FactionId) => Object.fromEntries(ownedBy(byType, id).map((g) => [g.type, g.cards.length])) as Partial<Record<SpliceType, number>>;
+  const kings = (id: FactionId) => [getAntimatterForFaction(id), getWavelengthForFaction(id)];
+  const held = (id: FactionId) => kings(id).filter((t) => factions[id]?.techs?.[t]);
+  const techName = (t: TechId) => techs[t]?.name ?? t;
+  const progress = (id: FactionId) => inauguralProgress(counts(id), held(id).length);
+  const done = order.filter((id) => progress(id).done).length;
+  const types: SpliceType[] = ["ABILITY", "UNIT_UPGRADE", "GENOME"];
+  const kingSection = (id: FactionId) => {
+    const offered = kings(id).filter((t) => factions[id]?.techs?.[t] || !progress(id).done);
+    return offered.length ? (
+      <Section title="Or a King technology instead">
+        <Rows>
+          {offered.map((t) => factions[id]?.techs?.[t] ? (
+            <RowAction key={t} verb="Take back" disabled={w.pending} title={techName(t)} detail="Taken instead of a card"
+              onClick={() => w.write([Events.RemoveTechEvent(id, t)], `${short(id)} took back ${techName(t)}`, id)} />
+          ) : (
+            <RowAction key={t} verb="Take it" disabled={w.pending} title={techName(t)}
+              onClick={() => w.write([Events.AddTechEvent(id, t)], `${short(id)} took ${techName(t)} instead of a card`, id)} />
+          ))}
+        </Rows>
+      </Section>
+    ) : null;
+  };
   return (
     <section className={kit.card} aria-label="Inaugural splice">
       <p className={kit.eyebrow}><span>Inaugural splice</span><span className={kit.num}>{done} of {order.length}</span></p>
       <h2 className={kit.title}>Record each player&apos;s starting cards</h2>
-      <p className={kit.sub}>Deal 3 abilities, 2 unit upgrades and 2 genomes to each player; keep one and pass the rest right until each has 3, 2 and 2. A player may keep one fewer card for each King technology they start with.</p>
+      <p className={kit.sub}>Deal each player 3 abilities, 2 unit upgrades and 2 genomes. Each keeps one face down and passes the rest right until they have 3, 2 and 2. Then each keeps 2 abilities, 1 unit upgrade and 1 genome: record those. A player may take one of their King technologies instead of a card.</p>
       <Rows>
         {order.map((id) => {
           const c = counts(id);
+          const detail = [...types.map((t) => `${c[t] ?? 0} of ${INAUGURAL_KEEP[t]} ${TYPE_NAMES[t][INAUGURAL_KEEP[t] === 1 ? "one" : "many"]}`), ...held(id).map((t) => `${techName(t)} instead`)].join(" · ");
           return (
-            <RowLink key={id} onClick={() => setEditing(id)} lead={<Swatch faction={id} color={factions[id]?.color} />} title={short(id)}
-              detail={`${c.ABILITY ?? 0} of 3 abilities · ${c.UNIT_UPGRADE ?? 0} of 2 upgrades · ${c.GENOME ?? 0} of 2 genomes`} />
+            <RowLink key={id} onClick={() => setEditing(id)} lead={<Swatch faction={id} color={factions[id]?.color} />} title={short(id)} detail={detail} />
           );
         })}
       </Rows>
-      {editing ? <TfCardsSheet faction={editing} ctx={ctx} close={() => setEditing(undefined)} types={["ABILITY", "UNIT_UPGRADE", "GENOME"]} discard title={`${short(editing)}'s starting cards`} /> : null}
+      {editing ? <TfCardsSheet faction={editing} ctx={ctx} close={() => setEditing(undefined)} types={types} limit={INAUGURAL_KEEP} discard title={`${short(editing)}'s starting cards`} extra={kingSection(editing)} /> : null}
     </section>
   );
 }
