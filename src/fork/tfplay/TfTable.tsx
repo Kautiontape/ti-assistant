@@ -33,7 +33,7 @@ export function TyrantCard({ ctx }: { ctx: Ctx }) {
       {tyrant ? (
         <div className={kit.line}>
           <span className={kit.grow}><Chip faction={tyrant} factions={factions} short={short} /></span>
-          <Button kind="quiet" disabled={w.pending} aria-label={changing ? "Keep the tyrant" : "Change the tyrant"} onClick={() => changing ? stop() : setChanging(true)}>{changing ? "Cancel" : "Change"}</Button>
+          <Button kind="quiet" disabled={w.pending} aria-label={changing ? undefined : "Change the tyrant"} onClick={() => changing ? stop() : setChanging(true)}>{changing ? "Cancel" : "Change"}</Button>
         </div>
       ) : <p className={kit.sub}>Nobody holds the benediction token. Tyrannus&apos; primary gives it out.</p>}
       {tyrant && changing ? (
