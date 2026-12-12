@@ -11,7 +11,7 @@ export type Expect = {
   round?: number;
   active?: string; // whose turn the phone showed
   noAction?: boolean; // the phone showed no action chosen this turn
-  noCombat?: boolean; // the phone showed no combat open this turn
+  noCombat?: boolean; // START_COMBAT: the phone showed no combat open (one left open from an earlier turn counts)
   openCombat?: boolean; // END_COMBAT: the phone showed a combat still open (maybe left open from an earlier turn)
   newest?: number; // UNDO (and /play's own undos of a resolve): the server time of the entry the phone means to undo
   agendaNum?: number; // RESOLVE_AGENDA: the agenda the phone showed (1 or 2); resolving it in the agenda phase moves on to the next
@@ -19,6 +19,19 @@ export type Expect = {
 };
 
 export class ForkConflict extends Error {}
+
+// Open means the newest START_COMBAT/END_COMBAT is a start: the screen's rule (combats()/openCombat() in
+// src/fork/play/logic.ts), so an extra END or a combat left open across End turn reads the same here.
+// A combat left open across End turn isn't in this turn's log: look further back.
+async function combatOpen(t: Transaction, gameRef: DocumentReference<DocumentData>, turn: ActionLogEntry<GameUpdateData>[]) {
+  const isCombat = (e: ActionLogEntry<GameUpdateData>) => e.data.action === "START_COMBAT" || e.data.action === "END_COMBAT";
+  let last = turn.find(isCombat);
+  if (!last) {
+    const recent = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(50));
+    last = recent.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>).find(isCombat);
+  }
+  return last?.data.action === "START_COMBAT";
+}
 
 export async function forkGuard(t: Transaction, gameRef: DocumentReference<DocumentData>, gameData: StoredGameData, data: GameUpdateData) {
   const ex = (data as { expect?: Expect }).expect;
@@ -29,21 +42,8 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   if (ex.round !== undefined && s.round !== ex.round) throw new ForkConflict(`the game is in round ${s.round}, not ${ex.round}`);
   if (ex.active && s.activeplayer !== ex.active) throw new ForkConflict(`${s.activeplayer} is up, not ${ex.active}`);
   if (ex.noAction && turn.some((e) => e.data.action === "SELECT_ACTION")) throw new ForkConflict("this turn's action is already chosen");
-  if (ex.noCombat) {
-    const count = (a: string) => turn.filter((e) => e.data.action === a).length;
-    if (count("START_COMBAT") > count("END_COMBAT")) throw new ForkConflict("a combat is already open");
-  }
-  if (ex.openCombat) {
-    // Open means the newest START_COMBAT/END_COMBAT is a start (combats() in src/fork/play/logic.ts).
-    // A combat left open across End turn isn't in this turn's log: look further back.
-    const isCombat = (e: ActionLogEntry<GameUpdateData>) => e.data.action === "START_COMBAT" || e.data.action === "END_COMBAT";
-    let last = turn.find(isCombat);
-    if (!last) {
-      const recent = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(50));
-      last = recent.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>).find(isCombat);
-    }
-    if (last?.data.action !== "START_COMBAT") throw new ForkConflict("no combat is open");
-  }
+  if (ex.noCombat && (await combatOpen(t, gameRef, turn))) throw new ForkConflict("a combat is already open");
+  if (ex.openCombat && !(await combatOpen(t, gameRef, turn))) throw new ForkConflict("no combat is open");
   if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`the game is on agenda ${s.agendaNum}, not ${ex.agendaNum}`);
   if (ex.unresolved && gameData.agendas?.[ex.unresolved]?.resolved) throw new ForkConflict(`${ex.unresolved} is already resolved`);
   if (ex.newest !== undefined) {
