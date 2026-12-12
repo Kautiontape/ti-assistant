@@ -405,10 +405,11 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
   // follows them (a clear winner, or the speaker chooses again) and the sheet says so.
   const leadKey = [...leaders].sort().join("|");
   const [seenLead, setSeenLead] = useState(leadKey);
-  const [changed, setChanged] = useState(false);
+  // Against the leaders at open, so a store reset after a failed save (a blink of no votes) doesn't say "changed".
+  const [openLead] = useState(leadKey);
+  const changed = leadKey !== openLead;
   if (seenLead !== leadKey) {
     setSeenLead(leadKey);
-    setChanged(true);
     setPick(leaders.length === 1 ? leaders[0] : pick && leaders.includes(pick) ? pick : undefined);
   }
   // Covert Legislation: the speaker shows the hidden agenda, and it resolves with the vote.
