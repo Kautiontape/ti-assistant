@@ -1,24 +1,24 @@
 "use client";
 // How long the current turn (or, in the status and agenda phases, the phase) has run,
-// counted as upstream's TurnTimer (src/components/TurnTimer/TurnTimer.tsx) counts it.
+// from the boundary upstream's TurnTimer (src/components/TurnTimer/TurnTimer.tsx) starts at,
+// counted in play time (playClock) as every clock in /play is, so they agree.
 import { useActionLog, useTimers } from "../../context/dataHooks";
 import { getFinalActionOfPreviousTurn } from "../../util/api/actionLog";
 import { Optional } from "../../util/types/types";
 import { kit } from "../ui/kit";
-import { fmtDuration } from "./logic";
+import { fmtDuration, playClock } from "./logic";
 import { useNow } from "./ui";
 
-// Milliseconds since the turn began: game time when the log carries it, else wall time
-// (games built by replay log gameSeconds 0).
+// Milliseconds of play time since the turn began: the game clock's steps, with pauses
+// out, falling back to wall time where the log has no game clock (replayed games).
 export function useTurnClock(): Optional<number> {
   const log = useActionLog();
-  const game = useTimers().game ?? 0;
+  const { game: live, paused } = useTimers();
   const now = useNow();
   const final = getFinalActionOfPreviousTurn(log);
-  if (!final) return undefined;
-  const at = final.gameSeconds ?? 0;
-  if (at > 0 && game >= at) return (game - at) * 1000;
-  return now === undefined ? undefined : Math.max(0, now - final.timestampMillis);
+  if (!final || now === undefined) return undefined;
+  const clock = playClock(log.slice(0, log.indexOf(final) + 1), live, now, paused);
+  return Math.max(0, clock.now - clock.at(final));
 }
 
 // The clock as text ("Phase 1:05", " · 1:05"), in a leaf of its own so that only it

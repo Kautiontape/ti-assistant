@@ -1,10 +1,11 @@
 "use client";
 // The game itself, on the Table tab: its code, a link and QR code to join this
 // screen, and the settings upstream keeps in its header's settings dialog
-// (victory points, player names and colours). Upstream's share and QR point at
-// its own pages; these point at /play.
+// (victory points, player names and colours). These point at /play, as
+// upstream's QR button does in this fork (seam S10).
 import QRCode from "qrcode";
 import { use, useEffect, useState } from "react";
+import { useIntl } from "react-intl";
 import { DatabaseFnsContext } from "../../context/contexts";
 import { useOptions, useStrategyCards, useViewOnly } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
@@ -16,18 +17,20 @@ import { Optional } from "../../util/types/types";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, pcolor, RowLink, Rows, Sheet as KitSheet, Stepper } from "../ui/kit";
 import { DiscordSection } from "./DiscordSettings";
+import { forkJoinUrl } from "./joinUrl";
 
 // The address to join this game's /play screen. NEXT_PUBLIC_BASE_URL (seam S3)
 // wins over the page's own origin, as for upstream's QR codes.
 function useJoinUrl(gameId: string) {
   const [url, setUrl] = useState("");
-  useEffect(() => setUrl(`${process.env.NEXT_PUBLIC_BASE_URL || window.location.origin}/play/${gameId}`), [gameId]);
+  useEffect(() => setUrl(forkJoinUrl(process.env.NEXT_PUBLIC_BASE_URL || window.location.origin, gameId)), [gameId]);
   return url;
 }
 
 export function GameCard({ ctx }: { ctx: Ctx }) {
   const { gameId, open, w } = ctx;
   const url = useJoinUrl(gameId);
+  const { locale } = useIntl();
   const [qr, setQr] = useState("");
   const [shown, setShown] = useState(false);
   // The events chosen on New game (Thunder's Edge, Codex), read like rules.
@@ -72,7 +75,11 @@ export function GameCard({ ctx }: { ctx: Ctx }) {
           ))}
         </div>
       ) : null}
-      <Rows><RowLink onClick={() => open({ kind: "gameSettings" })} title="Game settings" detail="Victory points, speaker, player names and colours, Discord" /></Rows>
+      <Rows>
+        <RowLink onClick={() => open({ kind: "gameSettings" })} title="Game settings" detail="Victory points, speaker, player names and colours, Discord" />
+        {/* The start page is the site's base address (seam S8). The seat and settings stay for coming back. */}
+        <RowLink href={`/${locale}`} title="Leave this game" detail="Back to the start page: another game, or a new one" />
+      </Rows>
     </section>
   );
 }

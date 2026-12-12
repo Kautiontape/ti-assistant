@@ -1,14 +1,14 @@
 "use client";
 // Now, action phase.
 import { useEffect, useState } from "react";
-import { useActionLog, useCurrentTurn, useOptions, usePlanets, useStrategyCards } from "../../context/dataHooks";
+import { useActionLog, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTimers } from "../../context/dataHooks";
 import { usePassedFactionIds } from "../../context/factionDataHooks";
 import { useActiveFactionId, useOnDeckFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
 import { getClaimedPlanets, getSelectedFaction, getSelectedSubComponent } from "../../util/actionLog";
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
-import { fmtDuration, openCombat, sentence, turnStartedAt } from "./logic";
+import { fmtDuration, openCombat, sentence, turnElapsed } from "./logic";
 import { CardControls, CARDS_WITH_CONTROLS, SecondariesCard } from "./NowCards";
 import { StartCombatButton } from "./Combat";
 import { ComponentControls, usePlayedComponent } from "./NowComponent";
@@ -31,6 +31,7 @@ export default function NowAction(ctx: Ctx) {
   const strategyCards = useStrategyCards();
   const log = useActionLog();
   const now = useNow();
+  const { game: live, paused } = useTimers();
   const combat = openCombat(log);
   const planets = usePlanets();
   const te = useOptions().expansions.includes("THUNDERS EDGE");
@@ -71,7 +72,7 @@ export default function NowAction(ctx: Ctx) {
     : selected !== "Component" ? undefined
     : played === "Dannel of the Tenth" || played === "Blessing of the Yin" || (overruled && te) ? active
     : played === "Z'eu" && picked && picked !== "None" ? picked : undefined;
-  const started = turnStartedAt(log);
+  const elapsed = now ? turnElapsed(log, live, now, paused) : undefined; // play time: stops while the clock is paused
   const steps = [...currentTurn].reverse()
     .filter((e) => e.data.action !== "SELECT_ACTION" && !(mine && e.data.action === "PLAY_COMPONENT"))
     .map((e) => sentence(e, short, ctx.isFaction)).filter((s): s is string => !!s);
@@ -83,14 +84,22 @@ export default function NowAction(ctx: Ctx) {
     && !currentTurn.some((e) => e.data.action === "MARK_SECONDARY" && (e.data.event as { faction?: string }).faction === seat)
     && (factions[seat]?.secondary ?? "PENDING") === "PENDING";
   const whose = active === seat ? "Your turn" : `${short(active)}'s turn`;
+  // Who's next and who has passed: the watcher's card shows it, and so does a shared screen's turn card.
+  const upNext = (onDeck && onDeck !== active) || passed.length ? (
+    <div className={kit.line} style={{ flexWrap: "wrap", gap: "8px 14px" }}>
+      {onDeck && onDeck !== active ? <span className={kit.line} style={{ gap: 6 }}><span className={kit.sub}>Next</span><Chip faction={onDeck} factions={factions} short={short} small /></span> : null}
+      {passed.length ? <span className={kit.line} style={{ gap: 4 }}><span className={kit.sub}>Passed</span>{passed.map((id) => <Swatch key={id} faction={id} color={factions[id]?.color} small />)}</span> : null}
+    </div>
+  ) : null;
 
   return (
     <>
       {mine ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(f?.color) }} aria-label="Your turn">
           {helping && helping !== seat ? <HelpBanner who={active} short={short} stop={() => setHelping(undefined)} /> : null}
-          <p className={kit.eyebrow}><span>{whose}</span><span className={kit.num}>{started && now ? fmtDuration(now - started) : ""}</span></p>
+          <p className={kit.eyebrow}><span>{whose}</span><span className={kit.num}>{elapsed !== undefined ? fmtDuration(elapsed) : ""}</span></p>
           {active !== seat && !helping ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div> : null}
+          {ctx.table ? upNext : null}
           {!selected ? (
             <>
               <h2 className={kit.title}>Choose an action</h2>
@@ -140,14 +149,11 @@ export default function NowAction(ctx: Ctx) {
         </section>
       ) : (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(f?.color) }} aria-label="Now playing">
-          <p className={kit.eyebrow}><span>Now playing</span><span className={kit.num}>{started && now ? fmtDuration(now - started) : ""}</span></p>
+          <p className={kit.eyebrow}><span>Now playing</span><span className={kit.num}>{elapsed !== undefined ? fmtDuration(elapsed) : ""}</span></p>
           <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div>
           <p className={kit.title} style={{ fontWeight: 400 }}>{actionName ?? "Choosing an action"}{steps.length ? ":" : ""}</p>
           {steps.length ? <ul className={styles.list}>{steps.map((s, i) => <li key={i}>{s}</li>)}</ul> : null}
-          <div className={kit.line} style={{ flexWrap: "wrap", gap: "8px 14px" }}>
-            {onDeck && onDeck !== active ? <span className={kit.line} style={{ gap: 6 }}><span className={kit.sub}>Next</span><Chip faction={onDeck} factions={factions} short={short} small /></span> : null}
-            {passed.length ? <span className={kit.line} style={{ gap: 4 }}><span className={kit.sub}>Passed</span>{passed.map((id) => <Swatch key={id} faction={id} color={factions[id]?.color} small />)}</span> : null}
-          </div>
+          {upNext}
           <Button forOther block onClick={() => setHelping(active)}>Do it for {short(active)}</Button>
         </section>
       )}

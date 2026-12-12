@@ -455,19 +455,20 @@ export interface Combat { attacker: FactionId; defender: FactionId; kind: "space
 
 // Combats in the order they started. END_COMBAT records the result. For timing,
 // a combat nobody ended stops at the next end of turn or phase change, so a
-// forgotten "End combat" can't keep counting for the rest of the game.
-export function combats(log: ActionLog): Combat[] {
+// forgotten "End combat" can't keep counting for the rest of the game. `at`
+// gives an entry's time: its timestamp, or its play time (playClock).
+export function combats(log: ActionLog, at: (e: ActionLogEntry<GameUpdateData>) => number = (e) => e.timestampMillis): Combat[] {
   const out: Combat[] = [];
   for (const e of [...log].reverse()) {
     const d = e.data as unknown as ForkUpdateData | { action: string; event?: unknown };
     const last = out[out.length - 1];
     if (d.action === "START_COMBAT") {
       const ev = (d as StartCombatData).event;
-      out.push({ attacker: ev.faction, defender: ev.defender, kind: ev.kind, planet: ev.planet, start: e.timestampMillis });
+      out.push({ attacker: ev.faction, defender: ev.defender, kind: ev.kind, planet: ev.planet, start: at(e) });
     } else if (d.action === "END_COMBAT") {
-      if (last && last.winner === undefined) { last.winner = (d as EndCombatData).event.winner; last.end ??= e.timestampMillis; }
+      if (last && last.winner === undefined) { last.winner = (d as EndCombatData).event.winner; last.end ??= at(e); }
     } else if ((d.action === "END_TURN" || d.action === "ADVANCE_PHASE") && last && last.end === undefined) {
-      last.end = e.timestampMillis;
+      last.end = at(e);
       last.endedWithTurn = true;
     }
   }
@@ -480,28 +481,70 @@ export function openCombat(log: ActionLog): Optional<Combat> {
   return last && last.winner === undefined ? last : undefined;
 }
 
+// Play time: how long the game has been played, with the clock's pauses taken
+// out. Pauses aren't in the log, but every entry carries upstream's game clock
+// (gameSeconds), which stops while paused. The log isn't quite in time order
+// (upstream replaces some entries in place with a new time), so each entry is
+// measured from the latest time seen so far: the game clock's step counts when
+// both have one and it fits inside the wall time's step (2 s of slack for
+// phones' clocks); otherwise the wall time's does (replayed games have no game
+// clock). An entry older than that latest time gets the running total. `at`
+// gives an entry's play time in ms, `now` the play time now: after the latest
+// entry the wall clock runs while the game isn't `paused`; while it is, the
+// live game clock (`live`, seconds) less the latest entry's does.
+export function playClock(log: ActionLog, live?: number, wallNow = Date.now(), paused = false) {
+  const times = new Map<ActionLogEntry<GameUpdateData>, number>();
+  let t = 0;
+  let maxWall: Optional<number>;
+  let maxGame = 0;
+  for (const e of [...log].reverse()) {
+    const g = e.gameSeconds ?? 0;
+    if (maxWall !== undefined) {
+      const wall = e.timestampMillis - maxWall;
+      const game = (g - maxGame) * 1000;
+      t += maxGame > 0 && g > 0 && game >= 0 && game <= wall + 2000 ? game : Math.max(0, wall);
+    }
+    times.set(e, t);
+    maxWall = Math.max(maxWall ?? e.timestampMillis, e.timestampMillis);
+    maxGame = Math.max(maxGame, g);
+  }
+  const since = maxWall === undefined ? 0
+    : paused && live !== undefined && maxGame > 0 ? (live - maxGame) * 1000
+    : wallNow - maxWall;
+  return { at: (e: ActionLogEntry<GameUpdateData>) => times.get(e) ?? 0, now: t + Math.max(0, since) };
+}
+
 // Shawn's rule: "time on turns and decisions", with combat a separate block that
 // counts for both players in it. Turns run from the previous boundary to each
 // END_TURN, less combat inside them. Decisions are strategy picks and votes:
 // the time since the previous pick or vote (or since the phase or vote began).
-export function timeByPlayer(log: ActionLog, now = Date.now()) {
+// All in play time (playClock), so the clock's pauses don't count. `live` is the
+// game clock now, in seconds; `paused` whether it is paused.
+export function timeByPlayer(log: ActionLog, now = Date.now(), live?: number, paused?: boolean) {
   const turns: Partial<Record<FactionId, number>> = {};
   const fights: Partial<Record<FactionId, number>> = {};
+  const count: Partial<Record<FactionId, number>> = {};
+  const longest: Partial<Record<FactionId, number>> = {};
   const add = (rec: Partial<Record<FactionId, number>>, f: Optional<string>, ms: number) => {
     if (f && f !== "None" && ms > 0) rec[f as FactionId] = (rec[f as FactionId] ?? 0) + ms / 1000;
   };
-  const blocks = combats(log).map((c) => ({ ...c, end: c.end ?? now }));
+  const clock = playClock(log, live, now, paused);
+  const blocks = combats(log, clock.at).map((c) => ({ ...c, end: c.end ?? clock.now }));
   for (const c of blocks) { add(fights, c.attacker, c.end - c.start); add(fights, c.defender, c.end - c.start); }
   const inCombat = (a: number, b: number) => blocks.reduce((ms, c) => ms + Math.max(0, Math.min(b, c.end) - Math.max(a, c.start)), 0);
   let boundary: Optional<number>;
   let decided: Optional<number>;
   for (const e of [...log].reverse()) {
-    const t = e.timestampMillis;
+    const t = clock.at(e);
     const ev = (e.data as { event?: Record<string, string> }).event ?? {};
     switch (e.data.action) {
       case "ADVANCE_PHASE": boundary = t; decided = t; break;
       case "END_TURN":
-        if (boundary !== undefined) add(turns, ev.prevFaction, t - boundary - inCombat(boundary, t));
+        if (boundary !== undefined) {
+          const ms = t - boundary - inCombat(boundary, t), f = ev.prevFaction as Optional<FactionId>;
+          add(turns, f, ms);
+          if (f) { count[f] = (count[f] ?? 0) + 1; longest[f] = Math.max(longest[f] ?? 0, ms / 1000); }
+        }
         boundary = t;
         break;
       case "ASSIGN_STRATEGY_CARD":
@@ -515,7 +558,7 @@ export function timeByPlayer(log: ActionLog, now = Date.now()) {
         break;
     }
   }
-  return { turns, fights };
+  return { turns, fights, count, longest };
 }
 
 export function fmtDuration(ms: number) {
@@ -524,12 +567,14 @@ export function fmtDuration(ms: number) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-// When the current turn (or phase) started, from the log's own timestamps.
-export function turnStartedAt(log: ActionLog): Optional<number> {
-  for (const e of log) {
-    if (e.data.action === "END_TURN" || e.data.action === "ADVANCE_PHASE") return e.timestampMillis;
-  }
-  return log[log.length - 1]?.timestampMillis;
+// How long the current turn (or phase) has run, in play time (playClock).
+export function turnElapsed(log: ActionLog, live?: number, wallNow = Date.now(), paused?: boolean): Optional<number> {
+  const i = log.findIndex((e) => e.data.action === "END_TURN" || e.data.action === "ADVANCE_PHASE");
+  const since = i < 0 ? log : log.slice(0, i + 1);
+  const start = since[since.length - 1];
+  if (!start) return undefined;
+  const clock = playClock(since, live, wallNow, paused);
+  return clock.now - clock.at(start);
 }
 
 // What a winning rider pays (the rider cards' text). The app adds the Imperial Rider's point and the

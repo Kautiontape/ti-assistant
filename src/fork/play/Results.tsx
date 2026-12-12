@@ -5,13 +5,13 @@
 // picker, opened from the game-over screen or the Table tab.
 import { useState } from "react";
 import GameMap from "../../components/Map/GameMap";
-import { useOptions, useTimers } from "../../context/dataHooks";
+import { useActionLog, useOptions, useTimers } from "../../context/dataHooks";
 import { getWormholeNexusSystemNumber } from "../../util/map";
 import { Optional } from "../../util/types/types";
-import { fmtDuration } from "./logic";
+import { fmtDuration, timeByPlayer } from "./logic";
 import styles from "./play.module.scss";
 import { useReplay, type Replay } from "./results";
-import type { Ctx } from "./ui";
+import { useNow, type Ctx } from "./ui";
 import { Button, Choices, cx, kit, pcolor, RowLink, Rows, Sheet as KitSheet, Swatch, Switch } from "../ui/kit";
 import { POINT_TYPES, sumByTypes, TECH_TYPES } from "./resultsSum";
 
@@ -27,7 +27,7 @@ export function ResultsSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
       <Choices label="Show" hideLabel value={view} onChange={setView}
         options={[{ value: "points", label: "Points" }, ...(ctx.tracks("TECHS") ? [{ value: "techs" as View, label: "Technology" }] : []), { value: "map", label: "Map" }, { value: "time", label: "Time" }]} />
       <Rows><RowLink onClick={() => ctx.open({ kind: "replay" })} title="Replay the game" detail="The log, combats, board photos and messages in order" /></Rows>
-      {view === "time" ? <TimeView replay={replay} ctx={ctx} />
+      {view === "time" ? <TimeView ctx={ctx} />
         : failed ? <p className={kit.sub}>The replay couldn't run in this browser, so the rounds can't be shown.</p>
         : !replay ? <p className={kit.sub} role="status" aria-live="polite">Replaying the game…</p>
         : <>
@@ -170,29 +170,30 @@ function MapByRound({ replay, ctx }: { replay: Replay; ctx: Ctx }) {
   );
 }
 
-// Time per player from upstream's timers (the active player's turns), with the
-// replay's turn count and longest turn once it's in.
-function TimeView({ replay, ctx }: { replay?: Replay; ctx: Ctx }) {
+// Time per player as Shawn counts it (timeByPlayer): turns, picks and votes,
+// with the clock's pauses out; combat apart, for both players in it.
+function TimeView({ ctx }: { ctx: Ctx }) {
   const { factions, short } = ctx;
   const timers = useTimers();
-  // The server renames Firmament's timer to Obsidian's when Puppets of the Blade is played,
-  // but a phone that's ticking can save Firmament back on its next timer save (useDataUpdate
-  // doesn't rename local timers, unlike upstream's usePlayComponent), so it's added in, as upstream's Timers.tsx does.
-  const time = (id: FactionId) => (timers[id] ?? 0) + (id === "Obsidian" ? timers.Firmament ?? 0 : 0);
+  const { turns, fights, count, longest } = timeByPlayer(useActionLog(), useNow(), timers.game, timers.paused);
+  // Puppets of the Blade renames Firmament to Obsidian, but the log keeps the turns it took
+  // as Firmament, so Obsidian's time adds them in, as upstream's Timers.tsx does for its timers.
+  const firm = (m: Partial<Record<string, number>>, id: FactionId) => (m[id] ?? 0) + (id === "Obsidian" ? m.Firmament ?? 0 : 0);
+  const time = (id: FactionId) => firm(turns, id);
   const ids = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).sort((a, b) => time(b) - time(a));
   const max = Math.max(1, ...ids.map(time));
   return (
     <div style={{ display: "grid", gap: 10 }}>
-      <p className={kit.sub}>Game clock: <span className={kit.num}>{fmtDuration((timers.game ?? 0) * 1000)}</span>. Each player's time is the time it was their turn.</p>
+      <p className={kit.sub}>Game clock: <span className={kit.num}>{fmtDuration((timers.game ?? 0) * 1000)}</span>. Each player's time is their turns, strategy picks and votes, with the clock's pauses taken out. Combat is counted on its own, for both players in it.</p>
       <ul className={styles.bars} aria-label="Time per player">
         {ids.map((id) => {
-          const t = time(id);
-          const d = replay?.timerData[id];
+          const t = time(id), c = firm(fights, id), n = firm(count, id);
+          const long = Math.max(longest[id] ?? 0, id === "Obsidian" ? longest.Firmament ?? 0 : 0);
           return (
             <li key={id} style={{ ["--c" as string]: pcolor(factions[id]?.color) }}>
               <span className={kit.line} style={{ gap: 8 }}><Swatch faction={id} color={factions[id]?.color} small /><b className={kit.grow}>{short(id)}</b><span className={kit.num}>{fmtDuration(t * 1000)}</span></span>
               <span className={styles.barTrack}><i style={{ width: `${(t / max) * 100}%` }} /></span>
-              {d ? <span className={cx(kit.sub)}>{d.numTurns} turns · longest {fmtDuration(d.longestTurn * 1000)}</span> : null}
+              {n || c ? <span className={cx(kit.sub)}>{[n ? `${n} turn${n === 1 ? "" : "s"} · longest ${fmtDuration(long * 1000)}` : "", c ? `combat ${fmtDuration(c * 1000)}` : ""].filter(Boolean).join(" · ")}</span> : null}
             </li>
           );
         })}
