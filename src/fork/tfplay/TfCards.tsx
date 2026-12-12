@@ -46,9 +46,10 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Gain (and optionally discard) cards for one player. `types` limits what can
 // be gained; `limit` counts what they've gained this turn against a target;
-// `from` shows only the cards that player holds (Transpose); `extra` follows the note.
-export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, title, note, limit, from, extra }: {
-  faction: FactionId; from?: FactionId; ctx: Ctx; close: () => void; types?: TfType[]; discard?: boolean; title?: string; note?: string; extra?: ReactNode;
+// `from` shows only the cards that player holds (Transpose); `othersOnly` only
+// cards other players hold (Coerce); `extra` follows the note.
+export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, title, note, limit, from, othersOnly, extra }: {
+  faction: FactionId; from?: FactionId; othersOnly?: boolean; ctx: Ctx; close: () => void; types?: TfType[]; discard?: boolean; title?: string; note?: string; extra?: ReactNode;
   limit?: Partial<Record<TfType, number>>;
 }) {
   const { short, w } = ctx;
@@ -60,7 +61,7 @@ export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, titl
   const [taking, setTaking] = useState<Optional<{ id: string; owner: FactionId }>>();
   const gained = gainedIn(currentTurn, faction);
   const mine = ownedBy(byType, faction);
-  const pool = Object.values(byType[type]).filter((c): c is NonNullable<typeof c> => !!c && c.owner !== faction && (!from || c.owner === from) && (!q || c.name.toLowerCase().includes(q.toLowerCase())))
+  const pool = Object.values(byType[type]).filter((c): c is NonNullable<typeof c> => !!c && c.owner !== faction && (!from || c.owner === from) && (!othersOnly || !!c.owner) && (!q || c.name.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => Number(!!a.owner) - Number(!!b.owner) || a.name.localeCompare(b.name));
   const gain = (id: string, owner: Optional<FactionId>) => w.write([Events.GainTFCardEvent(faction, cardEvent(type, id))],
     owner ? `${short(faction)} took ${name(type, id)} from ${short(owner)}` : `${short(faction)} gained ${name(type, id)}`, faction);
