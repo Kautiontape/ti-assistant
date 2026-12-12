@@ -247,12 +247,15 @@ export default function NewGame() {
               options={variants.map(([id, label]) => ({ value: id, label }))} />
           ) : null}
           <div className={kit.section}>
-            <p className={kit.label}>{variant === "alliance-separate" ? "Points to win, for the alliance" : "Points to win"}</p>
+            {/* Upstream's Header ends an alliance game when one partner reaches the
+                target and the other the secondary target (separate), or when the
+                partners' points add up to the target (combined). */}
+            <p className={kit.label}>{variant === "alliance-separate" ? "One player reaches" : variant === "alliance-combined" ? "Partners' points together reach" : "Points to win"}</p>
             <Stepper value={vp} min={1} max={40} less="One point fewer" more="One point more" onChange={setVp} />
           </div>
           {variant === "alliance-separate" ? (
             <div className={kit.section}>
-              <p className={kit.label}>And for each player</p>
+              <p className={kit.label}>And their partner at least</p>
               <Stepper value={vp2} min={1} max={20} less="One player point fewer" more="One player point more" onChange={setVp2} />
             </div>
           ) : null}

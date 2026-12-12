@@ -260,15 +260,17 @@ export function SpliceStatus({ card, active, ctx }: { card: string; active: Fact
 // Ending the turn (or going again, or passing) while the splice has picks left
 // would strand them: the sheet goes away with the turn. Call check() before
 // the write; when it returns true the guard sheet (render `node`) is showing
-// and the write waits for "End the turn anyway".
-export function useSpliceGuard(active: Optional<FactionId>, selected: Optional<string>, ctx: Ctx) {
+// and the write waits for "End the turn anyway". The Splice edict passes its
+// own splice (`edict`: the type turned up, every player picks) since no card is selected.
+export function useSpliceGuard(active: Optional<FactionId>, selected: Optional<string>, ctx: Ctx, edict?: { type: Optional<SpliceType> }) {
   const currentTurn = useCurrentTurn();
   const order = useOrderedFactionIds("SPEAKER", undefined, active);
   const [ask, setAsk] = useState<{ verb: string; go: () => void }>();
   const [sure, setSure] = useState(false);
   const [splice, setSplice] = useState(false);
-  const type = selected ? SPLICE_CARDS[selected] : undefined;
-  const s = type && active ? spliceState(currentTurn, type, active, order, false) : undefined;
+  const type = edict ? edict.type : selected ? SPLICE_CARDS[selected] : undefined;
+  const allPlayers = !!edict;
+  const s = type && active ? spliceState(currentTurn, type, active, order, allPlayers) : undefined;
   // Not started is fine (nothing is stranded); started with picks left is not.
   const left = s && s.revealed.length > 0 ? s.left : [];
   const { short } = ctx;
@@ -294,10 +296,10 @@ export function useSpliceGuard(active: Optional<FactionId>, selected: Optional<s
           )}
         </Sheet>
       ) : null}
-      {splice ? <SpliceSheet type={type} initiator={active} ctx={ctx} close={() => { setSplice(false); done(); }} /> : null}
+      {splice ? <SpliceSheet type={type} initiator={active} allPlayers={allPlayers} ctx={ctx} close={() => { setSplice(false); done(); }} /> : null}
     </>
   ) : null;
-  // verb: what the button does ("End the turn", "Go again", "Pass").
+  // verb: what the button does ("End the turn", "Go again", "Pass", "Start the next round").
   const check = (verb: string, go: () => void) => {
     if (!left.length) return false;
     setAsk({ verb, go });

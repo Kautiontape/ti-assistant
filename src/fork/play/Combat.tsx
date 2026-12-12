@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { useActionLog, useCurrentTurn, usePlanets, useTimers } from "../../context/dataHooks";
 import { getClaimedPlanets } from "../../util/actionLog";
+import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
 import { combats, fmtDuration, openCombat, playClock } from "./logic";
 import styles from "./play.module.scss";
@@ -95,15 +96,33 @@ export function StartCombatSheet({ attacker, close, ctx }: { attacker: FactionId
 export function EndCombatSheet({ before, close, ctx }: { before?: string; close: () => void; ctx: Ctx }) {
   const { factions, short, w } = ctx;
   const combat = useOpenCombat();
+  const planets = usePlanets();
   if (!combat) return <KitSheet title="End combat" close={close}><p className={kit.sub}>No combat is open.</p></KitSheet>;
-  const end = async (winner: FactionId | "None") => {
+  // Play-test row 47: a ground combat the attacker wins on a named planet it doesn't
+  // control offers "Take <planet>" in the same tap (the claim write the planet sheets use).
+  // An offer only: "won" alone still ends the combat without moving the planet.
+  const target = combat.kind === "ground" && combat.planet ? planets[combat.planet] : undefined;
+  const takeable = target && target.owner !== combat.attacker ? target : undefined;
+  const end = async (winner: FactionId | "None", take?: Planet) => {
     const event: EndCombatEvent = { faction: combat.attacker, defender: combat.defender, winner };
-    const label = winner === "None" ? `${short(combat.attacker)} and ${short(combat.defender)}: no winner` : `${short(winner)} won the combat`;
-    if (await w.write([{ action: "END_COMBAT", event } as unknown as GameUpdateData], label, combat.attacker)) close();
+    const won = winner === "None" ? `${short(combat.attacker)} and ${short(combat.defender)}: no winner` : `${short(winner)} won the combat`;
+    const label = take && winner !== "None" ? `${won} and took control of ${take.name}${take.owner ? ` from ${short(take.owner)}` : ""}` : won;
+    // The claim goes first: END_COMBAT's guard reads the log inside its transaction, and on the emulator a write
+    // straight after it on the same game waits on that read's lock and times out (the claim then didn't save).
+    const events: GameUpdateData[] = take && winner !== "None" ? [Events.ClaimPlanetEvent(winner, take.id)] : [];
+    events.push({ action: "END_COMBAT", event } as unknown as GameUpdateData);
+    if (await w.write(events, label, combat.attacker)) close();
   };
   return (
     <KitSheet title="Who won?" close={close}>
       {before ? <p className={kit.sub}>{short(combat.attacker)} vs {short(combat.defender)} is still open. Record who won before {before}, then carry on.</p> : null}
+      {takeable ? (
+        <>
+          {/* No faction name in the button: "won" buttons are found by the faction's name. */}
+          <p className={kit.sub}>If {short(combat.attacker)} won on {takeable.name}, record it and take the planet{takeable.owner ? ` from ${short(takeable.owner)}` : ""} in one tap.</p>
+          <Button kind="primary" block disabled={w.pending} onClick={() => end(combat.attacker, takeable)}>Take {takeable.name}</Button>
+        </>
+      ) : null}
       <div className={kit.buttons}>
         {[combat.attacker, combat.defender].map((id) => (
           <Button key={id} disabled={w.pending} onClick={() => end(id)}><span className={kit.line} style={{ gap: 6 }}><Chip faction={id} factions={factions} short={short} small player={false} /> won</span></Button>
