@@ -121,7 +121,7 @@ export function allianceTeams(
     const total = sideTotal(members, points);
     const ok = members.length === 2 && reached.has([...members].sort().join("\u0000"));
     if (members.length < 2) {
-      return { members, total, reached: false, progress: `${name(members[0]!)} has no partner, so can't reach it` };
+      return { members, total, reached: false, progress: `${name(members[0]!)} has no partner, so can't win under the alliance rule` };
     }
     const [a, b] = members as [string, string];
     if (variant === "alliance-combined") {
