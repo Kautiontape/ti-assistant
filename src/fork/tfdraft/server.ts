@@ -8,6 +8,7 @@ import "server-only";
 // and a PIN, as on /play, and needs that key (X-Seat-Key) to read the seat's
 // hand or make its secret and home picks. Public picks and undo stay open to anyone.
 // The game's Discord choice waits beside them, in private/discord (../draft/server).
+// Once the game exists only the seats' key hashes are left in that document.
 import { randomBytes } from "node:crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { POST as dataUpdate } from "../../../app/api/[gameId]/dataUpdate/route";
@@ -19,13 +20,14 @@ import { getFirestoreAdmin, getIntl } from "../../util/server";
 import { KINGS } from "./cards";
 import {
   apply, cardsOf, deal, fromStored, holding, homeOptions, isTfDraft, kingOf, makePacks, maxPacks, secretFromStored, secretOptions, secretToStored, status, toStored,
-  type Action, type SecretStep, type StoredTfDraft, type StoredTfSecret, type TfDraft, type TfRules, type TfSecret,
+  UNDO_LOG_KEPT, type Action, type SecretStep, type SnakeKind, type StoredTfDraft, type StoredTfSecret, type TfDraft, type TfRules, type TfSecret,
 } from "./draft";
 import { ANOMALIES, tileProblem, type DraftSystem } from "../draft/milty";
 import { applyDiscord, checkDiscord, discordDoc, dropDiscord } from "../draft/server";
 import { boardLayout } from "./board";
 import { arrangeFor, playerCounts, type Style } from "./layouts";
 import { seatOpens } from "./seats";
+import type { SeatRecord } from "../notes/keys";
 
 const DRAFTS = "forkDrafts";
 const PRIVATE = "private";
@@ -38,6 +40,8 @@ const nameOf = (d: TfDraft, p: number) => (Number.isInteger(p) && p >= 0 && p < 
 
 const ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 const makeId = () => Array.from({ length: 6 }, () => ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]).join("");
+// Council Keleres' private seed (TfSecret.keleresSeed).
+const newKeleresSeed = () => randomBytes(16).toString("hex");
 const shuffled = <T,>(xs: T[]) => { const out = [...xs]; for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j]!, out[i]!]; } return out; };
 
 function checkRules(x: unknown): TfRules {
@@ -97,7 +101,7 @@ export async function createTfDraft(body: Record<string, unknown>) {
     packs: packCount ? makePacks(packCount, rules.keleres, seed) : [],
     kings: [...KINGS], seed, victoryPoints: body.victoryPoints === 14 ? 14 : 10, log: [], updatedAt: Date.now(),
   };
-  const secret: TfSecret = { dealt: rules.cards === "pass" ? deal(n, rules.keleres, Math.random) : [], staged: {}, keleresSeed: randomBytes(16).toString("hex") };
+  const secret: TfSecret = { dealt: rules.cards === "pass" ? deal(n, rules.keleres, Math.random) : [], staged: {}, keleresSeed: newKeleresSeed() };
   const ref = db.collection(DRAFTS).doc(id);
   const batch = db.batch();
   batch.set(ref, { ...toStored(draft), deleteAt: Timestamp.fromDate(deleteAt) });
@@ -113,7 +117,33 @@ async function read(tx: FirebaseFirestore.Transaction, id: string) {
   const hands = ref.collection(PRIVATE).doc("hands");
   const [snap, secretSnap] = await Promise.all([tx.get(ref), tx.get(hands)]);
   if (!snap.exists || !isTfDraft(snap.data() as { format?: string })) throw new TfDraftError(404, "No Twilight's Fall draft with that code.");
-  return { ref, hands, d: fromStored(snap.data() as StoredTfDraft), secret: secretFromStored((secretSnap.data() ?? { dealt: [], staged: {} }) as StoredTfSecret) };
+  return { ref, hands, handsExist: secretSnap.exists, d: fromStored(snap.data() as StoredTfDraft), secret: secretFromStored((secretSnap.data() ?? { dealt: [], staged: {} }) as StoredTfSecret) };
+}
+
+// An action's fields as the phone sent them, each checked for its type before
+// anything else: a player number, a known kind or step, and a slice, seat or
+// pack number or a card or King name. The action is built from these alone, so
+// a value of another type (["Avarice Rex"]) never reaches the "already taken"
+// check or the log. `by` is added later, once it's checked against the key.
+const SNAKE_KINDS: SnakeKind[] = ["slice", "seat", "pack", "king"];
+const SECRET_STEPS: SecretStep[] = ["cards1", "cards2", "priority", "home"];
+const isName = (v: unknown): v is string => typeof v === "string" && v.length <= 60;
+function checkAction(body: Record<string, unknown>): Action {
+  if (body.action === "undo") return { action: "undo" };
+  if (body.action !== "pick" && body.action !== "home" && body.action !== "secret") throw new TfDraftError(400, "Unknown action.");
+  const player = body.player, value = body.value;
+  if (!(typeof player === "number" && Number.isInteger(player) && player >= 0)) throw new TfDraftError(400, "No such player.");
+  if (body.action === "pick") {
+    const kind = body.kind as SnakeKind;
+    if (!SNAKE_KINDS.includes(kind)) throw new TfDraftError(400, "Unknown pick.");
+    if (!(kind === "king" ? isName(value) : typeof value === "number" && Number.isInteger(value))) throw new TfDraftError(400, `That ${kind} isn't valid.`);
+    return { action: "pick", player, kind, value: value as number | string };
+  }
+  if (!isName(value)) throw new TfDraftError(400, "That card isn't valid.");
+  if (body.action === "home") return { action: "home", player, value };
+  const step = body.step as SecretStep;
+  if (!SECRET_STEPS.includes(step)) throw new TfDraftError(400, "Unknown step.");
+  return { action: "secret", player, step, value, ...(body.replace === true ? { replace: true } : {}) };
 }
 
 // Turn-based picks and undo carry how many log entries the phone had seen, so
@@ -122,25 +152,36 @@ async function read(tx: FirebaseFirestore.Transaction, id: string) {
 // on hidden cards, so they need the seat's key (seatKey, from X-Seat-Key),
 // checked before anything else so a refusal says nothing about the cards.
 export async function changeTfDraft(id: string, body: Record<string, unknown>, seatKey?: string) {
+  const checked = checkAction(body);
   const db = await getFirestoreAdmin();
   return db.runTransaction(async (tx) => {
-    const { ref, hands, d, secret } = await read(tx, id);
-    if ((body.action === "secret" || body.action === "home") && !seatOpens(secret, seatKey, Number(body.player))) throw new TfDraftError(403, `Enter ${nameOf(d, Number(body.player))}'s PIN on this phone to pick for them.`, { needKey: true });
-    if (body.action !== "secret" && body.seen !== d.log.length) throw new TfDraftError(409, "Someone picked since. The draft has been updated; check it and try again.");
-    if (body.action === "undo" && d.creating) throw new TfDraftError(409, "The game is being created.");
-    const by = typeof body.by === "number" ? { by: body.by } : {};
-    let a: Action;
-    switch (body.action) {
-      case "pick": a = { action: "pick", player: Number(body.player), kind: body.kind as Extract<Action, { action: "pick" }>["kind"], value: body.value as number | string, ...by }; break;
-      case "home": a = { action: "home", player: Number(body.player), value: String(body.value), ...by }; break;
-      case "secret": a = { action: "secret", player: Number(body.player), step: body.step as SecretStep, value: String(body.value), ...by, ...(body.replace === true ? { replace: true } : {}) }; break;
-      case "undo": a = { action: "undo" }; break;
-      default: throw new TfDraftError(400, "Unknown action.");
-    }
+    const { ref, hands, handsExist, d, secret: stored } = await read(tx, id);
+    // A draft made before Keleres had a private seed gets one now, before
+    // anything draws from it, and keeps it: otherwise its draw would come from
+    // the public seed, which anyone can work out.
+    const seeded = handsExist && !d.gameId && !stored.keleresSeed;
+    const secret = seeded ? { ...stored, keleresSeed: newKeleresSeed() } : stored;
+    if ((checked.action === "secret" || checked.action === "home") && !seatOpens(secret, seatKey, checked.player)) throw new TfDraftError(403, `Enter ${nameOf(d, checked.player)}'s PIN on this phone to pick for them.`, { needKey: true });
+    if (checked.action !== "secret" && body.seen !== d.log.length) throw new TfDraftError(409, "Someone picked since. The draft has been updated; check it and try again.");
+    if (checked.action === "undo" && d.creating) throw new TfDraftError(409, "The game is being created.");
+    // `by`: whose phone made a pick for another player. Kept only when this
+    // request's key opens seat `by`; the phone's word for it isn't enough.
+    const byOk = checked.action !== "undo" && typeof body.by === "number" && body.by !== checked.player && seatOpens(secret, seatKey, body.by);
+    const by = byOk ? { by: body.by as number } : {};
+    const a: Action = checked.action === "undo" ? checked : { ...checked, ...by };
     const r = apply(d, secret, a);
     if ("problem" in r) throw new TfDraftError(409, r.problem, r.staged ? { staged: true } : undefined);
-    tx.update(ref, { log: r.log, updatedAt: Date.now() });
-    if (JSON.stringify(r.secret) !== JSON.stringify(secret)) tx.update(hands, { staged: r.secret.staged });
+    // An undo is recorded with what it took back and who did it: the seat this
+    // request's key opens, if it carries one. It isn't refused without a key.
+    let undoLog = {};
+    if (checked.action === "undo") {
+      const took = d.log.filter((e) => e.act === d.log.at(-1)?.act);
+      const who = Object.keys(secret.seats ?? {}).map(Number).find((p) => seatOpens(secret, seatKey, p));
+      undoLog = { undoLog: [...(d.undoLog ?? []), { at: Date.now(), took, ...(who !== undefined ? { by: who } : {}) }].slice(-UNDO_LOG_KEPT) };
+    }
+    tx.update(ref, { log: r.log, updatedAt: Date.now(), ...undoLog });
+    const restaged = JSON.stringify(r.secret.staged) !== JSON.stringify(secret.staged);
+    if (restaged || seeded) tx.update(hands, { ...(restaged ? { staged: r.secret.staged } : {}), ...(seeded ? { keleresSeed: secret.keleresSeed } : {}) });
     return { log: r.log.length };
   });
 }
@@ -153,6 +194,8 @@ export async function handOf(id: string, player: number, seatKey?: string) {
     const { d, secret } = await read(tx, id);
     if (!(Number.isInteger(player) && player >= 0 && player < d.players.length)) throw new TfDraftError(400, "No such player.");
     if (!seatOpens(secret, seatKey, player)) throw new TfDraftError(403, "This phone doesn't hold that seat.", { needKey: true });
+    // Only a phone that holds the seat learns this here; anyone else gets the 403 above, as before.
+    if (d.gameId) throw new TfDraftError(410, "The game has been created.");
     const s = status(d);
     const step = s.step?.type === "secret" ? s.step.id : undefined;
     const hand = cardsOf(d, secret, player);
@@ -236,9 +279,18 @@ export async function startTfGame(id: string): Promise<{ gameId: string; discord
     }
     await ref.update({ gameId: gameid, creating: FieldValue.delete() });
     await dropDiscord(ref);
-    // The hands aren't needed once the game exists: everything is public now.
-    // A failed delete is logged, not a failed start (the TTL removes it).
-    await ref.collection(PRIVATE).doc("hands").delete().catch((e) => console.error(`tfdraft: ${id}'s hands not deleted`, e));
+    // The cards aren't needed once the game exists: everything is public now.
+    // Only the seats' key hashes stay (no cards, Keleres seed or PIN hashes),
+    // so a phone holding a seat is told the game exists (handOf, 410).
+    // A failed clean-up is logged, not a failed start (the TTL removes it).
+    const hands = ref.collection(PRIVATE).doc("hands");
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(hands);
+      if (!snap.exists) return;
+      const seats = (snap.get("seats") ?? {}) as Record<string, SeatRecord>;
+      const keysOnly = Object.fromEntries(Object.entries(seats).map(([p, x]) => [p, { keyHash: x.keyHash, claimedAt: x.claimedAt, ...(x.moreKeyHashes ? { moreKeyHashes: x.moreKeyHashes } : {}) }]));
+      tx.set(hands, { seats: keysOnly, ...(snap.get("deleteAt") ? { deleteAt: snap.get("deleteAt") } : {}) });
+    }).catch((e) => console.error(`tfdraft: ${id}'s hands not cleared`, e));
     return { gameId: gameid, ...(discordSaved ? {} : { discordSaved: false as const }) };
   } catch (e) {
     await ref.update({ creating: FieldValue.delete() });

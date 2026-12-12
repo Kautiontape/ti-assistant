@@ -5,6 +5,8 @@ import "server-only";
 // instead of applied twice: a second "Start the status phase" would otherwise
 // skip the status phase, and a second Undo would undo one action too many.
 import type { DocumentData, DocumentReference, Transaction } from "firebase-admin/firestore";
+import { getForkHandler } from "../actions/registry";
+import { hasTarget } from "../actions/target";
 
 export type Expect = {
   phase?: Phase; // the phase this write ends or acts in
@@ -17,7 +19,18 @@ export type Expect = {
 
 export class ForkConflict extends Error {}
 
+// The fork's undo-style actions delete the entry they take back. With that
+// entry already gone (a second phone sent the same undo), the handler's
+// validate() is false, which upstream's route retries and then answers with a
+// bare 500, like a busy save. Refusing here gives the phone a 409 that says
+// why. validate() stays as the backstop.
+const UNDOES = new Set<string>(["UNRESOLVE_AGENDA", "UNREVEAL_SUB_AGENDA", "UNSTART_COMBAT", "UNEND_COMBAT"]);
+
 export async function forkGuard(t: Transaction, gameRef: DocumentReference<DocumentData>, gameData: StoredGameData, data: GameUpdateData) {
+  if (UNDOES.has(data.action)) {
+    const handler = getForkHandler(gameData, data);
+    if (handler && !hasTarget(handler)) throw new ForkConflict("there's nothing left to undo");
+  }
   const ex = (data as { expect?: Expect }).expect;
   if (!ex) return;
   const s = gameData.state;

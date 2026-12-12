@@ -15,7 +15,7 @@ import { getBaseData } from "../../data/baseData";
 import { computeVPs } from "../../util/factions";
 import { getFirestoreAdmin, getIntl } from "../../util/server";
 import { DISCORD_EVENTS, DiscordEvent, DiscordState, readPrivate, writePrivate } from "./private";
-import type { PhotoMeta } from "./storage";
+import { getBucket, MAX_PHOTOS, PhotoMeta, photoPath } from "./storage";
 
 const API = (process.env.FORK_DISCORD_API ?? "https://discord.com/api").replace(/\/$/, "");
 // Only Discord's own webhook addresses, so a game can't point the server anywhere else.
@@ -255,13 +255,23 @@ const gone = (e: unknown) => e instanceof DiscordError && e.status === 404 && /"
 async function ensureThread(id: string, st: DiscordState, base: string, v: NonNullable<View>) {
   if (st.threadId !== undefined) return;
   try {
-    const m = await send(base, opener(id, v), { threadName: threadName(id, v) });
-    st.threadId = m.channel_id;
+    try {
+      const m = await send(base, opener(id, v), { threadName: threadName(id, v) });
+      st.threadId = m.channel_id;
+    } catch (e) {
+      // Only "can't make threads here" means a text channel.
+      if (!(e instanceof DiscordError) || e.status !== 400 || !/"code":\s*220003\b/.test(e.body)) throw e;
+      await send(base, opener(id, v), {});
+      st.threadId = "";
+    }
   } catch (e) {
-    // Only "can't make threads here" means a text channel; any other 400 (too long, say) is thrown, not retried.
-    if (!(e instanceof DiscordError) || e.status !== 400 || !/"code":\s*220003\b/.test(e.body)) throw e;
-    await send(base, opener(id, v), {});
-    st.threadId = "";
+    // Any other refusal (a 400 for too long, say) would come back on every
+    // save, each rebuilding the game: stop posts until settings are saved (review NEW-SEC-5).
+    if (!transient(e) && !gone(e)) {
+      st.error = "Discord refused this game's first post. Check the webhook and the player names, then save the Discord settings to try again.";
+      await save(id, st);
+    }
+    throw e;
   }
   await save(id, st);
 }
@@ -310,11 +320,13 @@ async function reconcileNow(id: string) {
     .filter(([k, p]) => k.startsWith("log:") && p.t > now - UNDO_WINDOW)
     .sort(([, a], [, b]) => b.t - a.t)
     .slice(0, UNDO_CHECKED);
-  if (!todo.length && !recent.length && st.threadId !== undefined) return;
+  const pending = st.events.includes("photos") && !!st.pendingPhotos?.length;
+  if (!todo.length && !recent.length && st.threadId !== undefined && !pending) return;
 
   // Building the game is the costly part: only when there's a thread to start or something that could post.
   const needsView =
     st.threadId === undefined ||
+    pending ||
     todo.some((d) => {
       const p = st.posted![`log:${d.id}`];
       return DESCRIBED.has(d.get("data.action")) || (p && p.h !== digest(d.get("data")));
@@ -358,6 +370,7 @@ async function reconcileNow(id: string) {
       st.seenMillis = Math.max(st.seenMillis ?? 0, entry.timestampMillis);
       await save(id, st);
     }
+    if (v && pending) await postPending(id, st, base, v);
   } catch (e) {
     failed = true;
     if (gone(e)) {
@@ -403,45 +416,120 @@ export async function changeDiscord(id: string, change: { on?: boolean; events?:
         delete st.error;
         st.posted = Object.fromEntries(Object.entries(st.posted ?? {}).filter(([k]) => !k.startsWith("log:")));
         st.seenMillis = st.fromMillis = Date.now();
+        delete st.pendingPhotos;
       }
     }
     if (change.on !== undefined) st.on = change.on;
     if (change.on) delete st.error;
     // Turning posts on doesn't replay the game so far.
-    if (st.on && !wasOn) st.seenMillis = st.fromMillis = Date.now();
+    if (st.on && !wasOn) {
+      st.seenMillis = st.fromMillis = Date.now();
+      delete st.pendingPhotos;
+    }
+    // Nor does turning photo posts back on post the photos that waited before.
+    if (!st.events.includes("photos")) delete st.pendingPhotos;
     await save(id, st);
   });
 }
 
 // Each photo post waits in the game's lock and the webhook's queue holding its
-// JPEG; past 4 pending, skip the post (the photo is still saved). MEDIA-2.
-const gp = globalThis as typeof globalThis & { __forkDiscordPhotoPosts?: { n: number } };
-const photoPosts = (gp.__forkDiscordPhotoPosts ??= { n: 0 });
+// JPEG (MEDIA-2), so at most 4 wait per game, and another table's burst can't
+// skip this one's. Past 4, only the photo's id waits for the lock; then it is
+// written to forkPrivate and the post is made from the bucket, then or on a
+// later save, one photo at a time (NEW-SEC-3). A restart before its turn in
+// the lock loses it, as it loses the posts ahead of it.
+const gp = globalThis as typeof globalThis & { __forkDiscordPhotoPostsByGame?: Map<string, number> };
+const photoPosts = (gp.__forkDiscordPhotoPostsByGame ??= new Map());
 export async function postPhoto(id: string, meta: PhotoMeta, jpeg: Buffer) {
-  if (photoPosts.n >= 4) return console.log(`discord photo: skipped ${id} ${meta.id}, 4 posts already waiting`);
-  photoPosts.n++;
+  const n = photoPosts.get(id) ?? 0;
+  if (n >= 4) return postLater(id, meta.id);
+  photoPosts.set(id, n + 1);
   try {
     return await postPhotoNow(id, meta, jpeg);
   } finally {
-    photoPosts.n--;
+    const left = (photoPosts.get(id) ?? 1) - 1;
+    if (left > 0) photoPosts.set(id, left);
+    else photoPosts.delete(id);
   }
+}
+
+// The game's settings, when they post photos.
+async function photoTarget(id: string) {
+  const st = discordState((await readPrivate(id)).discord);
+  const base = webhookUrl(st);
+  if (!st.on || !base || !st.events.includes("photos") || st.error) return undefined;
+  return { st, base };
 }
 
 function postPhotoNow(id: string, meta: PhotoMeta, jpeg: Buffer) {
   return withGameLock(id, async () => {
-    const st = discordState((await readPrivate(id)).discord);
-    const base = webhookUrl(st);
-    if (!st.on || !base || !st.events.includes("photos")) return;
-    if (st.error) return;
-    const v = await gameView(id);
-    if (!v) return;
-    await ensureThread(id, st, base, v);
-    const phase = PHASES[meta.phase] ?? meta.phase;
-    const m = await send(base, { content: `Board photo · round ${meta.round}, ${phase.toLowerCase()}${meta.by ? ` · from ${v.name(meta.by)}` : ""}`, file: { name: `board-${meta.id}.jpg`, data: jpeg, type: "image/jpeg" } }, { threadId: st.threadId });
-    st.posted ??= {};
-    st.posted[`photo:${meta.id}`] = { m: m.id, t: Date.now() };
-    await save(id, st);
+    const t = await photoTarget(id);
+    const v = t && (await gameView(id));
+    if (!t || !v) return;
+    await sendPhoto(id, t.st, t.base, v, meta, jpeg);
+    await postPending(id, t.st, t.base, v);
   });
+}
+
+function postLater(id: string, photoId: string) {
+  return withGameLock(id, async () => {
+    const t = await photoTarget(id);
+    const v = t && (await gameView(id));
+    if (!t || !v) return;
+    t.st.pendingPhotos = [...(t.st.pendingPhotos ?? []), photoId].slice(-MAX_PHOTOS);
+    await save(id, t.st);
+    await postPending(id, t.st, t.base, v);
+  });
+}
+
+async function sendPhoto(id: string, st: DiscordState, base: string, v: NonNullable<View>, meta: PhotoMeta, jpeg: Buffer) {
+  await ensureThread(id, st, base, v);
+  const phase = PHASES[meta.phase] ?? meta.phase;
+  const m = await send(base, { content: `Board photo · round ${meta.round}, ${phase.toLowerCase()}${meta.by ? ` · from ${v.name(meta.by)}` : ""}`, file: { name: `board-${meta.id}.jpg`, data: jpeg, type: "image/jpeg" } }, { threadId: st.threadId });
+  st.posted ??= {};
+  st.posted[`photo:${meta.id}`] = { m: m.id, t: Date.now() };
+  await save(id, st);
+}
+
+// Failed tries of a waiting photo, by "<game>/<photo>". In memory: a restart
+// only gives a photo a few more tries.
+const gf = globalThis as typeof globalThis & { __forkDiscordPhotoTries?: Map<string, number> };
+const photoTries = (gf.__forkDiscordPhotoTries ??= new Map());
+const PHOTO_TRIES = 5;
+
+// Posts the photos whose post had to wait, reading each back from the bucket
+// (its PhotoMeta is in the object's metadata). One deleted since is dropped,
+// and so is one that has failed PHOTO_TRIES times, so it can't hold up the rest.
+async function postPending(id: string, st: DiscordState, base: string, v: NonNullable<View>) {
+  if (!st.pendingPhotos?.length) return;
+  // Outside the loop: a refused opener stops posts (st.error) and leaves every photo waiting.
+  await ensureThread(id, st, base, v);
+  while (st.pendingPhotos?.length) {
+    const photoId = st.pendingPhotos[0]!;
+    if (!st.posted?.[`photo:${photoId}`]) {
+      const file = getBucket().file(photoPath(id, photoId));
+      try {
+        const [md] = await file.getMetadata();
+        const meta = JSON.parse(String(md.metadata?.meta)) as PhotoMeta;
+        await sendPhoto(id, st, base, v, meta, (await file.download())[0]);
+      } catch (e) {
+        // "No such photo", "not our photo" or Discord refusing this one post: drop it. A gone webhook or
+        // thread is reconcile's to handle. Anything else waits for the next try, up to PHOTO_TRIES.
+        const key = `${id}/${photoId}`;
+        const tries = (photoTries.get(key) ?? 0) + 1;
+        const refused = (e as { code?: unknown }).code === 404 || e instanceof SyntaxError || (e instanceof DiscordError && !transient(e) && !gone(e));
+        if (gone(e) || (!refused && tries < PHOTO_TRIES)) {
+          if (!gone(e)) photoTries.set(key, tries);
+          throw e;
+        }
+        photoTries.delete(key);
+        console.log(`discord photo: ${id} dropped ${photoId}${refused ? "" : ` after ${tries} tries`}`, e);
+      }
+    }
+    photoTries.delete(`${id}/${photoId}`);
+    st.pendingPhotos.shift();
+    await save(id, st);
+  }
 }
 
 export async function unpostPhoto(id: string, photoId: string) {

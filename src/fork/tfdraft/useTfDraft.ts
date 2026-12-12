@@ -118,14 +118,15 @@ export function useTfApi(id: string) {
 
 export type Hand = { choose: string[]; kept: string[]; staged: string | null; step: string | null; log: number };
 // What the server says about a player's cards: the hand, that this phone needs
-// their key, or that they couldn't be read (with a way to try again).
-export type HandState = Hand | { needKey: true } | { error: true; retry: () => void };
+// their key, that the game has been created (410: the server keeps no cards
+// then; they're all public), or that they couldn't be read (with a way to try again).
+export type HandState = Hand | { needKey: true } | { gone: true } | { error: true; retry: () => void };
 
 // One player's cards, fetched with their key again whenever the draft moves on
 // or this phone gets a key. A hand is only ever shown for the player it's for.
 // A refresh that fails keeps a hand already shown for that player; with none, it's an error.
 export function useHand(id: string, player: Optional<number>, version: number): Optional<HandState> {
-  const [got, setGot] = useState<{ player: number; h: Hand | { needKey: true } | { error: true } }>();
+  const [got, setGot] = useState<{ player: number; h: Hand | { needKey: true } | { gone: true } | { error: true } }>();
   const [keys, setKeys] = useState(0);
   const [tries, setTries] = useState(0);
   const retry = useCallback(() => setTries((t) => t + 1), []);
@@ -134,7 +135,7 @@ export function useHand(id: string, player: Optional<number>, version: number): 
     if (player === undefined) return;
     let live = true;
     fetch(`/api/fork/tfdraft/${id}?player=${player}`, { headers: seatHeaders(id, player) })
-      .then(async (r) => (r.ok ? r.json() : r.status === 403 && (await r.json().catch(() => ({}))).needKey ? { needKey: true } : Promise.reject(new Error(String(r.status)))))
+      .then(async (r) => (r.ok ? r.json() : r.status === 410 ? { gone: true } : r.status === 403 && (await r.json().catch(() => ({}))).needKey ? { needKey: true } : Promise.reject(new Error(String(r.status)))))
       .then((h) => { if (live) setGot({ player, h }); })
       .catch(() => { if (live) setGot((g) => (g?.player === player && "choose" in g.h ? g : { player, h: { error: true } })); });
     return () => { live = false; };

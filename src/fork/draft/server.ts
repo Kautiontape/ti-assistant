@@ -10,6 +10,7 @@ import { getSystems } from "../../../server/data/systems";
 import { getFirestoreAdmin, getIntl } from "../../util/server";
 import { changeDiscord, validWebhook } from "../server/discord";
 import { DISCORD_EVENTS, type DiscordEvent } from "../server/private";
+import { isTfDraft } from "../tfdraft/draft";
 import { layoutFor, needsPok } from "./layout";
 import { buildMapString, DEFAULT_LIMITS, fromStored, holdings, MAX_SLICES, pickProblem, PLAYER_COUNTS, slicesProblems, toStored, type Draft, type DraftLimits, type DraftSystem, type Pick, type PickKind, type StoredDraft } from "./milty";
 
@@ -135,25 +136,46 @@ export async function createDraft(body: Record<string, unknown>) {
   return id;
 }
 
+// A pick's fields as the phone sent them, each checked for its type before
+// anything else: a player number, a known kind, and a slice or position number
+// or a faction name. The stored pick is built from these alone, so a value of
+// another type (["Arborec"]) never reaches the "already taken" check or the draft.
+function checkPick(body: Record<string, unknown>): { player: number; kind: PickKind; value: number | string } {
+  const { player, kind, value } = body;
+  if (!(typeof player === "number" && Number.isInteger(player) && player >= 0)) throw new DraftError(400, "No such player.");
+  if (kind !== "slice" && kind !== "faction" && kind !== "position") throw new DraftError(400, "Unknown pick.");
+  const ok = kind === "faction" ? typeof value === "string" && value.length <= 60 : typeof value === "number" && Number.isInteger(value);
+  if (!ok) throw new DraftError(400, `That ${kind} isn't valid.`);
+  return { player, kind, value: value as number | string };
+}
+
+// Twilight's Fall drafts share the collection; this route answers for Milty ones only.
+const isMiltyDraft = (snap: FirebaseFirestore.DocumentSnapshot) => snap.exists && !isTfDraft(snap.data() as { format?: string });
+
 // Picks, undo and reroll each carry how many picks the phone had seen, so a
 // phone that's behind can't pick out of turn or undo someone else's pick.
 export async function changeDraft(id: string, body: Record<string, unknown>) {
   const db = await getFirestoreAdmin();
   const ref = db.collection(DRAFTS).doc(id);
   const factionIds = body.action === "reroll" ? await knownFactions() : new Set<string>();
+  const pick = body.action === "pick" ? checkPick(body) : undefined;
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists) throw new DraftError(404, "No draft with that code.");
+    if (!isMiltyDraft(snap)) throw new DraftError(404, "No draft with that code.");
     const d = fromStored(snap.data() as StoredDraft);
     if (body.seen !== d.picks.length) throw new DraftError(409, "Someone picked since. The draft has been updated; check it and try again.");
     if (d.gameId) throw new DraftError(409, "The game has already been created.");
     switch (body.action) {
       case "pick": {
-        const pick = { player: Number(body.player), kind: body.kind as PickKind, value: body.value as number | string };
-        if (!["slice", "faction", "position"].includes(pick.kind)) throw new DraftError(400, "Unknown pick.");
+        if (!pick || pick.player >= d.players.length) throw new DraftError(400, "No such player.");
         const problem = pickProblem(d, pick);
         if (problem) throw new DraftError(409, problem);
-        const entry: Pick = { ...pick, at: Date.now(), ...(typeof body.by === "number" ? { by: body.by } : {}) };
+        // `by` (whose phone made a pick for another player) is only the phone's
+        // word: a Milty draft has no seat keys to check it against. It is kept
+        // only when it names another player of this draft.
+        const by = body.by;
+        const byOk = typeof by === "number" && Number.isInteger(by) && by >= 0 && by < d.players.length && by !== pick.player;
+        const entry: Pick = { player: pick.player, kind: pick.kind, value: pick.value, at: Date.now(), ...(byOk ? { by } : {}) };
         tx.update(ref, { picks: [...d.picks, entry] });
         return { picks: d.picks.length + 1 };
       }
@@ -212,7 +234,7 @@ export async function startGame(id: string): Promise<{ gameId: string; discordSa
   const ref = db.collection(DRAFTS).doc(id);
   const claimed = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists) throw new DraftError(404, "No draft with that code.");
+    if (!isMiltyDraft(snap)) throw new DraftError(404, "No draft with that code.");
     const d = fromStored(snap.data() as StoredDraft);
     if (d.gameId) return { gameId: d.gameId };
     if (d.picks.length < d.players.length * 3) throw new DraftError(409, "The draft isn't finished.");

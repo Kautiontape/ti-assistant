@@ -95,7 +95,8 @@ export function DiscordSection({ gameId, onSaved, onLocked, onError }: { gameId:
       <p className={kit.label}>Discord</p>
       {status.error ? <p className={kit.sub} role="alert">{status.error}</p> : null}
       <DiscordFields value={choice} onChange={setChoice} serverWebhook={status.serverWebhook} ownWebhook={status.ownWebhook} />
-      {changed ? <Button kind="primary" block disabled={busy || invalid} onClick={save}>Save the Discord settings</Button> : null}
+      {/* A first post Discord refused (status.error) is tried again by saving, even with nothing changed. */}
+      {changed || status.error ? <Button kind="primary" block disabled={busy || invalid} onClick={save}>Save the Discord settings</Button> : null}
     </div>
   );
 }
