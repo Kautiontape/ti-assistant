@@ -232,7 +232,7 @@ function Zeu({ active, ctx }: { active: FactionId; ctx: Ctx }) {
       {who ? (
         <Rows>
           {ctx.tracks("PLANETS") ? <RowLink onClick={() => open({ kind: "claim", faction: who })} title={`${short(who)} takes a planet`} /> : null}
-          {ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: who, which: "secret", phase: "ACTION" })} title={`${short(who)} scored a secret?`} /> : null}
+          {ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: who, which: "secret", phase: "ACTION", tactical: true })} title={`${short(who)} scored a secret?`} /> : null}
         </Rows>
       ) : null}
     </div>
@@ -269,7 +269,7 @@ function CardFollowUp({ played, active, ctx }: { played: string; active: Faction
       {!secondary && card === "Warfare" && options.expansions.includes("THUNDERS EDGE") ? (
         <Rows>
           {ctx.tracks("PLANETS") ? <RowLink onClick={() => open({ kind: "claim", faction: active })} title="Take a planet" /> : null}
-          {ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION" })} title="Scored a secret?" /> : null}
+          {ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true })} title="Scored a secret?" /> : null}
         </Rows>
       ) : null}
     </div>

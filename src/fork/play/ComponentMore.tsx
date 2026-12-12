@@ -113,7 +113,7 @@ export function Dannel({ played = "Dannel of the Tenth", active, ctx }: { played
       {ctx.tracks("PLANETS") && taken.length >= 3 ? <p className={kit.sub}>That&apos;s 3, the most {played} allows.</p> : null}
       {ctx.tracks("OBJECTIVES") ? (
         <Rows>
-          <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION" })} title="Scored a secret?" detail="Action-phase secrets" />
+          <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true })} title="Scored a secret?" detail="Action-phase secrets" />
         </Rows>
       ) : null}
     </div>
