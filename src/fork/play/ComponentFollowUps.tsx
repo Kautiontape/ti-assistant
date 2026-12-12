@@ -58,7 +58,7 @@ export function ComponentFollowUp({ played, active, ctx }: { played: string; act
     case "Planetary Rigs":
       return <PlanetaryRigs active={active} ctx={ctx} />;
     case "Dannel of the Tenth": case "Blessing of the Yin":
-      return <Dannel active={active} ctx={ctx} />;
+      return <Dannel played={played} active={active} ctx={ctx} />;
     case "Unravel":
       return <Unravel active={active} ctx={ctx} />;
     case "Transpose":
