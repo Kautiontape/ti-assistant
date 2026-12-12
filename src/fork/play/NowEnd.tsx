@@ -2,7 +2,7 @@
 // The end of the game: a banner when someone reaches the target, and the
 // game-over screen (results, points by source, time per player).
 import { useState } from "react";
-import { useActionLog, useOptions } from "../../context/dataHooks";
+import { useActionLog, useOptions, useTimers } from "../../context/dataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { Events } from "../../util/api/events";
 import { computeVPs } from "../../util/factions";
@@ -92,11 +92,13 @@ export default function NowEnd(ctx: Ctx) {
   const { factions, short, w, open } = ctx;
   const rows = useRace(factions);
   const log = useActionLog();
+  const timers = useTimers();
   const { turns, fights } = timeByPlayer(log);
+  // Secondaries: upstream's <faction>-secondary timers (Clock.tsx's useSecondaryTimers).
   const time = (id: FactionId) => {
-    const t = turns[id] ?? 0, c = fights[id] ?? 0;
-    if (!t && !c) return "No time recorded";
-    return `${fmtDuration(t * 1000)} on turns and decisions${c ? ` · ${fmtDuration(c * 1000)} in combat` : ""}`;
+    const t = turns[id] ?? 0, s = timers[`${id}-secondary`] ?? 0, c = fights[id] ?? 0;
+    if (!t && !s && !c) return "No time recorded";
+    return [t ? `${fmtDuration(t * 1000)} on turns and decisions` : "", s ? `${fmtDuration(s * 1000)} on secondaries` : "", c ? `${fmtDuration(c * 1000)} in combat` : ""].filter(Boolean).join(" · ");
   };
   const rule = endTieBreak(useFinalPhase());
   // Upstream's final standings (SummaryColumn): most points first, counting an
