@@ -87,7 +87,7 @@ export function Dannel({ played = "Dannel of the Tenth", active, ctx }: { played
           {taken.map((c) => {
             const name = planets[c.planet]?.name ?? c.planet;
             return (
-              <RowAction key={c.planet} verb="Take back" disabled={w.pending} title={name} detail={`Taken this turn${c.prevOwner ? `, from ${short(c.prevOwner)}` : ""}`}
+              <RowAction key={c.planet} verb="Take back" disabled={w.pending} title={name} detail={c.prevOwner ? `from ${short(c.prevOwner)}` : undefined}
                 onClick={() => w.write([Events.UnclaimPlanetEvent(active, c.planet)], `${short(active)} took back taking ${name}`, active)} />
             );
           })}

@@ -224,7 +224,9 @@ function PlanetFollowUp({ played, active, ctx }: { played: string; active: Facti
   const planets = usePlanets();
   const attachments = useAttachments();
   const [q, setQ] = useState("");
-  // Judged with attachments, as upstream does (a Nano-Forged planet is legendary).
+  // Nano-Forge and Terraform judge planets with their attachments, as upstream's
+  // AttachToPlanet.tsx does (a Nano-Forged planet is legendary); the purge cards
+  // get the raw planets, which purgeTargets judges with attachments itself.
   const list = applyAllPlanetAttachments(Object.values(planets).filter((p): p is Planet => !!p), attachments);
   const ocean = (p: Planet) => p.attributes.includes("ocean"), station = (p: Planet) => p.attributes.includes("space-station");
   const purge = played === "Stellar Converter" || played === "Conventions of War Abandoned";
