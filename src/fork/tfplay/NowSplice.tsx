@@ -43,6 +43,9 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
   const puttingBack = putting && !!current && untaken.length > 0 && !revealing;
   // The put-back list closes once nothing is left to put back, so it doesn't reopen by itself after the next reveal.
   useEffect(() => { if (!untaken.length) setPutting(false); }, [untaken.length]);
+  // "Done turning cards up" goes away with the last card, so turning that card up also ends revealing
+  // (otherwise "Put a card back" never shows until the sheet is reopened).
+  useEffect(() => { if (!toReveal) setRevealing(false); }, [toReveal]);
   const kingTechs = current ? [getAntimatterForFaction(current), getWavelengthForFaction(current)].filter((id) => !factions[current]?.techs?.[id]) : [];
   // The toast sits behind this sheet, so the newest change in the splice can be undone here.
   const log = useActionLog();
