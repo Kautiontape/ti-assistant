@@ -37,7 +37,7 @@ import { PhotoReminder, PhotosCard, PhotoSheet } from "./Photos";
 import { MessagesCard, MessagesSheet } from "../dms/DmSheets";
 import { NotesCard, NotesSheet } from "../notes/NotesSheet";
 import { SeatPanel } from "../notes/SeatPanel";
-import { seatHeaders, useSeatKey } from "../notes/seatClient";
+import { seatHeaders, useSeatKey, useSeatMap } from "../notes/seatClient";
 import { TechTreeSheet } from "./TechTreeSheet";
 import { FrontierSheet } from "./Frontier";
 import { OfflineBanner } from "./Offline";
@@ -416,10 +416,13 @@ function DeviceSheet({ close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & De
   const order = useOrderedFactionIds("SPEAKER");
   const [theme, setTheme] = useTheme();
   const seatKey = useSeatKey(ctx.gameId, ctx.seat); // claims nothing: picking a seat only sets focus; the panel's confirm claims
+  // Which seats are set up on this phone or another (asked again after a claim, join or release); nothing when offline.
+  const seatMap = useSeatMap(ctx.gameId, `${ctx.seat ?? ""}|${seatKey.status}`, !seatKey.busy && seatKey.status !== "checking");
+  const setUpOn = (id: string) => (seatMap?.[id] === "this" ? "set up on this phone" : seatMap?.[id] === "other" ? "set up on another phone" : undefined);
   return (
     <KitSheet title="This device" close={close}>
       <Choices label="Whose phone is this?" value={ctx.seat ?? "watching"} onChange={(v) => setSeat(v === "watching" ? undefined : v as FactionId)}
-        options={[...order.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small /> })), { value: "watching", label: "Nobody's: just watching" }]} />
+        options={[...order.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small />, note: setUpOn(id) })), { value: "watching", label: "Nobody's: just watching" }]} />
       <p className={kit.sub}>Your seat decides what this phone leads with and whose private notes it can read. It doesn't limit what you can do.</p>
       {ctx.seat ? <SeatPanel seatKey={seatKey} short={short} seat={ctx.seat} onReleased={() => setSeat(undefined)} /> : null}
       <div className={kit.section}>

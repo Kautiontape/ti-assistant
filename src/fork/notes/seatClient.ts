@@ -205,3 +205,32 @@ export function useSeatKey(gameId: string, seat: Optional<string>) {
   }, [act, gameId]);
   return { ...st, retry, claim, join, newPin, release };
 }
+
+// Which seats are set up, for the seat picker: "this" for a seat a key on this
+// phone opens (its key, or one set aside on it), "other" for a seat set up on
+// another phone, nothing for a free seat. Only the server's answer counts:
+// undefined while it is unknown or can't be had, so the picker never guesses.
+// Asks again whenever `refresh` changes. Reads only; it never moves a key.
+export type SeatMap = Record<string, "this" | "other">;
+export function useSeatMap(gameId: string, refresh: string, enabled = true): Optional<SeatMap> {
+  const [map, setMap] = useState<SeatMap>();
+  useEffect(() => {
+    if (!enabled) return; // mid-check or mid-action: keep the last answer, ask once it settles
+    let dead = false;
+    (async () => {
+      const info = await seatInfo(gameId, getSeatKey(gameId));
+      if (dead) return;
+      if (!info) return setMap(undefined);
+      const aside = info.claimed.flatMap((f) => { const k = f === info.faction ? undefined : getAside(gameId, f); return k ? [[f, k] as const] : []; });
+      const probes = await Promise.all(aside.map(async ([f, k]) => ({ f, info: await seatInfo(gameId, k) })));
+      if (dead) return;
+      if (probes.some((p) => !p.info)) return setMap(undefined); // a failed probe is unknown, not "another phone"
+      const mine = new Set([info.faction, ...probes.filter((p) => p.info?.faction === p.f).map((p) => p.f)]);
+      const next: SeatMap = {};
+      for (const f of info.claimed) next[f] = mine.has(f) ? "this" : "other";
+      setMap(next);
+    })();
+    return () => { dead = true; };
+  }, [gameId, refresh, enabled]);
+  return map;
+}

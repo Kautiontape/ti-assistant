@@ -43,6 +43,9 @@ exactly the same. It just has no notes.
 `GET /api/fork/seat/<gameId>` returns `{ faction, claimed }`: the seat this phone's key
 opens (or `null`) and which seats have been set up on any phone (nothing else about them).
 The phone uses `claimed` to tell a free seat (the confirm) from a taken one (the PIN box).
+The "Whose phone is this?" picker marks each set-up seat "set up on this phone" (a key on
+this phone opens it) or "set up on another phone", and shows no marks when the server can't
+be reached.
 
 The server code is `src/fork/server/seats.ts`; state is `forkPrivate/<gameId>.seats`
 (`{ [factionId]: { keyHash, pinHash, claimedAt, moreKeyHashes? } }`). Routes read the key
