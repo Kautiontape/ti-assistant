@@ -26,7 +26,14 @@ bucket is private, and the app's routes read it back.
   ends the game (seam S9), and by the daily cron (`/api/fork/export`, cron
   header only, blocked by nginx) for every game changed since its last export.
   A game is saved within a day of any change, long before its 30 days run out.
-  `forkPrivate/<gameId>.exportedUpdate` remembers what was exported. A finished
+  `forkPrivate/<gameId>.exportedUpdateTime` remembers what was exported: the
+  game document's `updateTime`, which Firestore sets, not the game's
+  `lastUpdate`, which is the phone's clock (one phone set ahead would otherwise
+  block later exports, and one set back would drop the game from the daily job).
+  The daily job looks at every game (they expire, so there are few) and
+  compares the two. Exports run one at a time per game, whoever asks; a request
+  that arrives during one runs it once more afterwards, so an older file can't
+  land last and be marked fresh. A finished
   game's direct messages go in only once they are open to every seat (10 minutes
   after the end, `DM_OPEN_GRACE_MS`, assumed; Shawn may change it), so it exports
   again then (a timer in `afterUpdate.ts`, the daily job or a download, whichever
@@ -34,7 +41,7 @@ bucket is private, and the app's routes read it back.
   `exportedMessages` remembers whether the file holds them
   (docs/ktn/seats-and-notes.md, "The export"). Adding or
   deleting a photo doesn't save the game, so the photo routes call
-  `photosChanged`: it sets `exportedUpdate: -1`, so the daily job (or the
+  `photosChanged`: it sets `exportedUpdateTime: -1`, so the daily job (or the
   next download) picks the game up, and a finished game (phase END) exports
   again at once.
 - **Downloading the export** (`/api/fork/download/<gameId>`, the Table tab's

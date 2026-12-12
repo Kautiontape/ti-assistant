@@ -12,16 +12,6 @@ import { exportPath, getBucket, storageReady, validGameId } from "../../../../..
 // /api/fork/export: nginx blocks that prefix, which is the daily job's.
 const no = { "Cache-Control": "no-store" };
 const missing = () => NextResponse.json({ error: "There's no export for this game yet." }, { status: 404, headers: no });
-// One export at a time per game, however many phones tap at once.
-const exporting = new Map<string, Promise<unknown>>();
-function exportOnce(gameId: string) {
-  let p = exporting.get(gameId);
-  if (!p) {
-    p = exportGame(gameId).finally(() => exporting.delete(gameId));
-    exporting.set(gameId, p);
-  }
-  return p;
-}
 
 export async function GET(req: Request, { params }: { params: Promise<{ gameId: string }> }) {
   const { gameId } = await params;
@@ -32,7 +22,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ gameId: 
   // holds messages the game closed again; others wait for the daily job.
   if (end && (end.ended || end.priv.exportedMessages)) {
     const [exists] = await file.exists();
-    if (!exists || exportStale(end)) await exportOnce(gameId);
+    if (!exists || exportStale(end)) await exportGame(gameId); // one at a time per game, however many phones tap at once
   }
   let data: Buffer;
   try {

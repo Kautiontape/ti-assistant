@@ -29,7 +29,7 @@ export type GamePrivate = {
   discord?: DiscordState;
   exportedAt?: number;
   seats?: Record<string, SeatRecord>; // factionId -> who holds the seat (seats.ts); hashes only
-  exportedUpdate?: number; // the game's lastUpdate when it was exported
+  exportedUpdateTime?: number; // the game document's server updateTime (ms) the last export read; -1 after a photo change
   exportedMessages?: boolean; // the last export holds the direct messages
   endedAt?: number; // server time the game was first seen over; unset while it isn't (endState in messages.ts)
 };
