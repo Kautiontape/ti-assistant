@@ -19,7 +19,7 @@ import { Button, Choices, kit, RowAction, Rows, Sheet as KitSheet } from "../ui/
 // its handler looks the id up with English data, so a display name records nothing
 // outside English. RESEARCH, RELIC and the follow-ups are keyed by that id.
 const normalise = (name: string) => name.replace(/\./g, "").replace(/,/g, "").replace(/ Ω/g, "");
-const RESEARCH = new Set(["Plagiarize", "Focused Research", "Enigmatic Device", "UNITDSGNFLAYESH"]);
+const RESEARCH = new Set(["Focused Research", "Enigmatic Device"]);
 const RELIC = new Set(["Gain Relic", "Black Market Forgery", "Hesh and Prit", "Fabrication", "Create", "Forge Legend"]);
 
 interface Usable { id: string; name: string; description: string; group: string; faded?: boolean }

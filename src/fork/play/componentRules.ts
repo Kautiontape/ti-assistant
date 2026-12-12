@@ -46,3 +46,27 @@ export function latviniaTechs(researchable: Tech[], researchedThisTurn: Optional
   const offered = researchable.filter((t) => t.prereqs.length === 0).sort((a, b) => a.name.localeCompare(b.name));
   return { researched, offered };
 }
+
+// Plagiarize (Plagiarize.tsx): a technology another player has that isn't a
+// faction technology, the player lacks and hasn't researched this turn; out of
+// the researchable ones (TechResearchSection's list, gained without
+// prerequisites), by name.
+export function plagiarizeTechs(researchable: Tech[], factions: Partial<Record<FactionId, Faction>>, techs: Partial<Record<TechId, Tech>>, factionId: FactionId, researchedThisTurn: TechId[]): Tech[] {
+  const faction = factions[factionId];
+  if (!faction) return [];
+  const possible = new Set<TechId>();
+  for (const other of Object.values(factions)) {
+    for (const id of Object.keys(other?.techs ?? {}) as TechId[]) {
+      const tech = techs[id];
+      if (!tech || tech.faction) continue;
+      if (hasTech(other, tech) && !hasTech(faction, tech) && !researchedThisTurn.includes(id)) possible.add(id);
+    }
+  }
+  return researchable.filter((t) => possible.has(t.id)).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// UNIT.DSGN.FLAYESH (ComponentAction.tsx): any researchable technology but a
+// faction technology or unit upgrade, gained without prerequisites, by name.
+export function flayeshTechs(researchable: Tech[]): Tech[] {
+  return researchable.filter((t) => !t.faction && t.type !== "UPGRADE").sort((a, b) => a.name.localeCompare(b.name));
+}

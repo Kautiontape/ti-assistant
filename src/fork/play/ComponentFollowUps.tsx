@@ -4,7 +4,7 @@
 // ComponentActions/*.tsx). Each records with upstream's own events; some only
 // show what the card gives (trade goods aren't tracked).
 import { useState } from "react";
-import { useActionLog, useAttachments, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
+import { useActionCards, useActionLog, useAttachments, useComponents, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { getLogEntries, getResearchedTechs } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
@@ -15,8 +15,8 @@ import { Optional } from "../../util/types/types";
 import { Dannel, PlanetaryRigs, Transpose, Unravel } from "./ComponentMore";
 import ExecutiveOrder from "./ExecutiveOrder";
 import { MapTileFollowUp, MAP_TILE_COMPONENTS } from "./MapTiles";
-import { CardControls, PeaceAccords } from "./NowCards";
-import { purgeTargets, visionariaCopies } from "./componentRules";
+import { CardControls, PeaceAccords, researchableTechs } from "./NowCards";
+import { flayeshTechs, plagiarizeTechs, purgeTargets, visionariaCopies } from "./componentRules";
 import { TfComponentFollowUp, TF_COMPONENTS } from "../tfplay/TfComponents";
 import type { Ctx } from "./ui";
 import { Button, CardTag, Chip, Choices, kit, RowAction, RowLink, Rows } from "../ui/kit";
@@ -27,6 +27,7 @@ export const FOLLOW_UPS = new Set([
   "Stellar Converter", "Conventions of War Abandoned", "Nano-Forge", "Terraform", "Z'eu",
   "Overrule", "Mathis Mathinus", "Sins of the Father", "Strategize", "The Silver Flame", "Executive Order",
   "Planetary Rigs", "Dannel of the Tenth", "Blessing of the Yin", "Unravel", "Transpose", "Riftwalker Meian", "Changing the Ways",
+  "Plagiarize", "UNITDSGNFLAYESH",
   ...MAP_TILE_COMPONENTS,
   ...TF_COMPONENTS,
 ]);
@@ -36,7 +37,7 @@ export const FOLLOW_UPS = new Set([
 const NEEDS: Record<string, AppSection> = {
   "Industrial Initiative": "PLANETS", "Mining Initiative": "PLANETS",
   "Share Knowledge": "TECHS", "Divert Funding": "TECHS", "Visionaria Select": "TECHS", "Ta Zern (Deepwrought)": "TECHS",
-  "Planetary Rigs": "PLANETS",
+  "Planetary Rigs": "PLANETS", "Plagiarize": "TECHS", "UNITDSGNFLAYESH": "TECHS",
   "Stellar Converter": "PLANETS", "Conventions of War Abandoned": "PLANETS", "Nano-Forge": "PLANETS", "Terraform": "PLANETS",
 };
 
@@ -48,6 +49,8 @@ export function ComponentFollowUp({ played, active, ctx }: { played: string; act
       return <Gains played={played} active={active} ctx={ctx} />;
     case "Share Knowledge": case "Divert Funding": case "Visionaria Select": case "Vaults of the Heir": case "Ta Zern (Deepwrought)":
       return <TechFollowUp played={played} active={active} ctx={ctx} />;
+    case "Plagiarize": case "UNITDSGNFLAYESH":
+      return <TechGain played={played} active={active} ctx={ctx} />;
     case "Stellar Converter": case "Conventions of War Abandoned": case "Nano-Forge": case "Terraform":
       return <PlanetFollowUp played={played} active={active} ctx={ctx} />;
     case "Z'eu":
@@ -181,6 +184,36 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
         <RowAction key={t.id} verb="Purge" disabled={w.pending} title={t.name} onClick={() => w.write([Events.PurgeTechEvent(t.id)], `${t.name} was purged (Ta Zern)`, active)} />
       ))}
     </Rows>
+  );
+}
+
+// Plagiarize / UNIT.DSGN.FLAYESH: gain 1 technology, ignoring prerequisites
+// (TechResearchSection with gain, numTechs 1): this turn's gain can be taken
+// back; until then, the technologies the card allows.
+function TechGain({ played, active, ctx }: { played: string; active: FactionId; ctx: Ctx }) {
+  const { factions, short, w } = ctx;
+  const techs = useTechs();
+  const components = useComponents();
+  const actionCards = useActionCards();
+  const currentTurn = useCurrentTurn();
+  const [q, setQ] = useState("");
+  const title = components[played]?.name ?? actionCards[played as ActionCardId]?.name ?? played;
+  const researched = getResearchedTechs(currentTurn, active);
+  const researchable = researchableTechs(currentTurn, techs, factions[active], factions);
+  const list = played === "Plagiarize" ? plagiarizeTechs(researchable, factions, techs, active, researched) : flayeshTechs(researchable);
+  const shown = list.filter((t) => !q || t.name.toLowerCase().includes(q.toLowerCase()));
+  const name = (t: TechId) => techs[t]?.name ?? t;
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      {!researched.length && list.length > 8 ? <input className={kit.search} type="search" placeholder="Find a technology" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Find a technology for ${title}`} /> : null}
+      <Rows label={researched.length ? title : `${title}: gain a technology`}>
+        {researched.map((t) => <RowAction key={t} verb="Take back" disabled={w.pending} title={`Gained ${name(t)}`}
+          onClick={() => w.write([Events.RemoveTechEvent(active, t)], `${short(active)} took back ${name(t)}`, active)} />)}
+        {!researched.length ? shown.map((t) => <RowAction key={t.id} verb="Gain" disabled={w.pending} title={t.name}
+          onClick={() => w.write([Events.AddTechEvent(active, t.id)], `${short(active)} gained ${t.name} (${title})`, active)} />) : null}
+      </Rows>
+      {!researched.length && !list.length ? <p className={kit.sub} style={{ margin: 0 }}>No technology to gain.</p> : null}
+    </div>
   );
 }
 
