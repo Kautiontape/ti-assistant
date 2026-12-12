@@ -24,8 +24,10 @@ bucket is private, and the app's routes read it back.
   25 megapixels (`photos.ts`, sharp's `limitInputPixels`). Anyone who can change the game can add or delete a photo.
   The server takes at most two uploads at once and asks the rest to try
   again. Listing and deleting photos need the game; once it has expired the
-  files stay in the bucket and only the export points to them. Photo posts to
-  Discord are skipped while 4 are already waiting.
+  files stay in the bucket and only the export points to them. At most 4 photo
+  posts per game wait in memory for Discord; past that the photo's id waits
+  in `forkPrivate` and its post is made from the bucket once the game's
+  earlier posts are done (or on the next save).
 - **Exports** (`src/fork/server/exportGame.ts`): written after the save that
   ends the game (seam S9), and by the daily cron (`/api/fork/export`, cron
   header only, blocked by nginx) for every game changed since its last export.
