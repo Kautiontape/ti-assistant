@@ -232,10 +232,14 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
   );
 }
 
+// A player the app says can't vote still counts once a vote is recorded for them
+// (someone let them vote anyway).
+const counts = (d: AgendaData, ctx: Ctx, id: FactionId) => canVote(d, ctx, id) || d.votes.has(id);
+
 export function VotesCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order: FactionId[] }) {
   const { factions, short, open } = ctx;
   const tally = computeVotes(d.agenda, d.currentTurn, d.numFactions, d.repGov);
-  const eligible = order.filter((id) => canVote(d, ctx, id));
+  const eligible = order.filter((id) => counts(d, ctx, id));
   const next = eligible.find((id) => !d.votes.has(id));
   return (
     <section className={kit.card} aria-label="Votes">
@@ -250,7 +254,7 @@ export function VotesCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order: F
           const v = d.votes.get(id);
           const can = canVote(d, ctx, id);
           return (
-            <RowLink key={id} disabled={!can} onClick={() => open({ kind: "vote", faction: id })} label={`${short(id)}: vote`}
+            <RowLink key={id} onClick={() => open({ kind: "vote", faction: id })} label={`${short(id)}: vote`}
               title={<Chip faction={id} factions={factions} short={short} small />}
               end={v ? <Tag tone="done">{v.target === "Abstain" || !v.votes ? "Abstained" : `${voteTotal(d, id, v.votes, v.extraVotes ?? 0, playedBonuses(d, id))} · ${outcomeLabel(d, ctx, v.target)}`}</Tag>
                 : !can ? "Can't vote" : id === next ? <Tag tone="now">Up next</Tag> : "Waiting"} />
@@ -271,7 +275,7 @@ export function ResolveCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order:
   const { short, open, w, seat } = ctx;
   const tally = computeVotes(d.agenda, d.currentTurn, d.numFactions, d.repGov);
   const leaders = leadersOf(tally);
-  const waiting = order.filter((id) => canVote(d, ctx, id) && !d.votes.has(id)).length;
+  const waiting = order.filter((id) => counts(d, ctx, id) && !d.votes.has(id)).length;
   const status = !leaders.length ? "No votes yet" : leaders.length > 1 ? `Tied: ${leaders.map((t) => outcomeLabel(d, ctx, t)).join(", ")}` : `Leading: ${outcomeLabel(d, ctx, leaders[0])} with ${tally[leaders[0]!]}`;
   return (
     <section className={kit.card} aria-label="Resolve">
@@ -288,14 +292,26 @@ export function ResolveCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order:
 
 export function AgendaSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kind: "agenda" | "vote" | "resolve" }>; close: () => void; ctx: Ctx }) {
   const d = useAgendaData();
+  // "Let them vote anyway": on this device only, not saved (upstream's overrideVotingBlock).
+  const [allowed, setAllowed] = useState<Optional<FactionId>>();
   if (sheet.kind === "agenda") return <RevealAgendaSheet d={d} as={sheet.as} close={close} ctx={ctx} />;
   if (sheet.kind === "vote") {
     const can = canVote(d, ctx, sheet.faction);
+    // A vote already recorded means someone let them vote: changing it needs no override.
+    const voting = can || d.votes.has(sheet.faction) || allowed === sheet.faction;
     return (
       <KitSheet title={`${ctx.short(sheet.faction)} votes`} close={close}>
         {sheet.faction !== ctx.seat ? <p className={kit.sub}>You're voting for {ctx.short(sheet.faction)}. It's logged as you, for them.</p> : null}
         {d.votes.has(sheet.faction) ? <p className={kit.sub}>This replaces their vote.</p> : null}
-        {can && d.agenda ? <VoteForm d={d} ctx={ctx} faction={sheet.faction} onDone={close} /> : <p className={kit.sub}>{ctx.short(sheet.faction)} can't vote on this agenda.</p>}
+        {voting && d.agenda ? <VoteForm d={d} ctx={ctx} faction={sheet.faction} onDone={close} /> : (
+          <>
+            <div className={kit.line} style={{ flexWrap: "wrap", gap: 8 }}>
+              <p className={kit.sub}>{ctx.short(sheet.faction)} can't vote on this agenda.</p>
+              {d.agenda ? <Button onClick={() => setAllowed(sheet.faction)}>Let them vote anyway</Button> : null}
+            </div>
+            {d.agenda ? <p className={kit.sub}>For when the app has it wrong: Xxcha's commander lets Nekro vote, or a rider or Political Secret was recorded by mistake.</p> : null}
+          </>
+        )}
       </KitSheet>
     );
   }
