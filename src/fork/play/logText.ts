@@ -159,6 +159,10 @@ export function imperialPoints(log: LogEntry[], subject: (e: LogEntry) => Factio
   return out;
 }
 
+// A log line with the Imperial point it scored (imperialPoints), which upstream logs nowhere else.
+export const withImperial = (line: string | null, scored: boolean): string | null =>
+  line && scored ? `${line} and scored an Imperial point (Mecatol Rex)` : line;
+
 export interface ManualPoints { vps: number; round: number; reason?: string }
 
 // The round each of a faction's point sources came, oldest first: objectives by id

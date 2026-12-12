@@ -9,7 +9,8 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useMessages } from "../dms/useMessages";
 import { getSeatKey } from "../notes/seatClient";
 import type { Line } from "../dms/model";
-import { actorOf, combats as combatsOf, fmtDuration, sentence, subjectOf, turnOwners, type Combat, type NameOf } from "./logic";
+import { actorOf, combats as combatsOf, fmtDuration, sentence, type Combat, type NameOf } from "./logic";
+import { actorNote, withImperial } from "./logText";
 import { photoCaption, usePhotos, type Photo } from "./Photos";
 import { PHASE_HEADINGS, replayTimeline, roundHeading, type ReplayItem } from "./replayTimeline";
 import type { Ctx } from "./ui";
@@ -25,7 +26,7 @@ type Show = "all" | "extras";
 type Section = { round: number; groups: { phase: string; key: string; items: Item[] }[] };
 // What every row needs, kept the same object until the players or the game change,
 // so a row only redraws when its own entry does.
-type View = { gameId: string; factions: Ctx["factions"]; short: NameOf; isFaction: (id: string) => boolean };
+type View = { gameId: string; factions: Ctx["factions"]; short: NameOf; isFaction: (id: string) => boolean; imperial: Ctx["imperial"] };
 const NONE: Line[] = [];
 
 const keyOf = (item: Item, k: number) =>
@@ -43,7 +44,7 @@ function useSame<T>(value: T): T {
 }
 
 export function ReplaySheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
-  const { gameId, factions } = ctx;
+  const { gameId, factions, subject, imperial } = ctx;
   const log = useActionLog();
   const state = useGameState();
   const photos = useSame(usePhotos(gameId).photos);
@@ -68,9 +69,8 @@ export function ReplaySheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
     gameId, factions,
     short: (id) => (id ? factions[id as FactionId]?.shortname ?? id : "Someone"),
     isFaction: (id) => !!factions[id as FactionId],
-  }), [gameId, factions]);
-  // Whose each log line is, as PlayApp's subject: the turn it fell in counts.
-  const owners = useMemo(() => turnOwners(log, state.activeplayer, state.phase), [log, state.activeplayer, state.phase]);
+    imperial,
+  }), [gameId, factions, imperial]);
 
   const timeline = useMemo(() => replayTimeline<Entry>({
     log, combats: combatsOf(log), photos, dms,
@@ -128,7 +128,7 @@ export function ReplaySheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
                         <div className={s.phaseHead}><h4>{PHASE_HEADINGS[g.phase] ?? g.phase}</h4></div>
                         <ul className={s.items}>
                           {g.items.map((item, k) => (
-                            <Row key={keyOf(item, k)} item={item} view={view} who={item.kind === "log" ? subjectOf(item.entry, owners.get(item.entry)) : undefined}
+                            <Row key={keyOf(item, k)} item={item} view={view} who={item.kind === "log" ? subject(item.entry) : undefined}
                               full={item.kind === "photo" && open.has(item.photo.id)} toggle={toggle} />
                           ))}
                         </ul>
@@ -159,14 +159,13 @@ const Row = memo(function Row({ item, view, who, full, toggle }: { item: Item; v
 });
 
 // As the log's feed (FeedRow in PlayApp.tsx): who, what, and who did it for them.
+// `who` is PlayApp's subject (ctx.subject), so a row's owner matches the Log tab's.
 function LogItem({ e, who, view }: { e: Entry; who: Optional<FactionId>; view: View }) {
-  const { factions, short, isFaction } = view;
-  const text = sentence(e, short, isFaction);
+  const { factions, short, isFaction, imperial } = view;
+  const text = withImperial(sentence(e, short, isFaction), imperial.has(e));
   if (!text) return null;
-  const actor = actorOf(e);
   const capital = /^[A-Z]/.test(text);
-  const by = actor?.as && actor.seat ? `${short(actor.seat)} did this for ${short(actor.as)}${actor.table ? " on the shared screen" : ""}`
-    : actor?.table ? "On the shared screen" : null;
+  const by = actorNote(actorOf(e), who, short, text);
   return (
     <li className={s.log}>
       {who ? <Swatch faction={who} color={factions[who]?.color} small /> : <span />}

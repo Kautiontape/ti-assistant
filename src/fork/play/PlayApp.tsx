@@ -10,7 +10,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
 import { actorOf, checksAndBalancesTargets, claimablePlanets, fmtDuration, groupKey, newestGroup, roundsOf, sentence, subjectOf, turnOwners } from "./logic";
-import { actorNote, entryKeys, imperialPoints, phaseDurations, placesOf } from "./logText";
+import { actorNote, entryKeys, imperialPoints, phaseDurations, placesOf, withImperial } from "./logText";
 import { ActionLog, Optional } from "../../util/types/types";
 import styles from "./play.module.scss";
 import { useWrite } from "./useWrite";
@@ -105,10 +105,7 @@ export default function PlayApp() {
   const subject = useMemo(() => (e: ActionLogEntry<GameUpdateData>) => subjectOf(e, owners.get(e) ?? places.get(e)?.owner), [owners, places]);
   // Imperial picks that scored a point: upstream gives it without a log line of its own.
   const imperial = useMemo(() => imperialPoints(log, subject), [log, subject]);
-  const line = (e: ActionLogEntry<GameUpdateData>) => {
-    const s = sentence(e, short, isFaction);
-    return s && imperial.has(e) ? `${s} and scored an Imperial point (Mecatol Rex)` : s;
-  };
+  const line = (e: ActionLogEntry<GameUpdateData>) => withImperial(sentence(e, short, isFaction), imperial.has(e));
   useRegisterTfNames(); // log and Undo text use card names, not ids (tfall)
   const describe = (entries: ActionLog) => {
     const parts = [...entries].reverse().map((e) => {
