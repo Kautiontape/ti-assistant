@@ -42,7 +42,10 @@ export async function readJson(req: Request, max = 64 * 1024): Promise<ReadJson>
   try {
     const text = new TextDecoder().decode(bytes);
     if (!text.trim()) return { ok: false, res: unreadable() };
-    return { ok: true, body: JSON.parse(text) };
+    // Every caller reads fields off an object: null, a number or an array isn't one.
+    const body: unknown = JSON.parse(text);
+    if (typeof body !== "object" || body === null || Array.isArray(body)) return { ok: false, res: unreadable() };
+    return { ok: true, body };
   } catch {
     return { ok: false, res: unreadable() };
   }
