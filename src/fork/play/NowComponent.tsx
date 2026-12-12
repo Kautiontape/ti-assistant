@@ -207,12 +207,14 @@ export function RelicSheet({ faction, planet, close, ctx }: { faction: FactionId
   const planets = usePlanets();
   const techs = useTechs();
   const currentTurn = useCurrentTurn();
+  // A second relic this turn (Frontier, Vaults, Gain Relic after another): the list stays one tap away.
+  const [another, setAnother] = useState(false);
   const list = Object.values(relics).filter((r): r is Relic => !!r && !r.owner).sort((a, b) => a.name.localeCompare(b.name));
   // The relic gained this turn, as upstream's GainRelic selects it; only when it's this player's.
   const gainedId = getGainedRelic(currentTurn, planet);
   const gained = gainedId && relics[gainedId]?.owner === faction ? relics[gainedId] : undefined;
-  const latvinia = gained?.id === "Book of Latvinia" && ctx.tracks("TECHS")
-    ? latviniaTechs(researchableTechs(currentTurn, techs, ctx.factions[faction], ctx.factions), getResearchedTechs(currentTurn, faction).map((t) => techs[t]))
+  const latvinia = gained?.id === "Book of Latvinia" && (ctx.tracks("TECHS") || faction === "Nekro Virus")
+    ? latviniaTechs(researchableTechs(currentTurn, techs, ctx.factions[faction], ctx.factions), getResearchedTechs(currentTurn, faction).map((t) => techs[t]), faction)
     : undefined;
   return (
     <KitSheet title={`${short(faction)} gains a relic`} close={close}>
@@ -223,35 +225,43 @@ export function RelicSheet({ faction, planet, close, ctx }: { faction: FactionId
             <RowAction verb="Take back" disabled={w.pending} title={gained.name} detail={gained.description}
               onClick={() => w.write([Events.LoseRelicEvent(faction, gained.id)], `${short(faction)} took back ${gained.name}`, faction)} />
           </Rows>
+          {!planet && !another ? <Button kind="quiet" onClick={() => setAnother(true)}>Gain another relic</Button> : null}
           {latvinia ? (
             <>
               <p className={kit.eyebrow}><span>Book of Latvinia: research 2 technologies without prerequisites</span></p>
-              <Rows label="Book of Latvinia">
-                {latvinia.researched.map((t) => <RowAction key={t.id} verb="Take back" disabled={w.pending} title={`Researched ${t.name}`}
-                  onClick={() => w.write([Events.RemoveTechEvent(faction, t.id)], `${short(faction)} took back ${t.name}`, faction)} />)}
-                {latvinia.offered.map((t) => <RowAction key={t.id} verb="Research" disabled={w.pending} title={t.name}
-                  onClick={() => w.write([Events.AddTechEvent(faction, t.id)], `${short(faction)} researched ${t.name} (Book of Latvinia)`, faction)} />)}
-              </Rows>
+              {latvinia.tokens ? <p className={kit.sub}>Nekro gains {latvinia.tokens} command tokens instead of researching.</p> : null}
+              {latvinia.researched.length || latvinia.offered.length ? (
+                <Rows label="Book of Latvinia">
+                  {latvinia.researched.map((t) => <RowAction key={t.id} verb="Take back" disabled={w.pending} title={`Researched ${t.name}`}
+                    onClick={() => w.write([Events.RemoveTechEvent(faction, t.id)], `${short(faction)} took back ${t.name}`, faction)} />)}
+                  {latvinia.offered.map((t) => <RowAction key={t.id} verb="Research" disabled={w.pending} title={t.name}
+                    onClick={() => w.write([Events.AddTechEvent(faction, t.id)], `${short(faction)} researched ${t.name} (Book of Latvinia)`, faction)} />)}
+                </Rows>
+              ) : null}
+              {!latvinia.tokens && latvinia.researched.length < 2 && !latvinia.offered.length ? <p className={kit.sub}>No technology left without prerequisites.</p> : null}
             </>
           ) : null}
         </>
-      ) : (
+      ) : null}
+      {!gained || another ? (
         <>
           <p className={kit.sub}>{planet ? `${planets[planet]?.name ?? planet} gives a relic the first time it's taken. ` : ""}Draw the top relic, then find it here.</p>
           {list.length ? (
-            <Rows>
+            <Rows label="Relics">
               {list.map((r) => (
                 <RowAction key={r.id} verb="Gain" disabled={w.pending} title={r.name} detail={r.description}
                   onClick={async () => {
+                    if (!(await w.write([Events.GainRelicEvent(faction, r.id, planet)], `${short(faction)} gained ${r.name}`, faction))) return;
                     // Book of Latvinia's 2 technologies are researched here, so the sheet stays open.
-                    if (await w.write([Events.GainRelicEvent(faction, r.id, planet)], `${short(faction)} gained ${r.name}`, faction) && r.id !== "Book of Latvinia") close();
+                    if (r.id !== "Book of Latvinia") close();
+                    else setAnother(false);
                   }} />
               ))}
             </Rows>
           ) : <p className={kit.sub}>Every relic has an owner.</p>}
           {planet ? <Button kind="secondary" block onClick={close}>No relic</Button> : null}
         </>
-      )}
+      ) : null}
     </KitSheet>
   );
 }

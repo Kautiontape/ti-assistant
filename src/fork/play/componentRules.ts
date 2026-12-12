@@ -39,12 +39,14 @@ export function purgeTargets(planets: Partial<Record<PlanetId, Planet>>, attachm
 
 // Book of Latvinia (GainRelic.tsx's TechResearchSection, numTechs 2, only techs
 // without prerequisites): the ones researched this turn, and while fewer than 2,
-// the researchable ones without prerequisites, by name.
-export function latviniaTechs(researchable: Tech[], researchedThisTurn: Optional<Tech>[]): { researched: Tech[]; offered: Tech[] } {
+// the researchable ones without prerequisites, by name. Nekro Virus researches
+// nothing and gains 3 command tokens per tech instead (gain is false there).
+export function latviniaTechs(researchable: Tech[], researchedThisTurn: Optional<Tech>[], factionId: FactionId): { researched: Tech[]; offered: Tech[]; tokens: number } {
+  if (factionId === "Nekro Virus") return { researched: [], offered: [], tokens: 6 };
   const researched = researchedThisTurn.filter((t): t is Tech => !!t && t.prereqs.length === 0);
-  if (researched.length >= 2) return { researched, offered: [] };
+  if (researched.length >= 2) return { researched, offered: [], tokens: 0 };
   const offered = researchable.filter((t) => t.prereqs.length === 0).sort((a, b) => a.name.localeCompare(b.name));
-  return { researched, offered };
+  return { researched, offered, tokens: 0 };
 }
 
 // Plagiarize (Plagiarize.tsx): a technology another player has that isn't a
