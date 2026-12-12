@@ -91,7 +91,10 @@ talk over the table in public, and only secrets go to a DM.
   `app/api/fork/messages/[gameId]/route.ts`.
 - **The export:** the permanent copy (`exportGame.ts`) includes a `messages` list only when
   the game is in END, so a game exported mid-way never carries DMs. A finished game exports
-  when it ends and again if it changes, so its DMs are in the permanent file from then on.
+  when it ends and again if it changes (a photo too), so its DMs are in the permanent file
+  from then on. Downloading it in the app (`/api/fork/download/<gameId>`, Table tab, "Download
+  the export") keeps the list only for a phone whose seat key opens a seat in the game, the
+  same rule as "All messages"; anyone else gets the file without it.
 
 ## What is private, and what is not
 

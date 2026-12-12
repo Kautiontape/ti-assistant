@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { canEditGame } from "../../../../../server/util/fetch";
 import { postPhoto } from "../../../../../src/fork/server/discord";
+import { photosChanged } from "../../../../../src/fork/server/exportGame";
 import { makePhotos, MAX_UPLOAD_BYTES, newPhotoId, NotAPhoto } from "../../../../../src/fork/server/photos";
 import { listPhotos, MAX_PHOTOS, PhotoMeta, savePhoto, storageReady, validGameId } from "../../../../../src/fork/server/storage";
 import { getFirestoreAdmin } from "../../../../../src/util/server";
@@ -52,6 +53,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ gameId:
     if (!meta.by) delete meta.by;
     await savePhoto(gameId, meta, full, thumb);
     postPhoto(gameId, meta, full).catch((e) => console.log(`discord photo: ${gameId}`, e));
+    photosChanged(gameId).catch((e) => console.log(`export after photo: ${gameId}`, e));
     return NextResponse.json({ photo: meta });
   } catch (e) {
     if (e instanceof NotAPhoto) return NextResponse.json({ error: e.message }, { status: 415 });

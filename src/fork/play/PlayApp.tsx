@@ -37,7 +37,7 @@ import { PhotoReminder, PhotosCard, PhotoSheet } from "./Photos";
 import { MessagesCard, MessagesSheet } from "../dms/DmSheets";
 import { NotesCard, NotesSheet } from "../notes/NotesSheet";
 import { SeatPanel } from "../notes/SeatPanel";
-import { useSeatKey } from "../notes/seatClient";
+import { seatHeaders, useSeatKey } from "../notes/seatClient";
 import { TechTreeSheet } from "./TechTreeSheet";
 import { FrontierSheet } from "./Frontier";
 import { OfflineBanner } from "./Offline";
@@ -289,6 +289,34 @@ function Recent({ log, onLog, ...ctx }: Ctx & { log: ActionLog; onLog: () => voi
   );
 }
 
+// The permanent export (app/api/fork/download/[gameId]), only once the game is over.
+// Fetched rather than linked so the seat key goes along: a phone with a seat gets the messages in it.
+function ExportRow({ gameId }: { gameId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await fetch(`/api/fork/download/${gameId}`, { headers: seatHeaders(gameId), cache: "no-store" });
+      if (!r.ok) throw new Error(`export ${r.status}`);
+      const url = URL.createObjectURL(await r.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: `ti-export-${gameId}.json` });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <RowAction onClick={save} verb="Save" disabled={busy} title="Download the export" detail="The permanent copy: the game, its log, the photo list and, on a phone with a seat, the messages" />
+      {failed ? <p className={kit.sub} role="alert" style={{ padding: "8px 6px" }}>The export isn't ready. Try again in a minute.</p> : null}
+    </>
+  );
+}
+
 function TableTab(ctx: Ctx) {
   const { factions, short, open } = ctx;
   const rows = useRace(factions);
@@ -323,6 +351,7 @@ function TableTab(ctx: Ctx) {
       <Rows flush>
         <RowLink onClick={() => open({ kind: "results" })} title="How the game went" detail="Points and technology by round, the map by round, time per player" />
         <RowLink href={`/api/${ctx.gameId}/download`} download={`ti-game-${ctx.gameId}.json`} title="Download the game" detail="The setup, timers and full log as a JSON file" />
+        {state.phase === "END" ? <ExportRow gameId={ctx.gameId} /> : null}
       </Rows>
     </section>
     <PhotosCard ctx={ctx} />

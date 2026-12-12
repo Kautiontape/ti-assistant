@@ -44,6 +44,17 @@ export async function exportGame(gameId: string) {
   return true;
 }
 
+// A board photo added or deleted changes the export's photo list but not the
+// game's lastUpdate, so nothing else would notice. A finished game re-exports
+// now; any other waits for the daily job. Marked stale first either way, so a
+// failed export is retried by the next download or daily run.
+export async function photosChanged(gameId: string) {
+  const game = await (await getFirestoreAdmin()).collection("games").doc(gameId).get();
+  if (!game.exists) return;
+  await writePrivate(gameId, { exportedUpdate: -1 });
+  if (game.get("state.phase") === "END") await exportGame(gameId);
+}
+
 // Games changed since their last export (or never exported). The daily job
 // runs this, so a game is saved within a day of its last change. It looks back
 // 25 days (games expire after 30), so a few days with the job or the bucket

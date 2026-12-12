@@ -26,7 +26,22 @@ bucket is private, and the app's routes read it back.
   ends the game (seam S9), and by the daily cron (`/api/fork/export`, cron
   header only, blocked by nginx) for every game changed since its last export.
   A game is saved within a day of any change, long before its 30 days run out.
-  `forkPrivate/<gameId>.exportedUpdate` remembers what was exported.
+  `forkPrivate/<gameId>.exportedUpdate` remembers what was exported. Adding or
+  deleting a photo doesn't save the game, so the photo routes call
+  `photosChanged`: it sets `exportedUpdate: -1`, so the daily job (or the
+  next download) picks the game up, and a finished game (phase END) exports
+  again at once.
+- **Downloading the export** (`/api/fork/download/<gameId>`, the Table tab's
+  "Download the export" row, shown once the game is over): the file from the
+  bucket, exported first if the game is over and its file is missing or older
+  than the game's last change (one export at a time per game, however many
+  phones ask). It isn't under `/api/fork/export` because nginx blocks that
+  whole prefix, which belongs to the daily job. 404 when storage is off or
+  there's no export yet. The `messages` list (direct messages, only ever in a finished game's
+  export) is removed unless the game is over and the request's `X-Seat-Key`
+  opens a seat in it, the same rule as the "All messages" view
+  (docs/ktn/seats-and-notes.md). The row fetches the file with the phone's
+  seat key rather than linking to it, since a link can't send that header.
 
 **To turn it on in production:** create the default bucket in the Firebase
 console (Storage, Get started, a US region such as us-east1), then set
