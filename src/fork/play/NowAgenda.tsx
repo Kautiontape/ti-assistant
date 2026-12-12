@@ -2,7 +2,7 @@
 // Now, agenda phase: reveal, start voting, vote (capped at what's available),
 // resolve, twice, then the next round. Vote counts, outcomes and the tally come
 // from upstream's VoteBlock and AgendaPhase; laws' effects stay on the board.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { computeVotes } from "../../../app/[locale]/game/[gameId]/main/phase/agenda/AgendaPhase";
 import { getTargets } from "../../components/VoteBlock/VoteBlock";
 import { getActionCardTargets, getPlayedRiders } from "../../util/actionLog";
@@ -184,9 +184,13 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
   const manual = eo || (!ctx.tracks("PLANETS") && !d.repGov);
   const [have, setHave] = useState(avail);
   const max = eo ? have : avail;
-  const [n, setN] = useState(before?.votes ? Math.min(before.votes, max) : max);
+  // A vote over what's available stays as cast (the app's count can be wrong).
+  const [n, setN] = useState(before?.votes || max);
   // Once a new count is saved, the vote starts from all of it.
-  useEffect(() => { if (manual && !eo) { setHave(avail); setN(avail); } }, [manual, eo, avail]);
+  // Only when the count changes, so a recorded vote reopened from the Votes list keeps its count
+  // (comparing with the last count, not a first-run flag, also holds under Strict Mode's double effects).
+  const lastAvail = useRef(avail);
+  useEffect(() => { if (manual && !eo && lastAvail.current !== avail) { setHave(avail); setN(avail); } lastAvail.current = avail; }, [manual, eo, avail]);
   const [q, setQ] = useState("");
   // Extra votes: bonus cards (played with the vote) and any others by hand.
   const played = playedBonuses(d, faction);
@@ -221,7 +225,7 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
       {manual ? (
         <div className={kit.section} role="group" aria-label="Votes available">
           <p className={kit.label}>Votes {faction === seat ? "you have" : `${short(faction)} has`}</p>
-          <Stepper value={have} min={0} max={99} less="One fewer vote available" more="One more vote available" onChange={(v) => { setHave(v); if (eo) setN(n === have ? v : Math.min(n, v)); }} />
+          <Stepper value={have} min={0} max={99} less="One fewer vote available" more="One more vote available" onChange={(v) => { setHave(v); if (eo) setN(n === have ? v : n > have ? n : Math.min(n, v)); }} />
           {!eo && have !== max ? (
             <Button block disabled={w.pending} onClick={async () => {
               await w.write([Events.ManualVoteUpdateEvent(faction, have - max)], `${short(faction)} has ${have} vote${s(have)} available`, faction);
@@ -233,7 +237,14 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
       <Choices label="For which outcome?" value={target} onChange={setTarget}
         options={shown.map((t) => ({ value: t.id, label: ctx.isFaction(t.id) ? <Chip faction={t.id as FactionId} factions={factions} short={short} small player={false} /> : label(t.id) }))} />
       <p className={kit.label}>How many votes?</p>
-      <Stepper value={n} min={0} max={max} less="One fewer vote" more="One more vote" onChange={setN} />
+      {/* Upstream's softMax: going over what's available warns but isn't blocked (an attachment or planet not entered). */}
+      <Stepper value={n} min={0} max={99} less="One fewer vote" more="One more vote" onChange={setN} />
+      {n > max ? (
+        <p className={kit.sub} role="note">
+          {eo ? `${n} is more than the ${max} vote${s(max)} set above.`
+            : `${n} is more than the ${max} vote${s(max)} ${faction === seat ? "you have" : `${short(faction)} has`} available. Cast them anyway if the app has it wrong.`}
+        </p>
+      ) : null}
       <Switch label="Extra votes" detail="Distinguished Councilor, Predictive Intelligence, Bribery and the like" checked={showExtra} onChange={setShowExtra} />
       {showExtra ? (
         <div className={kit.section} role="group" aria-label="Extra votes">
