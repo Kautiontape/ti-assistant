@@ -3,7 +3,7 @@
 // (abilities) or the Splice edict (any type, every player). Cards are turned
 // face up at the table; this records which, then who takes each in pick order.
 // Upstream's version is src/components/Splice/SpliceModal.tsx.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Optional } from "../../util/types/types";
 import { useActionLog, useCurrentTurn, useGenomes, useTechs } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
@@ -41,6 +41,8 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
   // Face-up cards nobody has taken yet; upstream lets any of them go back (HIDE_TF_CARD deletes its REVEAL_TF_CARD).
   const untaken = s.revealed.filter((id) => !s.takenBy[id]);
   const puttingBack = putting && !!current && untaken.length > 0 && !revealing;
+  // The put-back list closes once nothing is left to put back, so it doesn't reopen by itself after the next reveal.
+  useEffect(() => { if (!untaken.length) setPutting(false); }, [untaken.length]);
   const kingTechs = current ? [getAntimatterForFaction(current), getWavelengthForFaction(current)].filter((id) => !factions[current]?.techs?.[id]) : [];
   // The toast sits behind this sheet, so the newest change in the splice can be undone here.
   const log = useActionLog();
@@ -117,7 +119,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
         <Rows>
           {s.revealed.filter((id) => !s.takenBy[id]).map((id) => {
             return current ? (
-              <RowAction key={id} verb={takeVerb} disabled={w.pending || s.revealed.length < total}
+              <RowAction key={id} verb={takeVerb} disabled={w.pending || s.revealed.length < total || puttingBack}
                 onClick={() => w.write([Events.GainTFCardEvent(current, cardEvent(type, id))], `${short(current)} took ${name(type, id)} in the splice`, current)}
                 title={byType[type][id]?.name ?? id} detail={s.revealed.length < total ? "Turn the rest face up first" : undefined} />
             ) : <RowAction key={id} verb="Not taken" disabled onClick={() => {}} title={byType[type][id]?.name ?? id} />;
