@@ -10,7 +10,8 @@ import { hasTech } from "../../util/api/techs";
 import { Events } from "../../util/api/events";
 import { outcomeString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
-import { bonusOffered, fmtDuration, VOTE_BONUSES, votingOrder } from "./logic";
+import type { Seen } from "./useWrite";
+import { bonusOffered, fmtDuration, riderPayoutText, ridersPaid, VOTE_BONUSES, votingOrder } from "./logic";
 import { useAgendaTimes } from "./Clock";
 import { BeforeVotingRows, DictatePolicyRows, ResolveFollowUps, StartOfAgendaRows } from "./AgendaCards";
 import { available, canVote, outcomeLabel, playedBonuses, remainingVotes, useAgendaData, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
@@ -71,7 +72,9 @@ export default function NowAgenda(ctx: Ctx) {
   }
 
   const order = votingOrder(factions, speaker, getActionCardTargets(d.currentTurn, "Hack Election").length > 0);
-  const who = helping ?? seat;
+  // A shared screen ("Always show actions") leads with whoever votes next, as strategy and action lead with whoever is up.
+  const upNext = ctx.table && !helping ? order.find((id) => !d.votes.has(id) && canVote(d, ctx, id)) : undefined;
+  const who = helping ?? upNext ?? seat;
   return (
     <>
       <AgendaCard d={d} agendaNum={agendaNum} ctx={ctx} />
@@ -89,8 +92,8 @@ export default function NowAgenda(ctx: Ctx) {
       ) : (
         <>
           {who && !d.votes.has(who) && canVote(d, ctx, who) ? (
-            <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label="Your vote">
-              <VoteForm d={d} ctx={ctx} faction={who} />
+            <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label={upNext && upNext !== seat ? `Up next: ${short(upNext)} votes` : "Your vote"}>
+              <VoteForm key={who} d={d} ctx={ctx} faction={who} />
             </section>
           ) : null}
           <VotesCard d={d} ctx={ctx} order={order} />
@@ -173,6 +176,9 @@ export function CovertOutcomes({ d, ctx }: { d: AgendaData; ctx: Ctx }) {
 // The vote itself: outcome, then how many, capped at what's available.
 export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx; faction: FactionId; onDone?: () => void }) {
   const { short, w, seat, factions } = ctx;
+  // The vote as the form showed it when it opened: another phone's vote since then refuses this one.
+  // After a failed save the form follows the live vote: a lost answer may have saved it, and a refusal was said.
+  const [opened, setOpened] = useState<Optional<Seen>>(w.seen);
   const avail = available(d, ctx, faction);
   // Executive Order votes in the action phase; upstream always asks for the votes each player has there (VotingColumn's manualVotes), and doesn't save them.
   const eo = d.state.phase !== "AGENDA";
@@ -217,7 +223,8 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
     });
     const sum = voteTotal(d, faction, votes, votes ? extraVotes : 0, keep);
     const text = votes ? `${short(faction)} cast ${sum} vote${s(sum)} for ${label(t)}` : `${short(faction)} abstained`;
-    if (await w.write([...plays, Events.CastVotesEvent(faction, votes, votes ? extraVotes : 0, t)], text, faction)) onDone?.();
+    if (await w.write([...plays, Events.CastVotesEvent(faction, votes, votes ? extraVotes : 0, t)], text, faction, opened)) onDone?.();
+    else setOpened(undefined);
   };
   return (
     <>
@@ -397,6 +404,17 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
   const choices = leaders.length ? leaders
     : getTargets(d.ballot, ctx.factions, d.strategyCards, d.planets, d.agendas, d.objectives, d.options, d.intl).map((t) => t.id).filter((t) => t !== "Abstain");
   const [pick, setPick] = useState<Optional<string>>(leaders.length === 1 ? leaders[0] : undefined);
+  // The sheet follows the live votes: if the leaders change while it is open, the pick
+  // follows them (a clear winner, or the speaker chooses again) and the sheet says so.
+  const leadKey = [...leaders].sort().join("|");
+  const [seenLead, setSeenLead] = useState(leadKey);
+  // Against the leaders at open, so a store reset after a failed save (a blink of no votes) doesn't say "changed".
+  const [openLead] = useState(leadKey);
+  const changed = leadKey !== openLead;
+  if (seenLead !== leadKey) {
+    setSeenLead(leadKey);
+    setPick(leaders.length === 1 ? leaders[0] : pick && leaders.includes(pick) ? pick : undefined);
+  }
   // Covert Legislation: the speaker shows the hidden agenda, and it resolves with the vote.
   const [hidden, setHidden] = useState<Optional<AgendaId>>(d.subAgenda);
   const [q, setQ] = useState("");
@@ -407,16 +425,17 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
     .sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved) || a.name.localeCompare(b.name));
   const hiddenName = hidden ? d.agendas[hidden]?.name ?? hidden : undefined;
   const ready = !!pick && (!d.covert || !!hidden);
-  // A Politics Rider on the winning outcome makes its player speaker; upstream does
-  // it on resolve, so say so before and after (it changes who reveals next).
-  const newSpeaker = pick ? getPlayedRiders(d.currentTurn).find((r) => r.rider === "Politics Rider" && r.outcome === pick)?.faction : undefined;
-  const speakerNote = newSpeaker ? `; ${ctx.short(newSpeaker)} becomes speaker (Politics Rider)` : "";
+  // The riders on the winning outcome pay out on resolve (upstream adds the Imperial Rider's point and
+  // the Politics Rider's speaker itself): say each payout before and after, and in the log line.
+  const paid = pick ? ridersPaid(getPlayedRiders(d.currentTurn), pick) : [];
+  const payouts = riderPayoutText(paid, ctx.short);
+  const speakerNote = payouts ? `; ${payouts}` : "";
   const resolve = async () => {
     if (!pick || !ready) return;
     const events: GameUpdateData[] = [
       ...(tie ? [Events.SpeakerTieBreakEvent(pick)] : []),
       ...(d.covert && hidden && hidden !== d.subAgenda ? [Events.SelectSubAgendaEvent(hidden)] : []),
-      Events.ResolveAgendaEvent(agenda.id, pick),
+      paid.length ? (() => { const r = Events.ResolveAgendaEvent(agenda.id, pick); return { ...r, event: { ...r.event, paid } } as GameUpdateData; })() : Events.ResolveAgendaEvent(agenda.id, pick),
     ];
     const label = (d.covert ? `${agenda.name} (${hiddenName}): ${outcomeLabel(d, ctx, pick)}` : `${agenda.name}: ${outcomeLabel(d, ctx, pick)}`) + speakerNote;
     if (await w.write(events, label, as)) close();
@@ -425,6 +444,7 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
     ? `${outcomeLabel(d, ctx, pick)} is elected: ${name}?` : pick === "For" ? `${name} passes?` : `${name} is voted down?`;
   return (
     <KitSheet title={`Resolve ${agenda.name}`} close={close}>
+      {changed ? <p className={kit.confirm} role="status">The votes changed while this was open: {!leaders.length ? "nobody has votes now" : leaders.length > 1 ? `now tied between ${leaders.map((t) => outcomeLabel(d, ctx, t)).join(" and ")}` : `${outcomeLabel(d, ctx, leaders[0])} leads with ${tally[leaders[0]!]}`}. Check the outcome before you confirm.</p> : null}
       {tie ? <p className={kit.sub}>{leaders.length ? "The vote is tied." : "Nobody voted."} The speaker chooses the outcome.</p> : null}
       <Choices label="Outcome" hideLabel={!tie} value={pick} onChange={setPick}
         options={choices.map((t) => ({ value: t, label: outcomeLabel(d, ctx, t), note: tally[t] ? `${tally[t]} votes` : undefined }))} />
@@ -439,7 +459,7 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
       {pick && ready ? <ResolveFollowUps d={d} ctx={ctx} agendaId={d.covert ? hidden : agenda.id} outcome={pick} /> : null}
       {pick && ready ? (
         <>
-          <p className={kit.confirm}>{passes(d.covert ? hiddenName ?? agenda.name : agenda.name)}{newSpeaker ? ` ${ctx.short(newSpeaker)} becomes speaker (Politics Rider).` : ""}</p>
+          <p className={kit.confirm}>{passes(d.covert ? hiddenName ?? agenda.name : agenda.name)}{payouts ? ` ${payouts}.` : ""}</p>
           <Button kind="primary" size="tall" block disabled={w.pending} onClick={resolve}>Confirm</Button>
         </>
       ) : null}

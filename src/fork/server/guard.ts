@@ -7,6 +7,7 @@ import "server-only";
 import type { DocumentData, DocumentReference, Transaction } from "firebase-admin/firestore";
 import { getForkHandler } from "../actions/registry";
 import { hasTarget } from "../actions/target";
+import { eventKey } from "../actions/eventKey";
 
 export type Expect = {
   phase?: Phase; // the phase this write ends or acts in
@@ -18,6 +19,8 @@ export type Expect = {
   newest?: number; // UNDO (and /play's own undos of a resolve): the server time of the entry the phone means to undo
   agendaNum?: number; // RESOLVE_AGENDA: the agenda the phone showed (1 or 2); resolving it in the agenda phase moves on to the next
   unresolved?: AgendaId; // RESOLVE_AGENDA: the phone showed this agenda not resolved yet (Executive Order doesn't move agendaNum)
+  prior?: string | null; // CAST_VOTES / PLAY_RIDER: the faction's vote (or the rider) the phone showed, as eventKey(), null for none
+  card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
 };
 
 export class ForkConflict extends Error {}
@@ -51,15 +54,30 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   const ex = (data as { expect?: Expect }).expect;
   if (!ex) return;
   const s = gameData.state;
-  const turn: ActionLogEntry<GameUpdateData>[] = gameData.actionLog ?? [];
+  const turn: ActionLogEntry<GameUpdateData>[] = gameData.actionLog ?? []; // this turn's entries, newest first
   if (ex.phase && s.phase !== ex.phase) throw new ForkConflict(`the game is in ${s.phase}, not ${ex.phase}`);
   if (ex.round !== undefined && s.round !== ex.round) throw new ForkConflict(`the game is in round ${s.round}, not ${ex.round}`);
-  if (ex.active && s.activeplayer !== ex.active) throw new ForkConflict(`${s.activeplayer} is up, not ${ex.active}`);
+  if (ex.active && s.activeplayer !== ex.active) throw new ForkConflict(ex.card ? `the turn has moved on: ${s.activeplayer} is up, not ${ex.active} with ${ex.card}` : `${s.activeplayer} is up, not ${ex.active}`);
+  if (ex.card !== undefined) {
+    // The same player can be up again (everyone else passed): the card must still be this turn's.
+    const card = turn.find((e) => e.data.action === "SELECT_ACTION")?.data as { event?: { action?: string } } | undefined;
+    if (card?.event?.action !== ex.card) throw new ForkConflict(`the turn has moved on: ${ex.card} is no longer the card in play`);
+  }
   if (ex.noAction && turn.some((e) => e.data.action === "SELECT_ACTION")) throw new ForkConflict("this turn's action is already chosen");
   if (ex.noCombat && (await combatOpen(t, gameRef, turn))) throw new ForkConflict("a combat is already open");
   if (ex.openCombat && !(await combatOpen(t, gameRef, turn))) throw new ForkConflict("no combat is open");
   if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`the game is on agenda ${s.agendaNum}, not ${ex.agendaNum}`);
   if (ex.unresolved && gameData.agendas?.[ex.unresolved]?.resolved) throw new ForkConflict(`${ex.unresolved} is already resolved`);
+  if (ex.prior !== undefined && (data.action === "CAST_VOTES" || data.action === "PLAY_RIDER")) {
+    // Two phones writing the same faction's vote (or the same rider): the one that didn't see the other's is refused.
+    const vote = data.action === "CAST_VOTES";
+    const ev = data.event as { faction?: string; rider?: string };
+    const same = (e: ActionLogEntry<GameUpdateData>) => e.data.action === data.action
+      && (vote ? (e.data.event as { faction?: string }).faction === ev.faction : (e.data.event as { rider?: string }).rider === ev.rider);
+    const now = turn.find(same); // the turn is newest first
+    const key = now ? eventKey((now.data as { event?: unknown }).event) : null;
+    if (key !== ex.prior) throw new ForkConflict(vote ? `${ev.faction}'s vote was changed on another phone just before this` : `the ${ev.rider} was changed on another phone just before this`);
+  }
   if (ex.newest !== undefined) {
     const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(1));
     const at = newest.docs[0]?.get("timestampMillis");

@@ -102,7 +102,10 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
       const n = (ev.votes ?? 0) + (ev.extraVotes ?? 0);
       return ev.votes ? `cast ${n} vote${n === 1 ? "" : "s"} for ${who(ev.target)}` : "abstained";
     }
-    case "RESOLVE_AGENDA": return `${ev.agenda}: ${who(ev.target)}${pointSuffix(e.data, name)}`;
+    case "RESOLVE_AGENDA": {
+      const paid = riderPayoutText((ev as { paid?: RiderPaid[] }).paid, who);
+      return `${ev.agenda}: ${who(ev.target)}${pointSuffix(e.data, name)}${paid ? `; ${paid}` : ""}`;
+    }
     case "REPEAL_AGENDA": return `Law repealed: ${ev.agenda}`;
     case "START_VOTING": return "Voting started";
     case "HIDE_AGENDA": return ev.veto ? `Agenda vetoed: ${ev.agenda}` : null;
@@ -572,4 +575,25 @@ export function turnElapsed(log: ActionLog, live?: number, wallNow = Date.now(),
   if (!start) return undefined;
   const clock = playClock(since, live, wallNow, paused);
   return clock.now - clock.at(start);
+}
+
+// What a winning rider pays (the rider cards' text). The app adds the Imperial Rider's point and the
+// Politics Rider's speaker itself (upstream's resolveAgenda.ts); the rest the player takes by hand.
+const RIDER_PAYOUTS: Record<string, string> = {
+  "Imperial Rider": "1 victory point (added)",
+  "Politics Rider": "becomes speaker (set) and draws 3 action cards",
+  "Trade Rider": "5 trade goods",
+  "Leadership Rider": "3 command tokens",
+  "Technology Rider": "researches 1 technology",
+  "Construction Rider": "places 1 space dock on a planet they control",
+  "Warfare Rider": "places 1 dreadnought in a system with one of their ships",
+  "Diplomacy Rider": "chooses a system with a planet they control; each other player places a command token there",
+};
+export type RiderPaid = { rider: string; faction: string };
+// The riders on the winning outcome, for the resolve's toast and its log line (RESOLVE_AGENDA's `paid`).
+export function ridersPaid(riders: { rider: string; faction?: string; outcome?: string }[], target: Optional<string>): RiderPaid[] {
+  return riders.filter((r) => r.faction && target && r.outcome === target).map((r) => ({ rider: r.rider, faction: r.faction! }));
+}
+export function riderPayoutText(paid: Optional<RiderPaid[]>, name: (id: string) => string): string {
+  return (paid ?? []).map((p) => `${name(p.faction)}'s ${p.rider} pays: ${RIDER_PAYOUTS[p.rider] ?? "see the card"}`).join("; ");
 }

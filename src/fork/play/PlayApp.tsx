@@ -118,6 +118,18 @@ export default function PlayApp() {
   const { prefs, setPrefs } = useDevicePrefs();
   const table = prefs.always;
   const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }));
+  // A sheet that acts in one phase (reveal, vote, pass…) closes when the phase or round ends,
+  // so it can't act on a phase that's over; sheets that only show or edit the game stay.
+  const phaseKey = `${state.phase}:${state.round}`;
+  const [sheetPhase, setSheetPhase] = useState(phaseKey);
+  if (sheetPhase !== phaseKey) {
+    setSheetPhase(phaseKey);
+    // Not while this phone's own write is saving: its sheet may be what moved the phase on.
+    if (sheet && !w.pending && !PHASELESS_SHEETS.has(sheet.kind)) {
+      setSheet(undefined);
+      w.setToast({ id: Date.now(), text: "The game moved on to a new phase, so the open sheet was closed." });
+    }
+  }
   useUndoKey(() => void w.undoNewest(groupKey(newestGroup(log))), log.length > 0); // Ctrl/Cmd+Z, same server check as the Log tab's Undo
   const wide = useMedia(WIDE);
   const dockInfo = wide && prefs.dock === "beside";
@@ -224,6 +236,8 @@ export default function PlayApp() {
 // Sheets about a thing rather than a step: on a wide screen they can open beside it.
 // Every sheet drawn with `dock` must be here, or its column covers the screen.
 const INFO_SHEETS = new Set<Sheet["kind"]>(["player", "techTree", "system"]);
+// Sheets that don't belong to a phase: they stay open when it changes.
+const PHASELESS_SHEETS = new Set<Sheet["kind"]>(["seat", "unlock", "notes", "messages", "law", "playerEdit", "techTree", "results", "replay", "objectives", "gameSettings", "photo", "player", "points", "system", "actionCard"]);
 
 function NotNativeYet({ phase, gameId, seat }: { phase: string; gameId: string; seat: Optional<FactionId> }) {
   return (
