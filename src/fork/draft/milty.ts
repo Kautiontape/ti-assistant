@@ -354,6 +354,17 @@ export function parseSlices(text: string): string[][] {
 const EXPANSION_NAMES: Record<string, string> = { BASE: "the base game", POK: "Prophecy of Kings", "THUNDERS EDGE": "Thunder's Edge", "DISCORDANT STARS": "Discordant Stars", "CODEX THREE": "Codex III" };
 export const MAX_SLICES = 15;
 
+// Why one tile can't go in a slice, in plain words ("Slice 2: tile 18 is
+// Mecatol Rex."); undefined when it can. `name` says where the tile is.
+export function tileProblem(id: string, systems: Record<string, DraftSystem | undefined>, expansions: string[], name: string): string | undefined {
+  const s = systems[id];
+  if (!s || !/^\d+$/.test(id)) return `${name}: there's no system tile ${id}.`;
+  if (s.type === "HOME") return `${name}: tile ${id} is a home system.`;
+  if (s.type === "MECATOL" || id === "112") return `${name}: tile ${id} is Mecatol Rex.`;
+  if ((s.type !== "BLUE" && s.type !== "RED") || NOT_DRAFTABLE.has(id)) return `${name}: tile ${id} can't go in a slice.`;
+  if (s.expansion !== "BASE" && (!expansions.includes(s.expansion) || !TILE_EXPANSIONS.includes(s.expansion))) return `${name}: tile ${id} is from ${EXPANSION_NAMES[s.expansion] ?? s.expansion}, which this draft doesn't use.`;
+}
+
 // What's wrong with hand-entered slices, in plain words; empty when they're fine.
 export function slicesProblems(slices: string[][], systems: Record<string, DraftSystem | undefined>, expansions: string[], players: number): string[] {
   const out: string[] = [];
@@ -364,12 +375,9 @@ export function slicesProblems(slices: string[][], systems: Record<string, Draft
     const name = `Slice ${i + 1}`;
     if (tiles.length !== 5) out.push(`${name} has ${tiles.length} tile${tiles.length === 1 ? "" : "s"}; each needs 5.`);
     for (const id of tiles) {
-      const s = systems[id];
-      if (!s || !/^\d+$/.test(id)) { out.push(`${name}: there's no system tile ${id}.`); continue; }
-      if (s.type === "HOME") out.push(`${name}: tile ${id} is a home system.`);
-      else if (s.type === "MECATOL" || id === "112") out.push(`${name}: tile ${id} is Mecatol Rex.`);
-      else if ((s.type !== "BLUE" && s.type !== "RED") || NOT_DRAFTABLE.has(id)) out.push(`${name}: tile ${id} can't go in a slice.`);
-      else if (s.expansion !== "BASE" && (!expansions.includes(s.expansion) || !TILE_EXPANSIONS.includes(s.expansion))) out.push(`${name}: tile ${id} is from ${EXPANSION_NAMES[s.expansion] ?? s.expansion}, which this draft doesn't use.`);
+      const problem = tileProblem(id, systems, expansions, name);
+      if (problem) out.push(problem);
+      if (!systems[id] || !/^\d+$/.test(id)) continue;
       const first = seen.get(id);
       if (first !== undefined && first !== i) out.push(`Tile ${id} is in slice ${first + 1} and slice ${i + 1}.`);
       else if (first === i) out.push(`${name} has tile ${id} twice.`);

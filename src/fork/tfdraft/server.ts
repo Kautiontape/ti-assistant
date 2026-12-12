@@ -9,13 +9,14 @@ import { POST as dataUpdate } from "../../../app/api/[gameId]/dataUpdate/route";
 import { POST as createGame } from "../../../app/api/create-game/route";
 import { getFactions } from "../../../server/data/factions";
 import { BASE_OPTIONS } from "../../../server/data/options";
+import { getSystems } from "../../../server/data/systems";
 import { getFirestoreAdmin, getIntl } from "../../util/server";
 import { KINGS } from "./cards";
 import {
   apply, cardsOf, deal, fromStored, holding, homeOptions, isTfDraft, kingOf, makePacks, maxPacks, secretFromStored, secretOptions, secretToStored, status, toStored,
   type Action, type SecretStep, type StoredTfDraft, type StoredTfSecret, type TfDraft, type TfRules, type TfSecret,
 } from "./draft";
-import { ANOMALIES } from "../draft/milty";
+import { ANOMALIES, tileProblem, type DraftSystem } from "../draft/milty";
 import { boardLayout } from "./board";
 import { arrangeFor, playerCounts, type Style } from "./layouts";
 
@@ -36,9 +37,14 @@ function checkRules(x: unknown): TfRules {
   return { cards: r.cards as TfRules["cards"], home: r.home as TfRules["home"], kings: r.kings as TfRules["kings"], keleres: r.keleres };
 }
 
+// The expansions the Twilight's Fall tile pool draws from: TF_TILES in
+// NewTfDraft.tsx (a client file, so not imported here).
+const TF_TILE_EXPANSIONS = ["POK", "THUNDERS EDGE"];
+
 // What a phone sends to make a draft. The phone generates slices and the
 // pre-dealt tiles from upstream's base data; the server checks their shape and
-// deals the cards itself, so no phone sees another's hand.
+// every tile against upstream's systems, and deals the cards itself, so no
+// phone sees another's hand.
 function checkSetup(body: Record<string, unknown>) {
   const style = body.style as Style;
   if (!["nucleus", "milty", "eq"].includes(style)) throw new TfDraftError(400, "Unknown map style.");
@@ -47,11 +53,17 @@ function checkSetup(body: Record<string, unknown>) {
   const n = players.length;
   const layout = boardLayout(style, n);
   const k = layout.slots[0]!.length;
-  const tile = (t: unknown) => typeof t === "string" && /^\d+$/.test(t);
+  const tile = (t: unknown) => typeof t === "string" && /^\d{1,4}$/.test(t);
   const slices = body.slices;
   if (!Array.isArray(slices) || slices.length < n || slices.length > n + 4 || !slices.every((s) => Array.isArray(s) && s.length === k && s.every(tile))) throw new TfDraftError(400, "The slices aren't valid.");
   const fixed = body.fixed;
   if (!Array.isArray(fixed) || fixed.length !== layout.fixed.length || !fixed.every(tile)) throw new TfDraftError(400, "The map tiles aren't valid.");
+  const systems = getSystems() as unknown as Record<string, DraftSystem>;
+  const problems = [
+    ...(slices as string[][]).flatMap((s, i) => s.map((t) => tileProblem(t, systems, TF_TILE_EXPANSIONS, `Slice ${i + 1}`))),
+    ...(fixed as string[]).map((t) => tileProblem(t, systems, TF_TILE_EXPANSIONS, "The map")),
+  ].filter((p): p is string => !!p);
+  if (problems.length) throw new TfDraftError(400, problems.slice(0, 3).join(" "));
   const all = [...(slices as string[][]).flat(), ...(fixed as string[])];
   if (new Set(all).size !== all.length) throw new TfDraftError(400, "A system is listed twice.");
   return { style, players: players as string[], slices: slices as string[][], fixed: fixed as string[] };
