@@ -5,6 +5,7 @@
 // its own pages; these point at /play.
 import QRCode from "qrcode";
 import { use, useEffect, useState } from "react";
+import { useIntl } from "react-intl";
 import { DatabaseFnsContext } from "../../context/contexts";
 import { useOptions, useViewOnly } from "../../context/dataHooks";
 import { useChangeOption } from "../../util/api/changeOption";
@@ -24,6 +25,7 @@ function useJoinUrl(gameId: string) {
 export function GameCard({ ctx }: { ctx: Ctx }) {
   const { gameId, open, w } = ctx;
   const url = useJoinUrl(gameId);
+  const { locale } = useIntl();
   const [qr, setQr] = useState("");
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -54,7 +56,11 @@ export function GameCard({ ctx }: { ctx: Ctx }) {
           <span className={kit.sub} style={{ wordBreak: "break-all", textAlign: "center" }}>{url}</span>
         </div>
       ) : null}
-      <Rows><RowLink onClick={() => open({ kind: "gameSettings" })} title="Game settings" detail="Victory points, player names and colours, Discord" /></Rows>
+      <Rows>
+        <RowLink onClick={() => open({ kind: "gameSettings" })} title="Game settings" detail="Victory points, player names and colours, Discord" />
+        {/* The start page is the site's base address (seam S8). The seat and settings stay for coming back. */}
+        <RowLink href={`/${locale}`} title="Leave this game" detail="Back to the start page: another game, or a new one" />
+      </Rows>
     </section>
   );
 }
