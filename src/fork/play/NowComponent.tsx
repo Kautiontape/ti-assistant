@@ -12,12 +12,14 @@ import { FRONTIER_COMPONENTS, FrontierRow } from "./Frontier";
 import { ComponentFollowUp, FOLLOW_UPS } from "./ComponentFollowUps";
 import { Button, kit, RowAction, Rows, Sheet as KitSheet } from "../ui/kit";
 
-// Upstream normalises names before sending them (ComponentAction.tsx, selectComponent).
+// Upstream sends the component's id, normalised (ComponentAction.tsx, selectComponent);
+// its handler looks the id up with English data, so a display name records nothing
+// outside English. RESEARCH, RELIC and the follow-ups are keyed by that id.
 const normalise = (name: string) => name.replace(/\./g, "").replace(/,/g, "").replace(/ Ω/g, "");
 const RESEARCH = new Set(["Plagiarize", "Focused Research", "Enigmatic Device", "UNITDSGNFLAYESH"]);
 const RELIC = new Set(["Gain Relic", "Black Market Forgery", "Hesh and Prit", "Fabrication", "Create", "Forge Legend"]);
 
-interface Usable { name: string; description: string; group: string; faded?: boolean }
+interface Usable { id: string; name: string; description: string; group: string; faded?: boolean }
 
 const GROUPS = ["Action cards", "Technology", "Leaders", "Relics and exploration", "Promissory notes", "Abilities and other"];
 
@@ -51,15 +53,15 @@ function useUsableComponents(factionId: FactionId, factions: Ctx["factions"]): U
     if (c.type === "BREAKTHROUGH" && c.state === "locked") continue;
     const group = c.type === "TECH" ? "Technology" : c.type === "LEADER" ? "Leaders" : c.type === "PROMISSORY" ? "Promissory notes"
       : c.type === "EXPLORATION" || c.type === "RELIC" ? "Relics and exploration" : "Abilities and other";
-    out.push({ name: c.name, description: c.description, group, faded: c.state === "exhausted" });
+    out.push({ id: c.id, name: c.name, description: c.description, group, faded: c.state === "exhausted" });
   }
   for (const r of Object.values(relics)) {
-    if (r && r.timing === "COMPONENT_ACTION" && r.owner === factionId && r.state !== "purged" && !out.some((u) => u.name === r.name)) {
-      out.push({ name: r.name, description: r.description, group: "Relics and exploration", faded: r.state === "exhausted" });
+    if (r && r.timing === "COMPONENT_ACTION" && r.owner === factionId && r.state !== "purged" && !out.some((u) => u.id === r.id)) {
+      out.push({ id: r.id, name: r.name, description: r.description, group: "Relics and exploration", faded: r.state === "exhausted" });
     }
   }
   for (const a of Object.values(actionCards)) {
-    if (a && a.timing === "COMPONENT_ACTION") out.push({ name: a.name, description: a.description, group: "Action cards", faded: a.state === "discarded" });
+    if (a && a.timing === "COMPONENT_ACTION") out.push({ id: a.id, name: a.name, description: a.description, group: "Action cards", faded: a.state === "discarded" });
   }
   return out;
 }
@@ -82,7 +84,9 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
       </Button>
     );
   }
-  const info = usable.find((u) => normalise(u.name) === played);
+  // Older games logged the display name: find those by name.
+  const info = usable.find((u) => normalise(u.id) === played) ?? usable.find((u) => normalise(u.name) === played);
+  const id = info ? normalise(info.id) : played;
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <div className={kit.line}>
@@ -91,10 +95,10 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
           onClick={() => w.write([{ action: "UNPLAY_COMPONENT", event: { name: played, factionId: active } } as unknown as GameUpdateData], `${short(active)} took back ${info?.name ?? played}`, active)}>Take it back</Button>
       </div>
       {info?.description ? <p className={kit.sub} style={{ whiteSpace: "pre-line", margin: 0 }}>{info.description}</p> : null}
-      {RESEARCH.has(played) && ctx.tracks("TECHS") ? <Button block disabled={w.pending} onClick={() => open({ kind: "research", faction: active })}>Record the technology</Button> : null}
-      {RELIC.has(played) && ctx.tracks("RELICS") ? <Button block disabled={w.pending} onClick={() => open({ kind: "relic", faction: active })}>Record the relic</Button> : null}
-      {FRONTIER_COMPONENTS.has(played) ? <Rows><FrontierRow active={active} ctx={ctx} /></Rows> : null}
-      {FOLLOW_UPS.has(played) ? <ComponentFollowUp played={played} active={active} ctx={ctx} /> : null}
+      {RESEARCH.has(id) && ctx.tracks("TECHS") ? <Button block disabled={w.pending} onClick={() => open({ kind: "research", faction: active })}>Record the technology</Button> : null}
+      {RELIC.has(id) && ctx.tracks("RELICS") ? <Button block disabled={w.pending} onClick={() => open({ kind: "relic", faction: active })}>Record the relic</Button> : null}
+      {FRONTIER_COMPONENTS.has(id) ? <Rows><FrontierRow active={active} ctx={ctx} /></Rows> : null}
+      {FOLLOW_UPS.has(id) ? <ComponentFollowUp played={id} active={active} ctx={ctx} /> : null}
     </div>
   );
 }
@@ -105,7 +109,7 @@ export function ComponentSheet({ faction, close, ctx }: { faction: FactionId; cl
   const [q, setQ] = useState("");
   const shown = usable.filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
   const play = async (u: Usable) => {
-    if (await w.write([{ action: "PLAY_COMPONENT", event: { name: normalise(u.name), factionId: faction } } as unknown as GameUpdateData], `${short(faction)} used ${u.name}`, faction)) close();
+    if (await w.write([{ action: "PLAY_COMPONENT", event: { name: normalise(u.id), factionId: faction } } as unknown as GameUpdateData], `${short(faction)} used ${u.name}`, faction)) close();
   };
   return (
     <KitSheet title={`${short(faction)}'s component action`} close={close}>
@@ -118,7 +122,7 @@ export function ComponentSheet({ faction, close, ctx }: { faction: FactionId; cl
             <p className={kit.eyebrow}><span>{g}</span></p>
             <Rows>
               {list.map((u) => (
-                <RowAction key={u.name} verb="Use" disabled={w.pending} onClick={() => play(u)} title={u.name}
+                <RowAction key={u.id} verb="Use" disabled={w.pending} onClick={() => play(u)} title={u.name}
                   detail={u.faded ? (g === "Action cards" ? "Discarded earlier" : "Exhausted") : undefined} />
               ))}
             </Rows>
