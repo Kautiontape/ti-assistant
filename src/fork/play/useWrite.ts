@@ -174,6 +174,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
   const lastId = useRef<Optional<string>>(undefined);
+  const partial = useRef<Optional<{ key: string; done: number; id: string }>>(undefined);
 
   const show = (t: Omit<Toast, "id">) => setToast({ ...t, id: Date.now() });
   const refuse = () => (locked ? locked() : show({ text: "This game has a password. Enter it to make changes.", tone: "error" }));
@@ -186,13 +187,27 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     if (busy.current) return false;
     busy.current = true;
     setPending(true);
-    const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id: `${seat ?? "nobody"}:${Date.now()}`, ...(table ? { table: true } : {}) };
+    // A retry of a tap that half-saved (same events) sends only the steps that didn't save, with the
+    // same actor, if the saved part is still the server's newest action; otherwise it starts again.
+    const key = JSON.stringify([events, label, as ?? null]);
+    let from = 0;
+    let id = `${seat ?? "nobody"}:${Date.now()}`;
+    const half = partial.current;
+    partial.current = undefined;
+    if (half && half.key === key) {
+      try {
+        if (groupKey(newestGroup(await serverNewest())) === half.id) { from = half.done; id = half.id; }
+      } catch { /* can't check: start again; expect still guards the turn-flow steps */ }
+    }
+    const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
     let ok = true;
     let conflict: Optional<string>;
-    for (const event of events) {
+    let done = from;
+    for (const event of events.slice(from)) {
       const expect = expectFor(event, state, log, agendas);
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
       if (!res.ok) { ok = false; conflict = res.conflict; break; }
+      done++;
     }
     if (ok) {
       // Some writes cancel an earlier entry instead of adding one (taking back a
@@ -205,7 +220,12 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     }
     busy.current = false;
     setPending(false);
-    if (!ok) {
+    if (!ok && done > 0) {
+      // Part of the tap saved: say which part, and let the same tap finish it.
+      partial.current = { key, done, id: actor.id };
+      const steps = (list: GameUpdateData[]) => { try { return describe(list.map((e) => ({ timestampMillis: 0, data: withActor(e, actor) })) as ActionLog); } catch { return `${list.length} step${list.length === 1 ? "" : "s"}`; } };
+      show({ text: `Only partly saved: ${label}. Saved: ${steps(events.slice(0, done))}. Not saved: ${steps(events.slice(done))}${conflict ? ` (${conflict})` : ""}. Tap it again to save the rest; the saved part won't be repeated.`, tone: "error" });
+    } else if (!ok) {
       show({ text: conflict
         ? `Not saved: ${label}. The game changed first (${conflict}). Check the screen, then try again if it still applies.`
         : `Not saved: ${label}. Someone may have just done it, or the connection dropped; check and try again.`, tone: "error" });
