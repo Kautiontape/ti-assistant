@@ -4,7 +4,7 @@
 // ComponentActions/*.tsx). Each records with upstream's own events; some only
 // show what the card gives (trade goods aren't tracked).
 import { useState } from "react";
-import { useActionLog, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
+import { useActionLog, useAttachments, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { getLogEntries, getResearchedTechs } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
@@ -72,10 +72,11 @@ export function ComponentFollowUp({ played, active, ctx }: { played: string; act
 // What the card gives that isn't tracked, worked out as upstream does.
 function Gains({ played, active, ctx }: { played: string; active: FactionId; ctx: Ctx }) {
   const planets = usePlanets();
+  const attachments = useAttachments();
   const log = useActionLog();
   const speaker = useGameState().speaker;
   const f = ctx.factions[active];
-  const mine = applyAllPlanetAttachments(Object.values(planets).filter((p): p is Planet => !!p && p.owner === active), {});
+  const mine = applyAllPlanetAttachments(Object.values(planets).filter((p): p is Planet => !!p && p.owner === active), attachments);
   let text = "";
   if (played === "Dynamis Core") text = `Gain ${(f?.commodities ?? 0) + 2 + mine.filter((p) => p.attributes.includes("space-station")).length} trade goods (commodities + 2 + space stations).`;
   if (played === "Industrial Initiative") text = `Gain ${mine.filter((p) => p.types.includes("INDUSTRIAL")).length} trade goods (one per industrial planet).`;
