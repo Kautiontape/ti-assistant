@@ -52,6 +52,8 @@ function useUsableComponents(factionId: FactionId, factions: Ctx["factions"]): U
     if (c.type === "PLANET" && planets[c.id as PlanetId]?.owner !== factionId) continue;
     if (c.type === "EVENT" && "requiresTech" in c && c.requiresTech && !hasTech(faction, techs[c.requiresTech])) continue;
     if (c.type === "BREAKTHROUGH" && c.state === "locked") continue;
+    // Twilight's Fall abilities, genomes and paradigms: only the player's own.
+    if (c.type === "ABILITY" && c.owner !== factionId && c.faction !== factionId) continue;
     const group = c.type === "TECH" ? "Technology" : c.type === "LEADER" ? "Leaders" : c.type === "PROMISSORY" ? "Promissory notes"
       : c.type === "EXPLORATION" || c.type === "RELIC" ? "Relics and exploration" : "Abilities and other";
     out.push({ id: c.id, name: c.name, description: c.description, group, faded: c.state === "exhausted" });
