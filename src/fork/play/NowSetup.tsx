@@ -20,7 +20,7 @@ import { Optional } from "../../util/types/types";
 import { rapidMobilizationPlanets, rapidMobilizationTechs, startingTechChoices } from "./logic";
 import { ResearchList } from "./NowCards";
 import type { Ctx } from "./ui";
-import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
+import { Button, Chip, Choices, kit, More, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import { TfSetupFactions } from "../tfplay/TfSetupFactions";
 
 const TECH_TYPE: Record<string, string> = { GREEN: "Biotic", BLUE: "Propulsion", YELLOW: "Cybernetic", RED: "Warfare", UPGRADE: "Unit upgrade" };
@@ -106,13 +106,12 @@ export default function NowSetup(ctx: Ctx) {
       <section className={kit.card} aria-label="Setup">
         <p className={kit.eyebrow}><span>Setup</span></p>
         <h2 className={kit.title}>Set up the game</h2>
-        <details>
-          <summary className={kit.sub} style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>On the board (not tracked)</summary>
+        <More title="On the board (not tracked)">
           <p className={kit.sub}>
             Build the galaxy and shuffle the decks. {tf ? "Everyone takes their starting units, planets and technologies." : "Everyone takes the starting units listed below, their home planets and starting technologies."}{" "}
             Each player draws 2 secret objectives and keeps 1, then the secret deck is reshuffled. Draw 5 stage I and 5 stage II objectives.
           </p>
-        </details>
+        </More>
         <MapString ctx={ctx} />
       </section>
 
@@ -153,13 +152,12 @@ export default function NowSetup(ctx: Ctx) {
       {rapid ? (
         <section className={kit.card} aria-label="Rapid Mobilization">
           <p className={kit.eyebrow}><span>Rapid Mobilization</span><span className={kit.num}>{seatFirst.length - rapidLeft.length} of {seatFirst.length}</span></p>
-          <details>
-            <summary className={kit.sub} style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>On the board (not tracked)</summary>
+          <More title="On the board (not tracked)">
             <p className={kit.sub}>
               Put The Fracture into play. Each player places 1 infantry on each planet next to their home system, then a space dock on a planet they control,
               with their flagship and 3 fighters in its system. Each player's breakthrough is already readied.
             </p>
-          </details>
+          </More>
           <Rows flush>
             {seatFirst.map((id) => {
               const r = rapidOf(id);

@@ -76,7 +76,7 @@ export default function NowAction(ctx: Ctx) {
     .filter((e) => e.data.action !== "SELECT_ACTION" && !(mine && e.data.action === "PLAY_COMPONENT"))
     .map((e) => sentence(e, short, ctx.isFaction)).filter((s): s is string => !!s);
   const select = (action: Action, label: string) => w.write([Events.SelectActionEvent(action)], label, active);
-  const actionName = selected === "Tactical" ? "Tactical action" : selected === "Component" ? "Component action" : selected ? `${selected}: primary` : null;
+  const actionName = selected === "Tactical" ? "Tactical action" : selected === "Component" ? "Component action" : selected === "Pass" ? "Passing" : selected ? `${selected}: primary` : null;
   const factionPage = `/game/${ctx.gameId}/${encodeURIComponent(active)}`;
 
   const myPrompt = isCard && seat && seat !== active
@@ -109,7 +109,7 @@ export default function NowAction(ctx: Ctx) {
           ) : (
             <>
               <h2 className={kit.title}>{actionName}</h2>
-              {steps.length ? <ul className={styles.list}>{steps.map((s, i) => <li key={i}>{s}</li>)}</ul> : CARDS_WITH_CONTROLS.has(selected) || selected === "Component" ? null : <p className={kit.sub}>Nothing recorded yet. Record what happens on the board, or just end the turn.</p>}
+              {steps.length ? <ul className={styles.list}>{steps.map((s, i) => <li key={i}>{s}</li>)}</ul> : CARDS_WITH_CONTROLS.has(selected) || selected === "Component" ? null : <p className={kit.sub}>{selected === "Pass" ? "End the turn to finish passing." : "Nothing recorded yet. Record what happens on the board, or just end the turn."}</p>}
               {isCard ? <p className={kit.sub}>{(isCard as StrategyCard).primary}</p> : null}
               {isCard ? <CardControls card={selected as StrategyCardId} active={active} ctx={ctx} /> : null}
               {selected === "Component" ? <ComponentControls active={active} ctx={ctx} /> : null}

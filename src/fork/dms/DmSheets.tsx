@@ -4,14 +4,16 @@
 // the game ends (seat key, app/api/fork/messages); never in the game, the log or
 // the replay. Nothing here limits what anyone can do in the game.
 import { useEffect, useRef, useState } from "react";
-import { useGameState } from "../../context/stateDataHooks";
 import type { Ctx } from "../play/ui";
 import { SeatPanel } from "../notes/SeatPanel";
 import { useSeatKey } from "../notes/seatClient";
 import { Button, Chip, kit, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import styles from "./dms.module.scss";
-import { DM_LIMITS, threadWith, timeline, unreadFrom, type Line } from "./model";
+import { DM_LIMITS, DM_OPEN_GRACE_MS, threadWith, timeline, unreadFrom, type Line } from "./model";
 import { useMessages } from "./useMessages";
+
+// Messages open to everyone this long after the game ends (FIX-SEAT's grace, enforced by the server).
+const GRACE_MIN = Math.round(DM_OPEN_GRACE_MS / 60_000);
 
 const stamp = (at: number) => {
   const d = new Date(at);
@@ -28,7 +30,7 @@ export function MessagesCard({ ctx }: { ctx: Ctx }) {
     <section className={kit.card} aria-label="Messages">
       <Rows flush>
         <RowLink onClick={() => ctx.open({ kind: "messages" })} title="Messages" label={dm.unread ? `Messages, ${dm.unread} new` : "Messages"}
-          detail={dm.over ? "The game is over, so everyone can read them now" : `Private between two players until the game ends`}
+          detail={dm.over ? "The game is over, so everyone can read them now" : dm.ended ? `The game is over. Everyone can read them ${GRACE_MIN} minutes after it ended` : `Private between two players until ${GRACE_MIN} minutes after the game ends`}
           end={dm.unread ? <Tag tone="now">{dm.unread} new</Tag> : undefined} />
       </Rows>
     </section>
@@ -59,7 +61,7 @@ function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat:
         : view.kind === "all" ? <AllMessages ctx={ctx} dm={dm} back={() => setView({ kind: "list" })} />
         : (
           <>
-            <p className={kit.sub}>{dm.over ? "The game is over, so everyone can read every message now." : "Only you and the other player can read a message, until the game ends. Then everyone in the game can."}</p>
+            <p className={kit.sub}>{dm.over ? "The game is over, so everyone can read every message now." : dm.ended ? `The game is over. Everyone in the game can read every message ${GRACE_MIN} minutes after it ended.` : `Only you and the other player can read a message, until ${GRACE_MIN} minutes after the game ends. Then everyone in the game can.`}</p>
             {dm.offline ? <p className={styles.bad} role="status">Couldn't reach the server. Showing what this phone last had.</p> : null}
             <Rows label="Players">
               {others.map((o) => {
@@ -89,7 +91,7 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const end = useRef<HTMLDivElement>(null);
-  const ended = useGameState().phase === "END"; // no sending once it's over, even before the messages open
+  const ended = dm.ended; // no sending once it's over, even before the messages open
   const lines = threadWith(dm.lines, seat, other);
   const newest = lines[lines.length - 1]?.at ?? 0;
   // Reading it: mark it seen when it opens and whenever something new arrives, and keep the newest in view.
@@ -105,7 +107,7 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
   return (
     <>
       <Button block onClick={back}>All players</Button>
-      <p className={kit.sub}>{dm.over ? `You and ${short(other)}. Everyone can read this now.` : `Between you and ${short(other)} only, until the game ends.`}</p>
+      <p className={kit.sub}>{dm.over ? `You and ${short(other)}. Everyone can read this now.` : `Between you and ${short(other)} only, until ${GRACE_MIN} minutes after the game ends.`}</p>
       <div className={styles.thread} role="log" aria-label={`Messages with ${short(other)}`}>
         {lines.length ? lines.map((l, i) => (
           <div key={i} className={`${styles.msg} ${l.from === seat ? styles.mine : styles.theirs}`}>

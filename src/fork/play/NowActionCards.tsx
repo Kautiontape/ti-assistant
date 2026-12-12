@@ -6,12 +6,11 @@ import { useState } from "react";
 import { useActionCards, useActionLog } from "../../context/dataHooks";
 import { Events } from "../../util/api/events";
 import { ActionLog, Optional } from "../../util/types/types";
-import { actorOf } from "./logic";
+import { actorOf, TARGET_IS_PLAYER } from "./logic";
 import type { Ctx } from "./ui";
-import { Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
+import { Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet, Switch } from "../ui/kit";
 
-// Upstream reads the target of these as the player who played them (vote tallies).
-const TARGET_IS_PLAYER = new Set(["Distinguished Councilor", "Council Preserve", "Predictive Intelligence"]);
+// TARGET_IS_PLAYER (logic.ts): cards whose target is the player who played them.
 // These need another player or a choice as the target. Assassinate Representative
 // and Ancient Burial Sites are recorded on the agenda screen (AgendaCards.tsx); the
 // rest stay on the table screen.
@@ -50,6 +49,9 @@ export function ActionCardSheet({ faction, close, ctx }: { faction?: FactionId; 
   const actionCards = useActionCards();
   const log = useActionLog();
   const [who, setWho] = useState<Optional<FactionId>>(faction ?? helping ?? seat);
+  // The player a card like Sabotage or Direct Hit was aimed at, kept in the event's target.
+  const [aiming, setAiming] = useState(false);
+  const [aimed, setAimed] = useState<Optional<FactionId>>();
   const [q, setQ] = useState("");
   const order = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => a.order - b.order).map((f) => f.id);
   const cards = Object.values(actionCards).filter((c): c is ActionCard => !!c && c.timing !== "COMPONENT_ACTION" && !NEEDS_TARGET.has(c.id))
@@ -57,14 +59,20 @@ export function ActionCardSheet({ faction, close, ctx }: { faction?: FactionId; 
     .sort((a, b) => a.name.localeCompare(b.name));
   const record = async (card: ActionCard) => {
     if (!who) return;
-    const target = TARGET_IS_PLAYER.has(card.id) ? who : "None";
-    if (await w.write([Events.PlayActionCardEvent(card.id, target)], `${short(who)} played ${card.name}`, who)) close();
+    const on = TARGET_IS_PLAYER.has(card.id) ? undefined : aimed;
+    const target = TARGET_IS_PLAYER.has(card.id) ? who : on ?? "None";
+    if (await w.write([Events.PlayActionCardEvent(card.id, target)], `${short(who)} played ${card.name}${on ? ` on ${short(on)}` : ""}`, who)) close();
   };
   const recent = who ? playedActionCards(log, who, actionCards).slice(-3).reverse().map((id) => actionCards[id as ActionCardId]?.name ?? id) : [];
   return (
     <KitSheet title="Record an action card" close={close}>
-      <Choices label="Who played it?" value={who} onChange={(v) => setWho(v as FactionId)}
+      <Choices label="Who played it?" value={who} onChange={(v) => { setWho(v as FactionId); if (v === aimed) setAimed(undefined); }}
         options={order.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small player={false} /> }))} />
+      <Switch label="Aimed at another player?" detail="So the log says who it hit" checked={aiming} onChange={(b) => { setAiming(b); if (!b) setAimed(undefined); }} />
+      {aiming ? (
+        <Choices label="Aimed at" value={aimed} onChange={(v) => setAimed(v === aimed ? undefined : (v as FactionId))}
+          options={order.filter((id) => id !== who).map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small player={false} /> }))} />
+      ) : null}
       {who && recent.length ? <p className={kit.sub}>{short(who)} played earlier: {recent.join(", ")}</p> : null}
       <input className={kit.search} type="search" placeholder="Find the card" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find the card" />
       {TIMING_GROUPS.map(([label, timings]) => {

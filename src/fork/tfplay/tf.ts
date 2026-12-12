@@ -125,6 +125,16 @@ export function gainedIn(log: ActionLog, faction: FactionId) {
   return getGainedTFCards(log).filter((e) => e.data.event.faction === faction).map((e) => ({ type: e.data.event.type as TfType, id: cardId(e.data.event) }));
 }
 
+// The unit upgrade `faction` would lose by gaining upgrade `id`: a faction keeps
+// one upgrade per unit type, so gaining another with the same unitType drops the
+// one they hold (upstream's GainTFCardHandler, src/util/model/gainTFCard.ts, prevUpgrade).
+export function replacedUpgrade(upgrades: Partial<Record<string, { id: string; name: string; owner?: FactionId; unitType?: string }>>, faction: FactionId, id: string): Optional<{ id: string; name: string; unit: string }> {
+  const unitType = upgrades[id]?.unitType;
+  if (!unitType) return;
+  const prev = Object.values(upgrades).find((u) => !!u && u.id !== id && u.owner === faction && u.unitType === unitType);
+  return prev ? { id: prev.id, name: prev.name, unit: unitType.toLowerCase() } : undefined;
+}
+
 export const ownerOf = (cards: Partial<Record<string, { owner?: FactionId }>>, id: string): Optional<FactionId> => cards[id]?.owner;
 
 // Card and edict names by id, filled by useRegisterTfNames (TfThings.tsx) so log

@@ -160,7 +160,7 @@ function PoliticsPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
           Make {short(pick)} the speaker
         </Button>
       ) : null}
-      {!chosen ? <p className={kit.sub}>Politics makes someone other than the current speaker the new speaker.</p> : null}
+      {!chosen ? <p className={kit.sub}>Politics makes someone other than the current speaker the new speaker.</p> : <p className={kit.sub}>At the table: draw 2 action cards, then look at the top 2 agendas and put each on the top or bottom of the deck.</p>}
     </div>
   );
 }
@@ -181,7 +181,7 @@ function ImperialPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
         </Button>
       ) : null}
       <p className={kit.sub}>
-        {mecatol ? `${short(active)} controls Mecatol Rex, so the Imperial point was added when Imperial was chosen.` : `${short(active)} doesn't control Mecatol Rex, so they draw a secret objective instead of the Imperial point.`}
+        {mecatol ? `${short(active)} controls Mecatol Rex, so the Imperial point was added when they played Imperial.` : `${short(active)} doesn't control Mecatol Rex, so they draw a secret objective instead of the Imperial point.`}
       </p>
     </div>
   );

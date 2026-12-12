@@ -141,6 +141,11 @@ export function RowAction({ onClick, verb, ...row }: RowProps & { onClick: () =>
   return <button type="button" className={cx(kit.rowBtn, !row.lead && kit.noLead)} disabled={row.disabled} onClick={onClick} aria-label={row.label}><RowBody {...row} mark={<span className={kit.verb}>{verb}</span>} /></button>;
 }
 
+// Opens more text in place: a row whose chevron turns down while it's open.
+export function More({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
+  return <details className={kit.more}><summary><b>{title}</b><Chevron /></summary>{children}</details>;
+}
+
 // ---------- choose ----------
 
 export type ChoiceOption<T extends string> = { value: T; label: React.ReactNode; note?: React.ReactNode; disabled?: boolean; name?: string };

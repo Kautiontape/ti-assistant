@@ -7,7 +7,7 @@ import { useActionLog, useAgendas, useAttachments, useCurrentTurn, useLeaders, u
 import { useNumFactions } from "../../context/factionDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useGameState, useSpeaker } from "../../context/stateDataHooks";
-import { getActionCardTargets, getActiveAgenda, getAllVotes, getPlayedRelic, getSelectedEligibleOutcomes, getSelectedSubAgenda } from "../../util/actionLog";
+import { getActionCardTargets, getActiveAgenda, getAllVotes, getPlayedRelic, getPlayedRiders, getPromissoryTargets, getSelectedEligibleOutcomes, getSelectedSubAgenda } from "../../util/actionLog";
 import { getCurrentPhaseLogEntries, getCurrentPhasePreviousLogEntries } from "../../util/api/actionLog";
 import { Optional } from "../../util/types/types";
 import { bonusPlayed, VOTE_BONUSES } from "./logic";
@@ -98,4 +98,19 @@ export const playedBonuses = (d: AgendaData, faction: FactionId) => VOTE_BONUSES
 export function canVote(d: AgendaData, ctx: Ctx, id: FactionId) {
   const f = ctx.factions[id];
   return !!f && canFactionVote(f, d.agendas, d.state, d.currentTurn, d.leaders);
+}
+
+// Why a player can't vote, for the Votes card (undefined when they can). Mirrors
+// upstream's canFactionVote (VoteBlock.tsx) check for check and in its order;
+// follow it if upstream changes. Xxcha's commander is covered by canVote itself.
+export function whyNoVote(d: AgendaData, ctx: Ctx, id: FactionId): Optional<string> {
+  if (canVote(d, ctx, id)) return undefined;
+  if (id === "Nekro Virus") return "Can't vote: Galactic Threat";
+  if (getPromissoryTargets(d.currentTurn, "Political Secret").includes(id)) return "Can't vote: Political Secret";
+  if (getActionCardTargets(d.currentTurn, "Assassinate Representative")[0] === id) return "Can't vote: Assassinate Representative";
+  const rider = getPlayedRiders(d.currentTurn).find((r) => r.faction === id);
+  if (rider) return `Can't vote: played ${rider.rider}`;
+  const execution = d.agendas["Public Execution"];
+  if (execution?.resolved && execution.target === id && execution.activeRound === d.state.round) return "Can't vote: Public Execution";
+  return "Can't vote";
 }

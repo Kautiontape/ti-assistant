@@ -12,7 +12,7 @@ import { getAntimatterForFaction, getWavelengthForFaction } from "../../util/tec
 import { groupKey, newestGroup } from "../play/logic";
 import type { Ctx } from "../play/ui";
 import { Button, Chip, Cite, kit, RowAction, Rows, Section, Sheet, Switch, Tag } from "../ui/kit";
-import { cardEvent, SPLICE_CARDS, spliceState, TYPE_NAMES, type SpliceState, type SpliceType } from "./tf";
+import { cardEvent, replacedUpgrade, SPLICE_CARDS, spliceState, TYPE_NAMES, type SpliceState, type SpliceType } from "./tf";
 import { THING_KIND, useTfCards } from "./TfThings";
 
 export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type: SpliceType; initiator: FactionId; allPlayers?: boolean; close: () => void; ctx: Ctx }) {
@@ -91,7 +91,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
       {!allPlayers && !started ? (
         <Section title="Who joins">
           {order.filter((id) => id !== initiator).map((id) => (
-            <Switch key={id} label={short(id)} detail="Followed the secondary (1 strategy token)" checked={s.participants.includes(id)}
+            <Switch key={id} label={short(id)} detail={s.participants.includes(id) ? "Joins: followed the secondary (1 strategy token)" : factions[id]?.secondary === "SKIPPED" ? "Skipped the secondary" : "Switch on if they follow the secondary (1 strategy token)"} checked={s.participants.includes(id)}
               onChange={(on) => w.write([on ? Events.JoinSpliceEvent(id) : Events.LeaveSpliceEvent(id)], on ? `${short(id)} joined the splice` : `${short(id)} left the splice`, id)} />
           ))}
           {type === "ABILITY" ? (
@@ -118,10 +118,13 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
         ) : null}
         <Rows>
           {s.revealed.filter((id) => !s.takenBy[id]).map((id) => {
+            // A unit upgrade replaces the picker's upgrade for the same unit (upstream keeps one each).
+            const r = current && type === "UNIT_UPGRADE" ? replacedUpgrade(byType.UNIT_UPGRADE, current, id) : undefined;
+            const wait = s.revealed.length < total ? "Turn the rest face up first" : undefined;
             return current ? (
               <RowAction key={id} verb={takeVerb} disabled={w.pending || s.revealed.length < total || puttingBack}
-                onClick={() => w.write([Events.GainTFCardEvent(current, cardEvent(type, id))], `${short(current)} took ${name(type, id)} in the splice`, current)}
-                title={byType[type][id]?.name ?? id} detail={s.revealed.length < total ? "Turn the rest face up first" : undefined} />
+                onClick={() => w.write([Events.GainTFCardEvent(current, cardEvent(type, id))], `${short(current)} took ${name(type, id)} in the splice${r ? `, replacing ${r.name}` : ""}`, current)}
+                title={byType[type][id]?.name ?? id} detail={r ? (wait ? `${wait} · replaces ${r.name}` : `Replaces ${r.name} (one ${r.unit} upgrade each)`) : wait} />
             ) : <RowAction key={id} verb="Not taken" disabled onClick={() => {}} title={byType[type][id]?.name ?? id} />;
           })}
         </Rows>

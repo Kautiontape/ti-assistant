@@ -90,7 +90,7 @@
 
   *, *::before, *::after { box-sizing: border-box; }
   button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
-  button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   @media (min-width: 1024px) and (pointer: fine) { --fs: 15px; }
   &[data-text="small"] { --fs: 14px; }
   &[data-text="normal"] { --fs: 16px; }
@@ -172,6 +172,16 @@
   .rowEnd { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: calc(var(--fs) * 0.85); white-space: nowrap; }
   .chev { width: 18px; height: 18px; flex: none; color: var(--muted); }
   .verb { color: var(--accent); font-weight: 700; font-size: calc(var(--fs) * 0.9); }
+  // More: text that opens in place, from a row whose chevron turns down while open.
+  .more > summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; margin: 0 -6px; padding: 4px 6px;
+    border-radius: 10px; cursor: pointer; list-style: none; color: var(--ink);
+    &::-webkit-details-marker { display: none; }
+    &:hover { background: var(--raise); }
+    .chev { transition: transform 0.15s; }
+  }
+  .more[open] > summary { margin-bottom: 6px; border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; }
+  .more[open] > summary .chev { transform: rotate(90deg); }
 
   // ---------- Choose: pills with a radio mark ----------
   // Sets something on this screen; never writes to the game by itself.
