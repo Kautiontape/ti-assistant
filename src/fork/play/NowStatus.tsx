@@ -47,7 +47,7 @@ export default function NowStatus(ctx: Ctx) {
   const order = useScoringOrder();
   const who = helping ?? seat;
   const revealed = revealedThisPhase(currentTurn);
-  const hideObjectives = !!options.hide?.includes("OBJECTIVES");
+  const hideObjectives = !ctx.tracks("OBJECTIVES");
   const [skipReveal, setSkipReveal] = useState(false);
   const locked = !revealed.length && !hideObjectives && !skipReveal;
   const scored = (id: FactionId) => scoredThisPhase(currentTurn, objectives, id);
