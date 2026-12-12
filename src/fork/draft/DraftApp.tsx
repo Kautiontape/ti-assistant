@@ -32,14 +32,25 @@ function useMe(id: string) {
 }
 
 export default function DraftApp({ id }: { id: string }) {
-  const { draft, missing, error } = useDraft(id);
+  const { draft, missing, error, tf } = useDraft(id);
   const { prefs } = useDevicePrefs();
+  const router = useRouter();
+  // A Twilight's Fall code typed into the Milty page goes to its own draft.
+  useEffect(() => { if (tf) router.replace(`/draft/tf/${id}`); }, [tf, id, router]);
   if (error) {
     return (
       <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}><main className={styles.main}>
         <section className={kit.card}><h2 className={kit.title}>The draft couldn't be read</h2>
           <p className={kit.sub}>The server refused to send it. On a new install this usually means the Firestore rules for drafts haven't been deployed yet (docs/ktn/ci-cd.md).</p>
           <Rows><RowLink href="/draft" title="Make or join a draft" /></Rows></section>
+      </main></div>
+    );
+  }
+  if (tf) {
+    return (
+      <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}><main className={styles.main}>
+        <section className={kit.card}><h2 className={kit.title}>{id} is a Twilight&apos;s Fall draft</h2>
+          <Rows><RowLink href={`/draft/tf/${id}`} title="Open the Twilight's Fall draft" /></Rows></section>
       </main></div>
     );
   }

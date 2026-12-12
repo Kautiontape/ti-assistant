@@ -32,6 +32,9 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default function TfDraftApp({ id }: { id: string }) {
   const { draft, missing, error, milty } = useTfDraft(id);
+  const router = useRouter();
+  // A Milty code typed into the Twilight's Fall page goes to its own draft.
+  useEffect(() => { if (milty) router.replace(`/draft/${id}`); }, [milty, id, router]);
   if (error) return <Shell><section className={kit.card}><h2 className={kit.title}>The draft couldn&apos;t be read</h2><p className={kit.sub}>The server refused to send it. On a new install this usually means the Firestore rules for drafts haven&apos;t been deployed yet (docs/ktn/ci-cd.md).</p><Rows><RowLink href="/draft/tf" title="Make or join a Twilight's Fall draft" /></Rows></section></Shell>;
   if (milty) return <Shell><section className={kit.card}><h2 className={kit.title}>{id} is a Milty draft</h2><Rows><RowLink href={`/draft/${id}`} title="Open the Milty draft" /></Rows></section></Shell>;
   if (missing) return <Shell><section className={kit.card}><h2 className={kit.title}>No draft with the code {id}</h2><Rows><RowLink href="/draft/tf" title="Make or join a Twilight's Fall draft" /></Rows></section></Shell>;
