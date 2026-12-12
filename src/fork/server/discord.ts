@@ -268,7 +268,7 @@ async function ensureThread(id: string, st: DiscordState, base: string, v: NonNu
     // Any other refusal (a 400 for too long, say) would come back on every
     // save, each rebuilding the game: stop posts until settings are saved (review NEW-SEC-5).
     if (!transient(e) && !gone(e)) {
-      st.error = "Discord refused this game's first post. Check the player names, then save the Discord settings to try again.";
+      st.error = "Discord refused this game's first post. Check the webhook and the player names, then save the Discord settings to try again.";
       await save(id, st);
     }
     throw e;
