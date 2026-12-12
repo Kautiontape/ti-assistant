@@ -29,7 +29,9 @@ export async function GET(req: Request, { params }: RouteContext<"/api/fork/tfdr
   }
 }
 
-// Claiming a seat, a pick, a secret pick, an undo, or creating the game once the draft is done
+// Claiming a seat ({action: "claim", player, pin?, newPin?, signOutOthers?}; as
+// /play's seats, only the phone that claimed it first may ask for a new PIN or
+// sign the other phones out), a pick, a secret pick, an undo, or creating the game once the draft is done
 // ({ gameId }, with discordSaved: false if the draft's Discord choice didn't save).
 export async function POST(req: Request, { params }: RouteContext<"/api/fork/tfdraft/[draftId]">) {
   const { draftId } = await params;
@@ -39,9 +41,10 @@ export async function POST(req: Request, { params }: RouteContext<"/api/fork/tfd
     const body = read.body as Record<string, unknown>;
     if (body.action === "start") return NextResponse.json(await startTfGame(draftId));
     if (body.action === "claim") {
-      const r = await claimDraftSeat(draftId, body.player, { key: seatKey(req), pin: typeof body.pin === "string" ? body.pin.slice(0, 12) : undefined, newPin: body.newPin === true, client: clientOf(req) });
+      const r = await claimDraftSeat(draftId, body.player, { key: seatKey(req), pin: typeof body.pin === "string" ? body.pin.slice(0, 12) : undefined, newPin: body.newPin === true, signOutOthers: body.signOutOthers === true, client: clientOf(req) });
       if (!r.ok) return NextResponse.json({ error: r.error, ...(r.taken ? { taken: true } : {}) }, { status: r.status });
-      return NextResponse.json({ key: r.key, ...(r.pin ? { pin: r.pin } : {}) });
+      // others: with the owner's new PIN, how many other phones are still on the seat.
+      return NextResponse.json({ key: r.key, ...(r.pin ? { pin: r.pin } : {}), ...(r.others !== undefined ? { others: r.others } : {}) });
     }
     return NextResponse.json(await changeTfDraft(draftId, body, seatKey(req)));
   } catch (e) {

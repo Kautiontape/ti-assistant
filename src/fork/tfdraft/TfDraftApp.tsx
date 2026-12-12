@@ -27,7 +27,8 @@ const SEATS = ["Seat 1", "Seat 2", "Seat 3", "Seat 4", "Seat 5", "Seat 6", "Seat
 type View = "slice" | "seat" | "pack" | "king" | "map";
 // What getting a seat's key is for: this phone's own seat, a secret pick for someone, or helping with a home pick.
 type SeatUse = "me" | "peek" | "help";
-type SheetState = { kind: "me" } | { kind: "peek"; player: number } | { kind: "join"; player: number; then: SeatUse; error?: string } | { kind: "pin"; player: number; pin: string }
+// pin: a PIN shown once; others (from the owner's new PIN) is how many other phones are on the seat, and signOut the open "Sign out other phones" confirm.
+type SheetState = { kind: "me"; error?: string } | { kind: "peek"; player: number } | { kind: "join"; player: number; then: SeatUse; error?: string } | { kind: "pin"; player: number; pin: string; others?: number; signOut?: boolean; error?: string }
   | { kind: "replace"; player: number; step: SecretStep; value: string } | { kind: "undo"; step: SecretStep; seen: number } | { kind: SnakeKind; value: number | string };
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -157,14 +158,24 @@ function Live({ d }: { d: TfDraft }) {
     if (r.ok) { proceed(sh.player, sh.then); setSheet(undefined); return; }
     setSheet({ kind: "join", ...sh, error: r.error });
   }
-  // A new PIN for this phone's seat, for another phone to join with.
+  // A new PIN for this phone's seat, for another phone to join with. Only the
+  // phone that claimed the seat first may; a phone that joined is told so here
+  // (403, not "taken": it still holds the seat).
   async function showPin(p: number) {
     setSeatBusy(true);
     const r = await claimDraftSeat(d.id, p, { newPin: true });
     setSeatBusy(false);
-    if (r.ok && r.pin) setSheet({ kind: "pin", player: p, pin: r.pin });
+    if (r.ok && r.pin) setSheet({ kind: "pin", player: p, pin: r.pin, others: r.others });
     else if (!r.ok && r.taken) { setPinText(""); setSheet({ kind: "join", player: p, then: "me" }); }
-    else api.say(r.ok ? "That didn't work. Try again." : r.error, true);
+    else setSheet({ kind: "me", error: r.ok ? "That didn't work. Try again." : r.error });
+  }
+  // The owner signs every other phone out of the seat; the new PIN shows once.
+  async function signOutOthers(p: number) {
+    setSeatBusy(true);
+    const r = await claimDraftSeat(d.id, p, { signOutOthers: true });
+    setSeatBusy(false);
+    if (r.ok && r.pin) setSheet({ kind: "pin", player: p, pin: r.pin, others: 0 });
+    else setSheet((x) => (x?.kind === "pin" ? { ...x, signOut: false, error: r.ok ? "That didn't work. Try again." : r.error } : x));
   }
   function describe(kind: SnakeKind, value: number | string) {
     return kind === "slice" ? `Slice ${Number(value) + 1}` : kind === "seat" ? SEATS[Number(value)]! : kind === "pack" ? `Pack ${Number(value) + 1}` : fname(String(value));
@@ -251,6 +262,7 @@ function Live({ d }: { d: TfDraft }) {
               {d.players.map((_, p) => p).filter((p) => hasKey(p)).map((p) => <RowAction key={p} disabled={seatBusy} onClick={() => showPin(p)} title={nameOf(p)} verb="Show a PIN" />)}
             </Rows>
           ) : null}
+          {sheet.error ? <p className={kit.sub} role="alert">{sheet.error}</p> : null}
         </Sheet>
       ) : sheet?.kind === "peek" ? (
         <Sheet title={`Pick for ${nameOf(sheet.player)}?`} close={() => setSheet(undefined)}>
@@ -270,8 +282,17 @@ function Live({ d }: { d: TfDraft }) {
       ) : sheet?.kind === "pin" ? (
         <Sheet title={`${nameOf(sheet.player)}'s PIN`} close={() => setSheet(undefined)}>
           <p className={kit.confirm} role="status">{nameOf(sheet.player)}&apos;s seat is on this phone. Its PIN is <b className={kit.num}>{sheet.pin}</b>: another phone joins this seat with it.</p>
-          <p className={kit.sub}>Anyone with it can see {nameOf(sheet.player)}&apos;s cards. For a new PIN later, tap &ldquo;You&rdquo; at the top.</p>
-          <Button kind="primary" block onClick={() => setSheet(undefined)}>Done</Button>
+          <p className={kit.sub}>It&apos;s shown once. Anyone with it can see {nameOf(sheet.player)}&apos;s cards. For a new PIN later, tap &ldquo;You&rdquo; at the top; a new PIN doesn&apos;t sign out phones that already joined.</p>
+          {(sheet.others ?? 0) > 0 && !sheet.signOut ? <Button block disabled={seatBusy} onClick={() => setSheet({ ...sheet, signOut: true, error: undefined })}>Sign out other phones</Button> : null}
+          {sheet.signOut ? (
+            <>
+              <p className={kit.confirm}>Sign out every other phone on {nameOf(sheet.player)}&apos;s seat? They&apos;ll need the new PIN to come back.</p>
+              <Button kind="primary" block disabled={seatBusy} onClick={() => signOutOthers(sheet.player)}>Sign them out</Button>
+              <Button block onClick={() => setSheet({ ...sheet, signOut: false })}>Keep them</Button>
+            </>
+          ) : null}
+          {sheet.error ? <p className={kit.sub} role="alert">{sheet.error}</p> : null}
+          {!sheet.signOut ? <Button kind="primary" block onClick={() => setSheet(undefined)}>Done</Button> : null}
         </Sheet>
       ) : sheet?.kind === "replace" ? (
         <Sheet title="Replace their pick?" close={() => setSheet(undefined)}>

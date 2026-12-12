@@ -44,27 +44,30 @@ export const seatHeaders = (id: string, player: Optional<number>): Record<string
   return k ? { "X-Seat-Key": k } : {};
 };
 
-export type SeatClaim = { ok: true; pin?: string } | { ok: false; taken?: boolean; offline?: boolean; error: string };
+// others: with a new PIN from the seat's owner, how many other phones are on the seat.
+export type SeatClaim = { ok: true; pin?: string; others?: number } | { ok: false; taken?: boolean; offline?: boolean; error: string };
+type ClaimOpts = { pin?: string; newPin?: boolean; signOutOthers?: boolean };
 
 // Claims a free seat (a key and a PIN to show once), joins a taken one with its
-// PIN, or (newPin, from a phone holding the key) makes a new PIN. Stores the key
-// it gets. A plain claim already in flight is shared, so a double-run effect
+// PIN, or, from the phone that claimed the seat first (its owner), makes a new
+// PIN (newPin; phones that joined stay in) or signs the other phones out with
+// a new PIN (signOutOthers). Stores the key it gets. A plain claim already in flight is shared, so a double-run effect
 // doesn't claim twice and lose the PIN to the second answer.
 const claiming = new Map<string, Promise<SeatClaim>>();
-export function claimDraftSeat(id: string, player: number, opts: { pin?: string; newPin?: boolean } = {}): Promise<SeatClaim> {
-  if (opts.pin || opts.newPin) return postClaim(id, player, opts);
+export function claimDraftSeat(id: string, player: number, opts: ClaimOpts = {}): Promise<SeatClaim> {
+  if (opts.pin || opts.newPin || opts.signOutOthers) return postClaim(id, player, opts);
   const k = `${id}\n${player}`;
   const p = claiming.get(k) ?? postClaim(id, player, opts).finally(() => claiming.delete(k));
   claiming.set(k, p);
   return p;
 }
-async function postClaim(id: string, player: number, opts: { pin?: string; newPin?: boolean }): Promise<SeatClaim> {
+async function postClaim(id: string, player: number, opts: ClaimOpts): Promise<SeatClaim> {
   try {
     const r = await fetch(`/api/fork/tfdraft/${id}`, { method: "POST", headers: { "Content-Type": "application/json", ...seatHeaders(id, player) }, body: JSON.stringify({ action: "claim", player, ...opts }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || typeof j.key !== "string") return { ok: false, taken: !!j.taken, error: j.error ?? "That didn't work. Try again." };
     setDraftKey(id, player, j.key);
-    return { ok: true, pin: j.pin };
+    return { ok: true, pin: j.pin, ...(typeof j.others === "number" ? { others: j.others } : {}) };
   } catch {
     return { ok: false, offline: true, error: "Couldn't reach the server." };
   }
