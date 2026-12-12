@@ -57,7 +57,7 @@ export default function NowStatus(ctx: Ctx) {
 
   return (
     <>
-      {who ? (
+      {hideObjectives ? null : who ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label="Scoring">
           {helping && helping !== seat ? <HelpBanner who={helping} short={short} stop={() => setHelping(undefined)} /> : null}
           <p className={kit.eyebrow}><span>{who === seat ? "Your scoring" : `${short(who)}'s scoring`}</span></p>
@@ -87,6 +87,7 @@ export default function NowStatus(ctx: Ctx) {
         </section>
       )}
 
+      {hideObjectives ? null : (
       <section className={kit.card} aria-label="Scoring this round">
         <p className={kit.eyebrow}><span>This round</span><span>Choose one to score for them</span></p>
         <Choices list hideLabel label="Whose scoring to show" value={who} onChange={(id) => setHelping(id === seat ? undefined : id as FactionId)}
@@ -103,6 +104,7 @@ export default function NowStatus(ctx: Ctx) {
             };
           })} />
       </section>
+      )}
 
       <section className={kit.card} aria-label="Table steps">
         <p className={kit.eyebrow}><span>Table steps</span></p>
