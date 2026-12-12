@@ -108,8 +108,8 @@ export default function NewTfDraft() {
           </ol>
 
           <p className={kit.eyebrow}><span>Draft</span></p>
-          <label className={styles.field}><span>Slices</span><Stepper value={slices} onChange={(v) => setExtra(v - n)} min={n} max={mostSlices} less="Fewer slices" more="More slices" /></label>
-          {rules.cards === "packs" ? <label className={styles.field}><span>Card packs</span><Stepper value={packCount} onChange={(v) => setPacks(v - n)} min={n} max={maxPacks(rules.keleres)} less="Fewer packs" more="More packs" /></label> : null}
+          <div className={styles.field} role="group" aria-label="Slices"><span>Slices</span><Stepper value={slices} onChange={(v) => setExtra(v - n)} min={n} max={mostSlices} less="Fewer slices" more="More slices" /></div>
+          {rules.cards === "packs" ? <div className={styles.field} role="group" aria-label="Card packs"><span>Card packs</span><Stepper value={packCount} onChange={(v) => setPacks(v - n)} min={n} max={maxPacks(rules.keleres)} less="Fewer packs" more="More packs" /></div> : null}
           <Choices label="Victory points" value={String(vp)} onChange={(v) => setVp(Number(v))} options={[10, 14].map((v) => ({ value: String(v), label: `${v} points` }))} />
           <More title="Order and seed">
             <Switch label="Keep the players' order" detail="Snake in the order above instead of a random one" checked={keepOrder} onChange={setKeepOrder} />
