@@ -426,6 +426,8 @@ export async function changeDiscord(id: string, change: { on?: boolean; events?:
       st.seenMillis = st.fromMillis = Date.now();
       delete st.pendingPhotos;
     }
+    // Nor does turning photo posts back on post the photos that waited before.
+    if (!st.events.includes("photos")) delete st.pendingPhotos;
     await save(id, st);
   });
 }
