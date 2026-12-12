@@ -5,12 +5,12 @@
 // gets Thunder's Edge. Upstream's handler (src/util/model/commitToExpedition.ts)
 // does all of that; this records who committed where, as upstream's
 // ExpeditionSelector (src/components/Expedition/) does.
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useCurrentTurn, useExpedition, useOptions, usePlanet } from "../../context/dataHooks";
+import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { getLatestExpedition, getNewOwner } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
-import styles from "./play.module.scss";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
 
@@ -109,21 +109,63 @@ function TieBreak({ tied, current, give, ctx }: { tied: FactionId[]; current: Op
   );
 }
 
-// For the Table tab: who holds each slot.
+// For the Table tab: who holds each slot. A slot recorded wrongly on an earlier
+// turn can be fixed here on any turn (gap G10), as upstream's OtherPanel allows:
+// tap it, choose who holds it or Open, confirm. Upstream's handler readies or
+// locks breakthroughs and settles Thunder's Edge as for any commit.
 export function ExpeditionCard({ ctx }: { ctx: Ctx }) {
   const on = useExpeditionOn();
   const expedition = useExpedition();
+  const [editing, setEditing] = useState<Optional<ExpeditionId>>();
   if (!on) return null;
   const taken = Object.keys(expedition).length;
   return (
     <section className={kit.card} aria-label="Expedition">
       <p className={kit.eyebrow}><span>Thunder's Edge expedition</span><span className={kit.num}>{taken} of 6</span></p>
-      <ul className={styles.list}>
+      <Rows flush>
         {EXPEDITIONS.map(([id, label]) => {
           const who: Optional<FactionId> = expedition[id];
-          return <li key={id}><span className={kit.grow}>{label}</span>{who ? <Chip faction={who} factions={ctx.factions} short={ctx.short} small player={false} /> : <span className={kit.sub}>Open</span>}</li>;
+          return (
+            <Fragment key={id}>
+              <RowLink onClick={() => setEditing(editing === id ? undefined : id)} title={label}
+                end={who ? <Chip faction={who} factions={ctx.factions} short={ctx.short} small player={false} /> : <span className={kit.sub}>Open</span>} />
+              {editing === id ? <SlotFix id={id} label={label} who={who} done={() => setEditing(undefined)} ctx={ctx} /> : null}
+            </Fragment>
+          );
         })}
-      </ul>
+      </Rows>
     </section>
+  );
+}
+
+const OPEN = "open";
+
+function SlotFix({ id, label, who, done, ctx }: { id: ExpeditionId; label: string; who: Optional<FactionId>; done: () => void; ctx: Ctx }) {
+  const { factions, short, w } = ctx;
+  const order = useOrderedFactionIds("MAP");
+  const [to, setTo] = useState<string>(who ?? OPEN);
+  const next = to === OPEN ? undefined : (to as FactionId);
+  const changed = next !== who;
+  const sentence = next
+    ? who ? `Put ${short(next)} on the ${label} slot instead of ${short(who)}?` : `Put ${short(next)} on the open ${label} slot?`
+    : `Clear the ${label} slot (${short(who)}'s)?`;
+  const fix = async () => {
+    const text = next ? `Fixed the expedition: ${short(next)} holds ${label}` : `Fixed the expedition: ${label} is open`;
+    if (await w.write([Events.CommitToExpeditionEvent(id, next)], text, next ?? who)) done();
+  };
+  return (
+    <div style={{ display: "grid", gap: 10, padding: "10px 6px 12px" }}>
+      <Choices label={`Who holds ${label}?`} value={to} onChange={setTo}
+        options={[
+          ...order.map((f) => ({ value: f as string, name: short(f), label: <Chip faction={f} factions={factions} short={short} small player={false} /> })),
+          { value: OPEN, name: "Open", label: "Open" },
+        ]} />
+      {changed ? (
+        <>
+          <p className={kit.confirm}>{sentence}</p>
+          <Button kind="primary" block disabled={w.pending} onClick={fix}>Confirm</Button>
+        </>
+      ) : null}
+    </div>
   );
 }
