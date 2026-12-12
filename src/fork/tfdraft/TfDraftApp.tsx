@@ -15,7 +15,7 @@ import { ANOMALIES, sliceStats, toPixel } from "../draft/milty";
 import { useBase } from "../draft/useDraft";
 import styles from "../play/play.module.scss";
 import { Button, Choices, cx, kit, RowAction, RowLink, Rows, Sheet, Swatch, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
-import { KELERES, PRIORITY } from "./cards";
+import { byPriority, KELERES, PRIORITY } from "./cards";
 import { holding, kingOf, presetOf, status, type SecretStep, type SnakeKind, type TfDraft } from "./draft";
 import { boardLayout } from "./board";
 import { arrangeFor, STYLE_NAMES, type Layout } from "./layouts";
@@ -73,6 +73,9 @@ function Live({ d }: { d: TfDraft }) {
   const myState = useHand(d.id, me, d.updatedAt);
   const theirState = useHand(d.id, acting !== undefined && acting !== me ? acting : undefined, d.updatedAt);
   const myHand = myState && "choose" in myState ? myState : undefined;
+  // Once the game exists the server keeps no cards (it answers 410), and all
+  // three are public: priority, home and starting units.
+  const myCards = d.gameId && me !== undefined ? [s.priority[me], s.homes[me]?.card, s.units[me]].filter((c): c is string => !!c).sort(byPriority) : myHand?.kept ?? [];
   const hand = acting === me ? myState : theirState;
   const kinds: View[] = ["slice", ...(d.style === "nucleus" ? ["seat" as const] : []), ...(d.packs.length ? ["pack" as const] : []), "king", "map"];
 
@@ -195,10 +198,10 @@ function Live({ d }: { d: TfDraft }) {
         </div>
 
         <div className={styles.col}>
-          {me !== undefined && myHand?.kept.length ? (
+          {me !== undefined && myCards.length ? (
             <section className={kit.card} aria-label="Your cards">
-              <p className={kit.eyebrow}><span>Your cards</span><span>Only on your phone until shown</span></p>
-              <ul className={styles.list}>{myHand.kept.map((c) => <li key={c}><RefCard f={c} name={fname(c)} /><span className={kit.grow} />{roleOf(me, c)}</li>)}</ul>
+              <p className={kit.eyebrow}><span>Your cards</span><span>{d.gameId ? "Everyone can see them now" : "Only on your phone until shown"}</span></p>
+              <ul className={styles.list}>{myCards.map((c) => <li key={c}><RefCard f={c} name={fname(c)} /><span className={kit.grow} />{roleOf(me, c)}</li>)}</ul>
             </section>
           ) : null}
           <section className={kit.card} aria-label="Players">

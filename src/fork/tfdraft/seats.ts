@@ -43,8 +43,8 @@ export async function claimDraftSeat(id: string, player: unknown, opts: { key?: 
     if (!snap.exists || !isTfDraft(snap.data() as { format?: string })) return { ok: false, status: 404, error: "No Twilight's Fall draft with that code." };
     const players = (snap.get("players") ?? []) as string[];
     if (player < 0 || player >= players.length) return { ok: false, status: 404, error: "There's no such seat in this draft." };
-    // The hands go once the game exists; then there is nothing private left.
-    if (!handsSnap.exists) return { ok: false, status: 409, error: "The game has been created; there are no hidden cards left." };
+    // Once the game exists only the seats' key hashes are left (startTfGame); nothing more to claim.
+    if (!handsSnap.exists || snap.get("gameId")) return { ok: false, status: 409, error: "The game has been created; there are no hidden cards left." };
     const seats = ((handsSnap.get("seats") ?? {}) as Record<string, SeatRecord>);
     const cur = seats[String(player)];
     const save = (next: Record<string, SeatRecord>) => tx.set(hands, { seats: next }, { mergeFields: ["seats"] });

@@ -7,6 +7,7 @@ import "server-only";
 // same document holds seat keys (seats.ts): a phone claims a seat for a key
 // and a PIN, as on /play, and needs that key (X-Seat-Key) to read the seat's
 // hand or make its secret and home picks. Public picks and undo stay open to anyone.
+// Once the game exists only the seats' key hashes are left in that document.
 import { randomBytes } from "node:crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { POST as dataUpdate } from "../../../app/api/[gameId]/dataUpdate/route";
@@ -24,6 +25,7 @@ import { ANOMALIES, tileProblem, type DraftSystem } from "../draft/milty";
 import { boardLayout } from "./board";
 import { arrangeFor, playerCounts, type Style } from "./layouts";
 import { seatOpens } from "./seats";
+import type { SeatRecord } from "../notes/keys";
 
 const DRAFTS = "forkDrafts";
 const PRIVATE = "private";
@@ -180,6 +182,8 @@ export async function handOf(id: string, player: number, seatKey?: string) {
     const { d, secret } = await read(tx, id);
     if (!(Number.isInteger(player) && player >= 0 && player < d.players.length)) throw new TfDraftError(400, "No such player.");
     if (!seatOpens(secret, seatKey, player)) throw new TfDraftError(403, "This phone doesn't hold that seat.", { needKey: true });
+    // Only a phone that holds the seat learns this here; anyone else gets the 403 above, as before.
+    if (d.gameId) throw new TfDraftError(410, "The game has been created.");
     const s = status(d);
     const step = s.step?.type === "secret" ? s.step.id : undefined;
     const hand = cardsOf(d, secret, player);
@@ -259,8 +263,17 @@ export async function startTfGame(id: string) {
       if (!r.ok) throw new Error(`CHOOSE_TF_FACTION for ${event.factionId} answered ${r.status}`);
     }
     await ref.update({ gameId: gameid, creating: FieldValue.delete() });
-    // The hands aren't needed once the game exists: everything is public now.
-    await ref.collection(PRIVATE).doc("hands").delete();
+    // The cards aren't needed once the game exists: everything is public now.
+    // Only the seats' key hashes stay (no cards, Keleres seed or PIN hashes),
+    // so a phone holding a seat is told the game exists (handOf, 410).
+    const hands = ref.collection(PRIVATE).doc("hands");
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(hands);
+      if (!snap.exists) return;
+      const seats = (snap.get("seats") ?? {}) as Record<string, SeatRecord>;
+      const keysOnly = Object.fromEntries(Object.entries(seats).map(([p, x]) => [p, { keyHash: x.keyHash, claimedAt: x.claimedAt, ...(x.moreKeyHashes ? { moreKeyHashes: x.moreKeyHashes } : {}) }]));
+      tx.set(hands, { seats: keysOnly, ...(snap.get("deleteAt") ? { deleteAt: snap.get("deleteAt") } : {}) });
+    });
     return gameid;
   } catch (e) {
     await ref.update({ creating: FieldValue.delete() });
