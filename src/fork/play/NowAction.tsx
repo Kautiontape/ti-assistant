@@ -1,23 +1,24 @@
 "use client";
 // Now, action phase.
+import { useEffect, useState } from "react";
 import { useActionLog, useCurrentTurn, useOptions, usePlanets, useStrategyCards } from "../../context/dataHooks";
 import { usePassedFactionIds } from "../../context/factionDataHooks";
-import { useActiveFactionId, useOnDeckFactionId } from "../../context/gameDataHooks";
-import { getClaimedPlanets } from "../../util/actionLog";
+import { useActiveFactionId, useOnDeckFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
+import { getClaimedPlanets, getSelectedFaction, getSelectedSubComponent } from "../../util/actionLog";
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
 import { fmtDuration, openCombat, sentence, turnStartedAt } from "./logic";
 import { CardControls, CARDS_WITH_CONTROLS, SecondariesCard } from "./NowCards";
 import { StartCombatButton } from "./Combat";
-import { ComponentControls } from "./NowComponent";
+import { ComponentControls, usePlayedComponent } from "./NowComponent";
 import { ExpeditionButton } from "./NowExpedition";
 import { FrontierRow } from "./Frontier";
-import { BaalRow, SingularityRow } from "./TacticalExtras";
+import { BaalRow, MartyrCard, MartyrRows, SingularityRow } from "./TacticalExtras";
 import { OtherEndings, UnpassButton, useEndTurnBlock } from "./TurnControls";
 import styles from "./play.module.scss";
 import { useNow, HelpBanner, type Ctx } from "./ui";
-import { Button, CardTag, Chip, cx, kit, pcolor, RowLink, Rows, Swatch } from "../ui/kit";
+import { Button, CardTag, Chip, cx, kit, pcolor, RowLink, Rows, Sheet as KitSheet, Swatch } from "../ui/kit";
 import { followEvents } from "../tfplay/tf";
 import { SpliceStatus, useSpliceGuard } from "../tfplay/NowSplice";
 
@@ -36,6 +37,9 @@ export default function NowAction(ctx: Ctx) {
   // Hooks stay above the early return below.
   const endBlock = useEndTurnBlock(getSelectedActionFromLog(currentTurn));
   const spliceGuard = useSpliceGuard(active, getSelectedActionFromLog(currentTurn), ctx); // an unfinished splice (tfall)
+  const played = usePlayedComponent();
+  const [early, setEarly] = useState(false); // "Start the status phase early" sheet
+  useEffect(() => { if (!active) setEarly(false); }, [active]); // not left open across "everyone has passed"
   if (!active) {
     return (
       <section className={kit.card} aria-label="Everyone has passed">
@@ -57,6 +61,16 @@ export default function NowAction(ctx: Ctx) {
   const isCard = selected && strategyCards[selected as StrategyCardId];
   // Thunder's Edge's Warfare primary is a tactical action of its own (StrategicActions/Warfare.tsx).
   const tactical = selected === "Tactical" || (selected === "Warfare" && te);
+  // Who takes the tactical action, for Singularity and Ba'al: Dannel / Blessing of the Yin
+  // give the player a tactical action of sorts; Z'eu hands one to the faction picked (ComponentActions/*.tsx);
+  // Overrule / Mathis Mathinus / Sins of the Father on Warfare play its Thunder's Edge primary (ComponentActions/Overrule.tsx).
+  const picked = getSelectedFaction(currentTurn);
+  const overruled = (played === "Overrule" || played === "Mathis Mathinus" || played === "Sins of the Father")
+    && getSelectedSubComponent(currentTurn) === "Warfare";
+  const actor = tactical ? active
+    : selected !== "Component" ? undefined
+    : played === "Dannel of the Tenth" || played === "Blessing of the Yin" || (overruled && te) ? active
+    : played === "Z'eu" && picked && picked !== "None" ? picked : undefined;
   const started = turnStartedAt(log);
   const steps = [...currentTurn].reverse()
     .filter((e) => e.data.action !== "SELECT_ACTION" && !(mine && e.data.action === "PLAY_COMPONENT"))
@@ -104,9 +118,10 @@ export default function NowAction(ctx: Ctx) {
                 {tactical ? <AttachButton active={active} currentTurn={currentTurn} planets={planets} ctx={ctx} /> : null}
                 {tactical ? <StartCombatButton attacker={active} ctx={ctx} /> : null}
                 {tactical ? <FrontierRow active={active} ctx={ctx} /> : null}
-                {selected === "Tactical" ? <SingularityRow active={active} ctx={ctx} /> : null}
-                {selected === "Tactical" ? <BaalRow active={active} ctx={ctx} /> : null}
-                {tactical && ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION" })} title="Scored a secret?" detail="Action-phase secrets, up to 4 a turn" /> : null}
+                {actor ? <SingularityRow active={actor} ctx={ctx} /> : null}
+                {actor ? <BaalRow active={actor} ctx={ctx} /> : null}
+                {tactical && ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true })} title="Scored a secret?" detail="Action-phase secrets, up to 4 a turn" /> : null}
+                {actor ? <MartyrRows actor={actor} ctx={ctx} /> : null}
                 <ExpeditionButton active={active} ctx={ctx} />
                 <RowLink href={factionPage} external title="More controls" detail="Upstream's full page" />
               </Rows>
@@ -142,16 +157,38 @@ export default function NowAction(ctx: Ctx) {
           <h2 className={kit.title}>Follow the secondary?</h2>
           <p className={kit.sub}>{(isCard as StrategyCard).secondary}</p>
           <div className={kit.buttons}>
-            <Button kind="primary" disabled={w.pending} onClick={() => selected === "Technology" && ctx.tracks("TECHS")
+            {/* Nekro Virus can't research on the Technology secondary (ActionPhase.tsx). */}
+            <Button kind="primary" disabled={w.pending} onClick={() => selected === "Technology" && seat !== "Nekro Virus" && ctx.tracks("TECHS")
               ? open({ kind: "research", faction: seat!, follow: true })
-              : w.write(followEvents(selected, seat!), `${short(seat)} followed the secondary`)}>{selected === "Technology" && ctx.tracks("TECHS") ? "Follow and research" : "Follow"}</Button>
+              : w.write(followEvents(selected, seat!), `${short(seat)} followed the secondary`)}>{selected === "Technology" && seat !== "Nekro Virus" && ctx.tracks("TECHS") ? "Follow and research" : "Follow"}</Button>
             <Button disabled={w.pending} onClick={() => w.write([Events.MarkSecondaryEvent(seat!, "SKIPPED")], `${short(seat)} skipped the secondary`)}>Skip</Button>
           </div>
         </section>
       ) : null}
+      {actor ? <MartyrCard actor={actor} active={active} ctx={ctx} /> : null}
       {isCard ? <SpliceStatus card={selected} active={active} ctx={ctx} /> : null}
       {isCard ? <SecondariesCard card={isCard as StrategyCard} active={active} ctx={ctx} /> : null}
+      {/* Upstream always offers "Advance to Status Phase", locked while a player is active (ActionPhase.tsx). */}
+      <Button kind="quiet" disabled={w.pending} onClick={() => setEarly(true)}>Start the status phase early</Button>
+      {early ? <StatusEarlySheet passed={passed} combat={!!combat} close={() => setEarly(false)} ctx={ctx} /> : null}
     </>
+  );
+}
+
+// Starting the status phase while a player is still active skips their turns.
+function StatusEarlySheet({ passed, combat, close, ctx }: { passed: FactionId[]; combat: boolean; close: () => void; ctx: Ctx }) {
+  const { short, w, open } = ctx;
+  const left = useOrderedFactionIds("SPEAKER").filter((id) => !passed.includes(id));
+  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(left.map((id) => short(id)));
+  return (
+    <KitSheet title="Start the status phase now?" close={close}>
+      <p className={kit.confirm}>{left.length === 1 ? `${names} hasn't passed. Their turn is skipped for this round.` : `${names} haven't passed. Their turns are skipped for this round.`}</p>
+      <Button kind="primary" size="tall" block disabled={w.pending} onClick={async () => {
+        if (combat) { close(); open({ kind: "endCombat", before: "the status phase starts" }); return; }
+        if (await w.write([Events.AdvancePhaseEvent()], "The status phase started")) close();
+      }}>Start the status phase</Button>
+      <Button block disabled={w.pending} onClick={close}>Cancel</Button>
+    </KitSheet>
   );
 }
 

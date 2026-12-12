@@ -46,7 +46,8 @@ export type Sheet =
   | { kind: "baal" }
   | { kind: "player"; faction: FactionId }
   | { kind: "card"; card: StrategyCardId; pickFor?: FactionId }
-  | { kind: "score"; faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string }
+  // tactical: a tactical action's secrets, without Become a Martyr and Prove Endurance (upstream's ActionPhase.tsx).
+  | { kind: "score"; faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; tactical?: boolean }
   | { kind: "points" }
   | { kind: "expedition"; faction: FactionId }
   | { kind: "research"; faction: FactionId; follow?: boolean }
