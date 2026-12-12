@@ -146,7 +146,7 @@ export default function NowAction(ctx: Ctx) {
                   await endTurn();
                 }}>End turn</Button>
               {askEnd === turnKey && isCard ? (
-                <KitSheet title="Not everyone has answered" close={() => setAskEnd(undefined)}>
+                <KitSheet title={unanswered.length ? "Not everyone has answered" : "Everyone has answered"} close={() => setAskEnd(undefined)}>
                   <p className={kit.confirm}>{unanswered.length ? `${unansweredLine}. Mark them now, or end the turn anyway: an answer for ${(isCard as StrategyCard).name} can't be marked once the turn ends (only Undo brings it back).` : "Everyone has answered."}</p>
                   <SecondariesCard card={isCard as StrategyCard} active={active} ctx={ctx} />
                   <Button kind="primary" size="tall" block disabled={w.pending} onClick={async () => { setAskEnd(undefined); await endTurn(); }}>{unanswered.length ? "End turn anyway" : "End turn"}</Button>
