@@ -21,7 +21,7 @@ bucket is private, and the app's routes read it back.
   phone shrinks a photo to 2048px JPEG before sending it; the server
   re-encodes it with sharp (which also drops EXIF, location included), makes
   the thumbnail, and refuses anything that isn't an image, or is over 15 MB or
-  50 megapixels. Anyone who can change the game can add or delete a photo.
+  25 megapixels. Anyone who can change the game can add or delete a photo.
 - **Exports** (`src/fork/server/exportGame.ts`): written after the save that
   ends the game (seam S9), and by the daily cron (`/api/fork/export`, cron
   header only, blocked by nginx) for every game changed since its last export.
