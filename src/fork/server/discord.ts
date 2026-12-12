@@ -139,7 +139,10 @@ async function gameView(gameId: string) {
     const f = gd.factions[id as FactionId];
     if (!f) return id;
     const short = bd.factions[id as FactionId]?.shortname ?? id;
-    return f.playerName ? `${short} (${f.playerName})` : short;
+    if (!f.playerName) return short;
+    // Names are any length: cut them so the opener, which lists them all, stays under Discord's 2000 characters (MEDIA-6).
+    const chars = Array.from(f.playerName);
+    return `${short} (${chars.length > 40 ? chars.slice(0, 39).join("") + "…" : f.playerName})`;
   };
   const vps = (id: FactionId) => computeVPs(gd.factions, id, gd.objectives ?? {});
   const goal = gd.options["victory-points"] ?? 10;
@@ -166,6 +169,9 @@ function opener(gameId: string, v: NonNullable<View>): Message {
     content: `**A new game of Twilight Imperium** · ${v.ids.length} players, first to ${v.goal} points.\n${v.ids.map((id) => `• ${v.name(id)}`).join("\n")}\n${BASE()}/en/play/${gameId}`,
   };
 }
+
+// The actions `describe` can post about: a save with none of them needn't build the game (MEDIA-7).
+const DESCRIBED = new Set(["ADVANCE_PHASE", "SCORE_OBJECTIVE", "REVEAL_OBJECTIVE", "MANUAL_VP_UPDATE", "RESOLVE_AGENDA", "END_COMBAT", "END_GAME"]);
 
 function describe(entry: ActionLogEntry<GameUpdateData>, v: NonNullable<View>, events: Set<DiscordEvent>, newestPhase: boolean): Message | undefined {
   const d = entry.data as GameUpdateData & { event: any };
@@ -252,7 +258,8 @@ async function ensureThread(id: string, st: DiscordState, base: string, v: NonNu
     const m = await send(base, opener(id, v), { threadName: threadName(id, v) });
     st.threadId = m.channel_id;
   } catch (e) {
-    if (!(e instanceof DiscordError) || e.status !== 400) throw e;
+    // Only "can't make threads here" means a text channel; any other 400 (too long, say) is thrown, not retried.
+    if (!(e instanceof DiscordError) || e.status !== 400 || !/"code":\s*220003\b/.test(e.body)) throw e;
     await send(base, opener(id, v), {});
     st.threadId = "";
   }
@@ -276,6 +283,8 @@ async function unpost(base: string, st: DiscordState, key: string) {
 const digest = (data: unknown) => createHash("sha1").update(JSON.stringify(data)).digest("base64").slice(0, 10);
 const OVERLAP = 30 * 1000; // two saves can commit in the other order than their timestamps
 const UNDO_WINDOW = 12 * 3600 * 1000;
+const UNDO_CHECKED = 20; // each save reads the log entries of at most this many posts
+const POSTED_KEPT = 200; // log posts remembered: forkPrivate must stay well under Firestore's 1 MiB per document
 
 export function reconcile(id: string) {
   return withGameLock(id, () => reconcileNow(id));
@@ -296,18 +305,35 @@ async function reconcileNow(id: string) {
   st.seen ??= {};
   // Entries already handled, unless upstream rewrote one since (REPLACE keeps its id).
   const todo = fresh.filter((d) => st.seen![d.id] !== digest(d.get("data")));
-  const recent = Object.entries(st.posted).filter(([k, p]) => k.startsWith("log:") && p.t > now - UNDO_WINDOW);
+  // Every save runs this: only the newest posts are checked for an undo, so its reads stay bounded (MEDIA-7).
+  const recent = Object.entries(st.posted)
+    .filter(([k, p]) => k.startsWith("log:") && p.t > now - UNDO_WINDOW)
+    .sort(([, a], [, b]) => b.t - a.t)
+    .slice(0, UNDO_CHECKED);
   if (!todo.length && !recent.length && st.threadId !== undefined) return;
 
-  const v = await gameView(id);
-  if (!v) return;
+  // Building the game is the costly part: only when there's a thread to start or something that could post.
+  const needsView =
+    st.threadId === undefined ||
+    todo.some((d) => {
+      const p = st.posted![`log:${d.id}`];
+      return DESCRIBED.has(d.get("data.action")) || (p && p.h !== digest(d.get("data")));
+    });
+  const v = needsView ? await gameView(id) : undefined;
+  if (needsView && !v) return;
+  let removed = 0;
+  let failed = false;
   try {
-    await ensureThread(id, st, base, v);
+    if (v) await ensureThread(id, st, base, v);
 
     // Undone: the entry a post was about is gone from the log.
     if (recent.length) {
       const docs = await db.getAll(...recent.map(([k]) => logRef.doc(k.slice(4))));
-      for (const doc of docs) if (!doc.exists && (await unpost(base, st, `log:${doc.id}`))) await save(id, st);
+      for (const doc of docs)
+        if (!doc.exists && (await unpost(base, st, `log:${doc.id}`))) {
+          removed++;
+          await save(id, st);
+        }
     }
 
     const events = new Set(st.events);
@@ -320,7 +346,7 @@ async function reconcileNow(id: string) {
       if (st.posted[key] && st.posted[key].h !== hash && !(await unpost(base, st, key))) break;
       if (!st.posted[key]) {
         try {
-          const msg = describe(entry, v, events, i === lastPhase);
+          const msg = v && describe(entry, v, events, i === lastPhase);
           if (msg) st.posted[key] = { m: (await send(base, msg, { threadId: st.threadId })).id, t: entry.timestampMillis, h: hash };
         } catch (e) {
           if (transient(e) || gone(e)) throw e;
@@ -333,6 +359,7 @@ async function reconcileNow(id: string) {
       await save(id, st);
     }
   } catch (e) {
+    failed = true;
     if (gone(e)) {
       // A deleted thread gets a new one; a deleted webhook stops posts until settings change.
       if (st.threadId && /"code":\s*10003\b/.test((e as DiscordError).body)) delete st.threadId;
@@ -340,9 +367,13 @@ async function reconcileNow(id: string) {
     }
     console.log(`discord: ${id}`, e);
   }
+  // Nothing new and nothing deleted: no write (saves come often).
+  if (!todo.length && !removed && !failed && st.seenMillis !== undefined) return;
   st.seenMillis ??= now;
-  // Forget what's too old to be undone or rewritten, so the document stays small.
+  // Forget what's too old to be undone or rewritten, and all but the newest log posts, so the document stays small.
   for (const [k, p] of Object.entries(st.posted)) if (k.startsWith("log:") && p.t < now - 2 * 24 * 3600 * 1000) delete st.posted[k];
+  const logPosts = Object.entries(st.posted).filter(([k]) => k.startsWith("log:")).sort(([, a], [, b]) => b.t - a.t);
+  for (const [k] of logPosts.slice(POSTED_KEPT)) delete st.posted[k];
   const keep = new Set(fresh.map((d) => d.id));
   for (const k of Object.keys(st.seen)) if (!keep.has(k)) delete st.seen[k];
   await save(id, st);

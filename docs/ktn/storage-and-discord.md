@@ -57,7 +57,9 @@ and posts those the game asked for:
 | The final result | the winner and the final scoreboard |
 
 Whose turn it is is never posted. A post whose log entry is undone is deleted
-from Discord; deleting a photo deletes its post. Posts never ping anyone.
+from Discord (each save checks the newest 20 posts from the last 12 hours);
+deleting a photo deletes its post. Posts never ping anyone, and player names
+longer than 40 characters are cut short in them.
 
 - **Where:** `FORK_DISCORD_WEBHOOK` is the server's webhook; every game posts
   there unless it turns posts off or sets a webhook of its own (game settings,
