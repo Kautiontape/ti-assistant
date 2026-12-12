@@ -4,7 +4,7 @@
 // ComponentActions/*.tsx). Each records with upstream's own events; some only
 // show what the card gives (trade goods aren't tracked).
 import { useState } from "react";
-import { useActionCards, useActionLog, useAttachments, useComponents, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
+import { useActionCards, useActionLog, useAgendas, useAttachments, useComponents, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { getLogEntries, getResearchedTechs } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
@@ -27,7 +27,7 @@ export const FOLLOW_UPS = new Set([
   "Stellar Converter", "Conventions of War Abandoned", "Nano-Forge", "Terraform", "Z'eu",
   "Overrule", "Mathis Mathinus", "Sins of the Father", "Strategize", "The Silver Flame", "Executive Order",
   "Planetary Rigs", "Dannel of the Tenth", "Blessing of the Yin", "Unravel", "Transpose", "Riftwalker Meian", "Changing the Ways",
-  "Plagiarize", "UNITDSGNFLAYESH",
+  "Plagiarize", "UNITDSGNFLAYESH", "Repeal Law",
   ...MAP_TILE_COMPONENTS,
   ...TF_COMPONENTS,
 ]);
@@ -69,6 +69,8 @@ export function ComponentFollowUp({ played, active, ctx }: { played: string; act
       return <Transpose active={active} ctx={ctx} />;
     case "The Silver Flame":
       return <SilverFlame active={active} ctx={ctx} />;
+    case "Repeal Law":
+      return <RepealLaw active={active} ctx={ctx} />;
     case "Star Chart": case "Azdel's Key": case "Age of Exploration": case "Riftwalker Meian": case "Changing the Ways":
       return <MapTileFollowUp played={played} active={active} ctx={ctx} />;
   }
@@ -332,6 +334,27 @@ function SilverFlame({ active, ctx }: { active: FactionId; ctx: Ctx }) {
         onClick={() => w.write([scored ? Events.UnscoreObjectiveEvent(active, "The Silver Flame") : Events.ScoreObjectiveEvent(active, "The Silver Flame")], scored ? `${short(active)} took back The Silver Flame's point` : `${short(active)} scored The Silver Flame`, active)} /> : null}
       {!scored && home ? <RowAction verb={purged ? "Take back" : "Purge"} disabled={w.pending} title="Otherwise: purge your home system"
         onClick={() => w.write([purged ? Events.UnpurgeSystemEvent(home) : Events.PurgeSystemEvent(home)], purged ? `${short(active)} took back purging their home system` : `${short(active)}'s home system was purged (The Silver Flame)`, active)} /> : null}
+    </Rows>
+  );
+}
+
+// Repeal Law: discard 1 law from play, with the same REPEAL_AGENDA the Table
+// tab's law sheet sends (Laws.tsx "Repeal it"); this turn's repeal shows as done.
+function RepealLaw({ active, ctx }: { active: FactionId; ctx: Ctx }) {
+  const { w } = ctx;
+  const agendas = useAgendas();
+  const currentTurn = useCurrentTurn();
+  const repealed = getLogEntries<RepealAgendaData>(currentTurn, "REPEAL_AGENDA").map((e) => e.data.event.agenda);
+  const name = (id: AgendaId) => agendas[id]?.name ?? id;
+  if (repealed.length) {
+    return <p className={kit.sub} style={{ margin: 0 }}><b>{repealed.map((id) => `${name(id)} repealed`).join(", ")}.</b></p>;
+  }
+  const laws = Object.values(agendas).filter((a): a is Agenda => !!a && !!a.passed && a.type === "LAW" && !!a.target).sort((a, b) => a.name.localeCompare(b.name));
+  if (!laws.length) return <p className={kit.sub} style={{ margin: 0 }}>No law is in effect.</p>;
+  return (
+    <Rows label="Which law is repealed?">
+      {laws.map((a) => <RowAction key={a.id} verb="Repeal" disabled={w.pending} title={a.name} label={`Repeal ${a.name}`}
+        onClick={() => w.write([Events.RepealAgendaEvent(a.id, a.target!)], `Law repealed: ${a.name}`, active)} />)}
     </Rows>
   );
 }
