@@ -40,6 +40,8 @@ export default function NowAction(ctx: Ctx) {
   const played = usePlayedComponent();
   const [early, setEarly] = useState(false); // "Start the status phase early" sheet
   useEffect(() => { if (!active) setEarly(false); }, [active]); // not left open across "everyone has passed"
+  const speakerOrder = useOrderedFactionIds("SPEAKER");
+  const [askEnd, setAskEnd] = useState<string>(); // End turn with secondaries unanswered: the turn it was asked for
   if (!active) {
     return (
       <section className={kit.card} aria-label="Everyone has passed">
@@ -83,6 +85,16 @@ export default function NowAction(ctx: Ctx) {
     && !currentTurn.some((e) => e.data.action === "MARK_SECONDARY" && (e.data.event as { faction?: string }).faction === seat)
     && (factions[seat]?.secondary ?? "PENDING") === "PENDING";
   const whose = active === seat ? "Your turn" : `${short(active)}'s turn`;
+  // Who hasn't answered this turn's strategy card secondary (row 45).
+  const unanswered = isCard ? speakerOrder.filter((id) => id !== active && (factions[id]?.secondary ?? "PENDING") === "PENDING") : [];
+  const unansweredLine = unanswered.length === 1 ? `${short(unanswered[0])} hasn't answered the secondary`
+    : `${new Intl.ListFormat("en", { type: "conjunction" }).format(unanswered.map((id) => short(id)))} haven't answered the secondary`;
+  const turnKey = `${active}:${started ?? ""}`;
+  const endTurn = async () => {
+    const end = () => w.write([Events.EndTurnEvent({})], `${short(active)} ended their turn`, active);
+    if (spliceGuard.check("End the turn", end)) return;
+    await end();
+  };
 
   return (
     <>
@@ -129,10 +141,18 @@ export default function NowAction(ctx: Ctx) {
               <Button kind="primary" size="tall" block disabled={w.pending || !!endBlock}
                 onClick={async () => {
                   if (combat) { open({ kind: "endCombat", before: "the turn ends" }); return; }
-                  const end = () => w.write([Events.EndTurnEvent({})], `${short(active)} ended their turn`, active);
-                  if (spliceGuard.check("End the turn", end)) return;
-                  await end();
+                  // Soft: say who hasn't answered the secondary while it can still be marked for this card.
+                  if (unanswered.length) { setAskEnd(turnKey); return; }
+                  await endTurn();
                 }}>End turn</Button>
+              {askEnd === turnKey && isCard ? (
+                <KitSheet title="Not everyone has answered" close={() => setAskEnd(undefined)}>
+                  <p className={kit.confirm}>{unanswered.length ? `${unansweredLine}. Mark them now, or end the turn anyway: an answer for ${(isCard as StrategyCard).name} can't be marked once the turn ends (only Undo brings it back).` : "Everyone has answered."}</p>
+                  <SecondariesCard card={isCard as StrategyCard} active={active} ctx={ctx} />
+                  <Button kind="primary" size="tall" block disabled={w.pending} onClick={async () => { setAskEnd(undefined); await endTurn(); }}>{unanswered.length ? "End turn anyway" : "End turn"}</Button>
+                  <Button block disabled={w.pending} onClick={() => setAskEnd(undefined)}>Cancel</Button>
+                </KitSheet>
+              ) : null}
               {spliceGuard.node}
               <OtherEndings active={active} selected={selected} ctx={ctx} />
             </>
