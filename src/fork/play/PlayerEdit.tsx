@@ -4,9 +4,12 @@
 // breakthrough, technologies, planets, relics and alliances. Opened from a
 // player's sheet. Each change is one write with upstream's own event.
 import { useState } from "react";
-import { useLeaders, usePlanets, useRelics, useTechs } from "../../context/dataHooks";
+import { useIntl } from "react-intl";
+import { getFactions } from "../../../server/data/factions";
+import { useLeaders, useOptions, usePlanets, useRelics, useTechs } from "../../context/dataHooks";
 import { useAllFactionAlliances } from "../../context/factionDataHooks";
 import { Events } from "../../util/api/events";
+import { buildMergeFunction } from "../../util/expansions";
 import { Optional } from "../../util/types/types";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
@@ -33,6 +36,8 @@ export function PlayerEditSheet({ faction: id, close, ctx }: { faction: FactionI
   const planets = usePlanets();
   const relics = useRelics();
   const alliances = useAllFactionAlliances();
+  const intl = useIntl();
+  const options = useOptions();
   const [part, setPart] = useState<Optional<Part>>();
   const [holder, setHolder] = useState<Optional<string>>();
   const f = factions[id];
@@ -48,6 +53,15 @@ export function PlayerEditSheet({ faction: id, close, ctx }: { faction: FactionI
   // Who holds this player's Alliance: the other player whose alliances include it.
   const allianceHolder = others.find((o) => o !== "Mahact Gene-Sorcerers" && (alliances[o] ?? []).includes(id));
   const mahact = id === "Mahact Gene-Sorcerers";
+  // Yin Ascendant (Yin's breakthrough, readied) lets Yin hold Alliances of factions not in the game.
+  // The same list as upstream's OtherPanel: base or an enabled expansion, not in the game, not Mahact,
+  // Firmament and Obsidian exclusive, omega-merged, by name.
+  const yinAscendant = part === "alliance" && id === "Yin Brotherhood" && f.breakthrough?.state === "readied";
+  const merge = buildMergeFunction(options.expansions);
+  const absent = yinAscendant ? Object.values(getFactions(intl)).filter((x) =>
+    !(factions.Obsidian && x.id === "Firmament") && !(factions.Firmament && x.id === "Obsidian") &&
+    (x.expansion === "BASE" || options.expansions.includes(x.expansion)) && !factions[x.id] && x.id !== "Mahact Gene-Sorcerers",
+  ).map((x) => merge(x)).sort((a, b) => (a.name > b.name ? 1 : -1)) : [];
 
   return (
     <KitSheet title={`${s}: change`} close={close}>
@@ -137,6 +151,18 @@ export function PlayerEditSheet({ faction: id, close, ctx }: { faction: FactionI
                 if (await write(e, holder === "nobody" ? `${short(allianceHolder)} returned ${s}'s Alliance` : `${s} gave their Alliance to ${short(holder)}`)) setHolder(undefined);
               }}>Confirm</Button>
             </>
+          ) : null}
+          {absent.length ? (
+            <Rows label="Yin Ascendant: alliances with factions not in the game">
+              {absent.map((x) => {
+                const has = (alliances[id] ?? []).includes(x.id);
+                return (
+                  <RowAction key={x.id} verb={has ? "Remove" : "Add"} disabled={w.pending} title={x.name}
+                    label={`${has ? "Remove" : "Add"} ${x.name}'s Alliance`} detail={has ? "Yin has their alliance" : undefined}
+                    onClick={() => write(has ? Events.LoseAllianceEvent(id, x.id) : Events.GainAllianceEvent(id, x.id), has ? `${s} returned ${x.name}'s Alliance` : `${s} took ${x.name}'s Alliance (Yin Ascendant)`)} />
+                );
+              })}
+            </Rows>
           ) : null}
         </div>
       ) : null}

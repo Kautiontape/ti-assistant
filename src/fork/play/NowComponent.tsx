@@ -14,12 +14,14 @@ import { ResearchAgreements } from "./NowCards";
 import { Optional } from "../../util/types/types";
 import { Button, Choices, kit, RowAction, Rows, Sheet as KitSheet } from "../ui/kit";
 
-// Upstream normalises names before sending them (ComponentAction.tsx, selectComponent).
+// Upstream sends the component's id, normalised (ComponentAction.tsx, selectComponent);
+// its handler looks the id up with English data, so a display name records nothing
+// outside English. RESEARCH, RELIC and the follow-ups are keyed by that id.
 const normalise = (name: string) => name.replace(/\./g, "").replace(/,/g, "").replace(/ Ω/g, "");
 const RESEARCH = new Set(["Plagiarize", "Focused Research", "Enigmatic Device", "UNITDSGNFLAYESH"]);
 const RELIC = new Set(["Gain Relic", "Black Market Forgery", "Hesh and Prit", "Fabrication", "Create", "Forge Legend"]);
 
-interface Usable { name: string; description: string; group: string; faded?: boolean }
+interface Usable { id: string; name: string; description: string; group: string; faded?: boolean }
 
 // The agents Ssruu can copy: other agents that are component actions
 // (upstream's agentsForSsruu in ComponentAction.tsx).
@@ -58,19 +60,35 @@ function useUsableComponents(factionId: FactionId, factions: Ctx["factions"]): U
     if (c.type === "PLANET" && planets[c.id as PlanetId]?.owner !== factionId) continue;
     if (c.type === "EVENT" && "requiresTech" in c && c.requiresTech && !hasTech(faction, techs[c.requiresTech])) continue;
     if (c.type === "BREAKTHROUGH" && c.state === "locked") continue;
+    // Twilight's Fall abilities, genomes and paradigms: only the player's own.
+    if (c.type === "ABILITY" && c.owner !== factionId && c.faction !== factionId) continue;
     const group = c.type === "TECH" ? "Technology" : c.type === "LEADER" ? "Leaders" : c.type === "PROMISSORY" ? "Promissory notes"
       : c.type === "EXPLORATION" || c.type === "RELIC" ? "Relics and exploration" : "Abilities and other";
-    out.push({ name: c.name, description: c.description, group, faded: c.state === "exhausted" });
+    out.push({ id: c.id, name: c.name, description: c.description, group, faded: c.state === "exhausted" });
   }
   for (const r of Object.values(relics)) {
-    if (r && r.timing === "COMPONENT_ACTION" && r.owner === factionId && r.state !== "purged" && !out.some((u) => u.name === r.name)) {
-      out.push({ name: r.name, description: r.description, group: "Relics and exploration", faded: r.state === "exhausted" });
+    if (r && r.timing === "COMPONENT_ACTION" && r.owner === factionId && r.state !== "purged" && !out.some((u) => u.id === r.id)) {
+      out.push({ id: r.id, name: r.name, description: r.description, group: "Relics and exploration", faded: r.state === "exhausted" });
     }
   }
   for (const a of Object.values(actionCards)) {
-    if (a && a.timing === "COMPONENT_ACTION") out.push({ name: a.name, description: a.description, group: "Action cards", faded: a.state === "discarded" });
+    if (a && a.timing === "COMPONENT_ACTION") out.push({ id: a.id, name: a.name, description: a.description, group: "Action cards", faded: a.state === "discarded" });
   }
   return out;
+}
+
+// The played component, looked up as upstream does (ComponentAction.tsx): components,
+// then action cards, then relics. Not from the usable list: a purged hero or relic
+// drops out of that. Older games logged the display name, so those match by name.
+function usePlayedInfo(played: Optional<string>): Optional<{ id: string; name: string; description: string }> {
+  const components = useComponents();
+  const actionCards = useActionCards();
+  const relics = useRelics();
+  if (!played) return undefined;
+  const byId = components[played] ?? actionCards[played as ActionCardId] ?? relics[played as RelicId];
+  if (byId) return byId;
+  return [...Object.values(components), ...Object.values(actionCards), ...Object.values(relics)]
+    .find((c) => !!c && normalise(c.name) === played);
 }
 
 // The component played this turn, if any (upstream reads the first).
@@ -81,9 +99,9 @@ export function usePlayedComponent() {
 }
 
 export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx }) {
-  const { short, w, open, factions } = ctx;
+  const { short, w, open } = ctx;
   const played = usePlayedComponent();
-  const usable = useUsableComponents(active, factions);
+  const info = usePlayedInfo(played);
   const currentTurn = useCurrentTurn();
   if (!played) {
     return (
@@ -92,11 +110,11 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
       </Button>
     );
   }
-  const info = usable.find((u) => normalise(u.name) === played);
+  const id = info ? normalise(info.id) : played;
   // Ssruu plays as the agent it copies (upstream swaps the name the same way).
-  const selected = played === "Ssruu" ? getSelectedSubComponent(currentTurn) : undefined;
+  const selected = id === "Ssruu" ? getSelectedSubComponent(currentTurn) : undefined;
   const copied = selected && selected !== "None" ? selected : undefined;
-  const effective = played === "Ssruu" ? copied : played;
+  const effective = id === "Ssruu" ? copied : id;
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <div className={kit.line}>
@@ -105,7 +123,7 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
           onClick={() => w.write([{ action: "UNPLAY_COMPONENT", event: { name: played, factionId: active } } as unknown as GameUpdateData], `${short(active)} took back ${info?.name ?? played}`, active)}>Take it back</Button>
       </div>
       {info?.description ? <p className={kit.sub} style={{ whiteSpace: "pre-line", margin: 0 }}>{info.description}</p> : null}
-      {played === "Ssruu" ? <SsruuAgent active={active} copied={copied} ctx={ctx} /> : null}
+      {id === "Ssruu" ? <SsruuAgent active={active} copied={copied} ctx={ctx} /> : null}
       {effective && RESEARCH.has(effective) && ctx.tracks("TECHS") ? <>
         <Button block disabled={w.pending} onClick={() => open({ kind: "research", faction: active })}>Record the technology</Button>
         <ResearchAgreements ctx={ctx} />
@@ -126,7 +144,7 @@ function SsruuAgent({ active, copied, ctx }: { active: FactionId; copied: Option
   // After "Change", start the choice afresh rather than on the old agent.
   useEffect(() => setPick(undefined), [copied]);
   const agents = Object.values(components).filter(isSsruuAgent)
-    .map((c) => ({ value: normalise(c.name), name: c.name, faction: c.faction }))
+    .map((c) => ({ value: normalise(c.id), name: c.name, faction: c.faction }))
     .sort((a, b) => a.name.localeCompare(b.name));
   if (copied) {
     const agent = agents.find((a) => a.value === copied);
@@ -155,7 +173,7 @@ export function ComponentSheet({ faction, close, ctx }: { faction: FactionId; cl
   const [q, setQ] = useState("");
   const shown = usable.filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
   const play = async (u: Usable) => {
-    if (await w.write([{ action: "PLAY_COMPONENT", event: { name: normalise(u.name), factionId: faction } } as unknown as GameUpdateData], `${short(faction)} used ${u.name}`, faction)) close();
+    if (await w.write([{ action: "PLAY_COMPONENT", event: { name: normalise(u.id), factionId: faction } } as unknown as GameUpdateData], `${short(faction)} used ${u.name}`, faction)) close();
   };
   return (
     <KitSheet title={`${short(faction)}'s component action`} close={close}>
@@ -168,7 +186,7 @@ export function ComponentSheet({ faction, close, ctx }: { faction: FactionId; cl
             <p className={kit.eyebrow}><span>{g}</span></p>
             <Rows>
               {list.map((u) => (
-                <RowAction key={u.name} verb="Use" disabled={w.pending} onClick={() => play(u)} title={u.name}
+                <RowAction key={u.id} verb="Use" disabled={w.pending} onClick={() => play(u)} title={u.name}
                   detail={u.faded ? (g === "Action cards" ? "Discarded earlier" : "Exhausted") : undefined} />
               ))}
             </Rows>

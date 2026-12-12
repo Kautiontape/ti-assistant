@@ -70,11 +70,10 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
   const alliances = f.alliances ?? [];
   const fought = combats(log).filter((c) => c.end !== undefined && (c.attacker === id || c.defender === id));
   const won = fought.filter((c) => c.winner === id).length;
-  const played = playedActionCards(log, id, new Set(Object.values(actionCards).map((c) => c?.name ?? "")));
+  const played = playedActionCards(log, id, actionCards);
   const playArea = [...throneFrom.map((g) => `${short(g)}'s Support for the Throne`), ...alliances.map((a) => `${short(a)}'s Alliance`)];
   // Upgrades are technologies: hidden with them when the game doesn't track technology.
   const units = unitRows(f, techs, (n) => upgrades[n as TFUnitUpgradeId]?.owner === id).filter((u) => u.source !== "upgrade" || ctx.tracks("TECHS"));
-  const cardIdByName = (name: string) => Object.values(actionCards).find((c) => c?.name === name)?.id ?? name;
 
   return (
     <Sheet title={f.name} close={close} dock>
@@ -144,7 +143,7 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
       ) : null}
 
       <Section title="Action cards played" count={played.length}>
-        <Items items={played.map((name) => ({ thing: { kind: "actionCard", id: cardIdByName(name) }, name }))} empty="None recorded" />
+        <Items items={played.map((card) => ({ thing: { kind: "actionCard", id: card }, name: actionCards[card as ActionCardId]?.name ?? card }))} empty="None recorded" />
       </Section>
 
       {laws.length ? (

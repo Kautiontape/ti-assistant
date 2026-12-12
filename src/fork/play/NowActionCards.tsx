@@ -23,17 +23,20 @@ const TIMING_GROUPS: [string, string[]][] = [
   ["Other times", ["OTHER", "MULTIPLE", "PASSIVE", "STATUS_PHASE_END"]],
 ];
 
-// Cards a player has played this game: recorded plays, and action cards used as component actions.
-export function playedActionCards(log: ActionLog, factionId: FactionId, cardNames: Set<string>) {
+// Cards a player has played this game (ids): recorded plays, and action cards used as
+// component actions. Plays carry the card's id; older games logged its display name.
+export function playedActionCards(log: ActionLog, factionId: FactionId, cards: Partial<Record<ActionCardId, ActionCard>>) {
+  const byName = new Map(Object.values(cards).filter((c): c is ActionCard => !!c).map((c) => [c.name, c.id]));
+  const idOf = (s: string) => (cards[s as ActionCardId] ? (s as ActionCardId) : byName.get(s));
   const out: string[] = [];
   for (const e of [...log].reverse()) {
     const d = e.data as unknown as { action: string; event: { card?: string; target?: string; name?: string; factionId?: string } };
     if (d.action === "PLAY_ACTION_CARD" && d.event.card) {
       const actor = actorOf(e);
-      const who = actor ? actor.as ?? actor.seat : TARGET_IS_PLAYER.has(d.event.card) ? d.event.target : undefined;
-      if (who === factionId) out.push(d.event.card);
+      const who = actor ? actor.as ?? actor.seat : TARGET_IS_PLAYER.has(idOf(d.event.card) ?? d.event.card) ? d.event.target : undefined;
+      if (who === factionId) out.push(idOf(d.event.card) ?? d.event.card);
     }
-    if (d.action === "PLAY_COMPONENT" && d.event.factionId === factionId && d.event.name && cardNames.has(d.event.name)) out.push(d.event.name);
+    if (d.action === "PLAY_COMPONENT" && d.event.factionId === factionId && d.event.name && idOf(d.event.name)) out.push(idOf(d.event.name)!);
   }
   return out;
 }
@@ -49,15 +52,15 @@ export function ActionCardSheet({ faction, close, ctx }: { faction?: FactionId; 
   const [who, setWho] = useState<Optional<FactionId>>(faction ?? helping ?? seat);
   const [q, setQ] = useState("");
   const order = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => a.order - b.order).map((f) => f.id);
-  const cards = Object.values(actionCards).filter((c): c is ActionCard => !!c && c.timing !== "COMPONENT_ACTION" && !NEEDS_TARGET.has(c.name))
+  const cards = Object.values(actionCards).filter((c): c is ActionCard => !!c && c.timing !== "COMPONENT_ACTION" && !NEEDS_TARGET.has(c.id))
     .filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
   const record = async (card: ActionCard) => {
     if (!who) return;
-    const target = TARGET_IS_PLAYER.has(card.name) ? who : "None";
-    if (await w.write([Events.PlayActionCardEvent(card.name, target)], `${short(who)} played ${card.name}`, who)) close();
+    const target = TARGET_IS_PLAYER.has(card.id) ? who : "None";
+    if (await w.write([Events.PlayActionCardEvent(card.id, target)], `${short(who)} played ${card.name}`, who)) close();
   };
-  const recent = who ? playedActionCards(log, who, new Set(Object.values(actionCards).map((c) => c?.name ?? ""))).slice(-3).reverse() : [];
+  const recent = who ? playedActionCards(log, who, actionCards).slice(-3).reverse().map((id) => actionCards[id as ActionCardId]?.name ?? id) : [];
   return (
     <KitSheet title="Record an action card" close={close}>
       <Choices label="Who played it?" value={who} onChange={(v) => setWho(v as FactionId)}

@@ -1,7 +1,7 @@
 "use client";
 // Twilight's Fall components that record something after they're played, as
 // upstream's main/phase/action/ComponentAction.tsx ComponentDetails does.
-// Keyed by the played name as upstream sends it (NowComponent.tsx normalise).
+// Keyed by the played component's id, normalised as upstream sends it (NowComponent.tsx).
 import { useState } from "react";
 import { useCurrentTurn } from "../../context/dataHooks";
 import { getLogEntries } from "../../util/actionLog";
@@ -20,11 +20,12 @@ const SPLICED: TfType[] = ["ABILITY", "GENOME", "UNIT_UPGRADE"];
 
 // The cards that only gain: what they let the player record, as upstream's
 // <GainTFCard numToGain>. `any`: one card of any of the types (upstream's total: 1).
-const GAINS: Record<string, { types: TfType[]; limit?: Counts; does: string; thing: string; needs?: AppSection; othersOnly?: boolean }> = {
+const GAINS: Record<string, { types: TfType[]; limit?: Counts; does: string; thing: string; needs?: AppSection; othersOnly?: boolean; name?: string }> = {
   // Card: "Choose a player. That player must give you 1 of their abilities."
   Coerce: { types: ["ABILITY"], limit: { ABILITY: 1 }, does: "takes 1 ability from another player", thing: "the ability", needs: "TECHS", othersOnly: true },
   Elevate: { types: ["PARADIGM"], limit: { PARADIGM: 1 }, does: "draws 1 paradigm", thing: "the paradigm", needs: "TECHS" },
-  "Eternity's End": { types: SPLICED, does: "searches the ability, genome or unit upgrade deck and gains 1 card", thing: "the card" },
+  // Keyed by id since FIX-MISC (e48ca57): this paradigm's id has no apostrophe.
+  "Eternitys End": { name: "Eternity's End", types: SPLICED, does: "searches the ability, genome or unit upgrade deck and gains 1 card", thing: "the card" },
   Evolve: { types: SPLICED, does: "draws 1 card from any splice deck", thing: "the card" },
   Irradiate: { types: ["UNIT_UPGRADE"], limit: { UNIT_UPGRADE: 1 }, does: "gains 1 unit upgrade of the unit type they chose", thing: "the unit upgrade" },
   "Brillance of the Hylar": { types: SPLICED, limit: { ABILITY: 1, GENOME: 1, UNIT_UPGRADE: 1 }, does: "draws 1 ability, 1 genome and 1 unit upgrade", thing: "the cards" },
@@ -78,7 +79,7 @@ function Gain({ played, active, ctx }: { played: string; active: FactionId; ctx:
       <Button block onClick={() => setOpen(true)}>{got.length ? "Change" : "Record"} {g.thing}</Button>
       {open ? (
         <TfCardsSheet faction={active} ctx={ctx} close={() => setOpen(false)} types={g.types} limit={g.limit} othersOnly={g.othersOnly}
-          title={`${ctx.short(active)}'s ${played}`} note={g.limit ? undefined : "One card of any of these types."} />
+          title={`${ctx.short(active)}'s ${g.name ?? played}`} note={g.limit ? undefined : "One card of any of these types."} />
       ) : null}
     </div>
   );
