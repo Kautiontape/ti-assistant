@@ -3,14 +3,14 @@
 import { useActionLog, useCurrentTurn, useOptions, usePlanets, useStrategyCards } from "../../context/dataHooks";
 import { usePassedFactionIds } from "../../context/factionDataHooks";
 import { useActiveFactionId, useOnDeckFactionId } from "../../context/gameDataHooks";
-import { getClaimedPlanets } from "../../util/actionLog";
+import { getClaimedPlanets, getSelectedFaction } from "../../util/actionLog";
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
 import { fmtDuration, openCombat, sentence, turnStartedAt } from "./logic";
 import { CardControls, CARDS_WITH_CONTROLS, SecondariesCard } from "./NowCards";
 import { StartCombatButton } from "./Combat";
-import { ComponentControls } from "./NowComponent";
+import { ComponentControls, usePlayedComponent } from "./NowComponent";
 import { ExpeditionButton } from "./NowExpedition";
 import { FrontierRow } from "./Frontier";
 import { BaalRow, SingularityRow } from "./TacticalExtras";
@@ -36,6 +36,7 @@ export default function NowAction(ctx: Ctx) {
   // Hooks stay above the early return below.
   const endBlock = useEndTurnBlock(getSelectedActionFromLog(currentTurn));
   const spliceGuard = useSpliceGuard(active, getSelectedActionFromLog(currentTurn), ctx); // an unfinished splice (tfall)
+  const played = usePlayedComponent();
   if (!active) {
     return (
       <section className={kit.card} aria-label="Everyone has passed">
@@ -57,6 +58,13 @@ export default function NowAction(ctx: Ctx) {
   const isCard = selected && strategyCards[selected as StrategyCardId];
   // Thunder's Edge's Warfare primary is a tactical action of its own (StrategicActions/Warfare.tsx).
   const tactical = selected === "Tactical" || (selected === "Warfare" && te);
+  // Who takes the tactical action, for Singularity and Ba'al: Dannel / Blessing of the Yin
+  // give the player a tactical action of sorts; Z'eu hands one to the faction picked (ComponentActions/*.tsx).
+  const picked = getSelectedFaction(currentTurn);
+  const actor = tactical ? active
+    : selected !== "Component" ? undefined
+    : played === "Dannel of the Tenth" || played === "Blessing of the Yin" ? active
+    : played === "Z'eu" && picked && picked !== "None" ? picked : undefined;
   const started = turnStartedAt(log);
   const steps = [...currentTurn].reverse()
     .filter((e) => e.data.action !== "SELECT_ACTION" && !(mine && e.data.action === "PLAY_COMPONENT"))
@@ -104,8 +112,8 @@ export default function NowAction(ctx: Ctx) {
                 {tactical ? <AttachButton active={active} currentTurn={currentTurn} planets={planets} ctx={ctx} /> : null}
                 {tactical ? <StartCombatButton attacker={active} ctx={ctx} /> : null}
                 {tactical ? <FrontierRow active={active} ctx={ctx} /> : null}
-                {selected === "Tactical" ? <SingularityRow active={active} ctx={ctx} /> : null}
-                {selected === "Tactical" ? <BaalRow active={active} ctx={ctx} /> : null}
+                {actor ? <SingularityRow active={actor} ctx={ctx} /> : null}
+                {actor ? <BaalRow active={actor} ctx={ctx} /> : null}
                 {tactical && ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION" })} title="Scored a secret?" detail="Action-phase secrets, up to 4 a turn" /> : null}
                 <ExpeditionButton active={active} ctx={ctx} />
                 <RowLink href={factionPage} external title="More controls" detail="Upstream's full page" />
