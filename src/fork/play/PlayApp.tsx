@@ -424,6 +424,7 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
   const phase = useGameState().phase;
   const [q, setQ] = useState("");
   const [to, setTo] = useState<Optional<FactionId>>();
+  const [taking, setTaking] = useState<Optional<Planet>>(); // claim: a planet from another player, by hand, waiting for Confirm
   switch (sheet.kind) {
     case "score":
     case "give":
@@ -491,19 +492,33 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
         .filter((p) => !sheet.peace || p.id !== "Mecatol Rex")
         .filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()))
         .sort((a, b) => Number(!!a.owner) - Number(!!b.owner) || a.name.localeCompare(b.name));
+      const take = async (p: Planet) => {
+        if (await w.write([Events.ClaimPlanetEvent(sheet.faction, p.id)], `${short(sheet.faction)} took control of ${p.name}${p.owner ? ` from ${short(p.owner)}` : ""}`, sheet.faction)) close();
+      };
       return (
         <KitSheet title={sheet.peace ? `${short(sheet.faction)}: Peace Accords` : `${short(sheet.faction)} takes control of…`} close={close}>
           {sheet.peace ? <p className={kit.sub}>A planet next to one Xxcha controls, other than Mecatol Rex.</p> : null}
-          <input className={kit.search} id="play-planet-search" type="search" placeholder="Find a planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a planet" />
-          <Rows>
-            {list.slice(0, 80).map((p) => (
-              <RowAction key={p.id} verb="Take" disabled={w.pending} title={p.name} detail={p.owner ? `${short(p.owner)}'s` : undefined}
-                end={<span className={kit.num}>{p.resources}/{p.influence}</span>}
-                onClick={async () => {
-                  if (await w.write([Events.ClaimPlanetEvent(sheet.faction, p.id)], `${short(sheet.faction)} took control of ${p.name}${p.owner ? ` from ${short(p.owner)}` : ""}`, sheet.faction)) close();
-                }} />
-            ))}
-          </Rows>
+          {/* A hand edit that moves a planet between players is a transfer: it asks once (docs/ktn/design.md). Combat in a tactical action doesn't. */}
+          {taking ? (
+            <div style={{ display: "grid", gap: 8 }}>
+              <p className={kit.confirm}>{short(sheet.faction)} takes {taking.name} from {short(taking.owner)}?</p>
+              <div className={kit.buttons}>
+                <Button kind="primary" disabled={w.pending} onClick={() => take(taking)}>Confirm</Button>
+                <Button onClick={() => setTaking(undefined)}>Cancel</Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <input className={kit.search} id="play-planet-search" type="search" placeholder="Find a planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a planet" />
+              <Rows>
+                {list.slice(0, 80).map((p) => (
+                  <RowAction key={p.id} verb="Take" disabled={w.pending} title={p.name} detail={p.owner ? `${short(p.owner)}'s` : undefined}
+                    end={<span className={kit.num}>{p.resources}/{p.influence}</span>}
+                    onClick={() => (sheet.free && p.owner ? setTaking(p) : take(p))} />
+                ))}
+              </Rows>
+            </>
+          )}
         </KitSheet>
       );
     }

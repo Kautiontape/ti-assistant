@@ -4,7 +4,7 @@
 // breakthrough, technologies, planets, relics and alliances. Opened from a
 // player's sheet. Each change is one write with upstream's own event.
 import { useState } from "react";
-import { useLeaders, usePlanets, useRelics, useTechs } from "../../context/dataHooks";
+import { useCurrentTurn, useLeaders, usePlanets, useRelics, useTechs } from "../../context/dataHooks";
 import { useAllFactionAlliances } from "../../context/factionDataHooks";
 import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
@@ -35,6 +35,9 @@ export function PlayerEditSheet({ faction: id, close, ctx }: { faction: FactionI
   const alliances = useAllFactionAlliances();
   const [part, setPart] = useState<Optional<Part>>();
   const [holder, setHolder] = useState<Optional<string>>();
+  const currentTurn = useCurrentTurn();
+  const [giving, setGiving] = useState<Optional<RelicId>>();
+  const [recipient, setRecipient] = useState<Optional<FactionId>>();
   const f = factions[id];
   if (!f) return null;
   const s = short(id);
@@ -44,6 +47,12 @@ export function PlayerEditSheet({ faction: id, close, ctx }: { faction: FactionI
   const myTechs = Object.keys(f.techs ?? {}).map((t) => techs[t as TechId]).filter((t): t is Tech => !!t).sort((a, b) => a.name.localeCompare(b.name));
   const myPlanets = Object.values(planets).filter((p): p is Planet => p?.owner === id).sort((a, b) => a.name.localeCompare(b.name));
   const myRelics = Object.values(relics).filter((r): r is Relic => !!r && r.owner === id);
+  // The relic being given, read live: gone if it has left this player meanwhile.
+  const gift = giving && relics[giving]?.owner === id ? relics[giving] : undefined;
+  // Upstream's log folds a LOSE_RELIC into the same turn's GAIN_RELIC of that relic by that player (and the reverse),
+  // so a give right after one of those couldn't be undone; it waits for the next turn instead.
+  const gainedNow = !!gift && currentTurn.some((e) => e.data.action === "GAIN_RELIC" && e.data.event.faction === id && e.data.event.relic === gift.id);
+  const lostNow = !!gift && !!recipient && currentTurn.some((e) => e.data.action === "LOSE_RELIC" && e.data.event.faction === recipient && e.data.event.relic === gift.id);
   const others = Object.values(factions).filter((x): x is Faction => !!x && x.id !== id).sort((a, b) => a.order - b.order).map((x) => x.id);
   // Who holds this player's Alliance: the other player whose alliances include it.
   const allianceHolder = others.find((o) => o !== "Mahact Gene-Sorcerers" && (alliances[o] ?? []).includes(id));
@@ -58,7 +67,7 @@ export function PlayerEditSheet({ faction: id, close, ctx }: { faction: FactionI
           {w.toast.undo ? <Button size="small" disabled={w.pending} onClick={() => w.undoNewest()}>Undo</Button> : null}
         </div>
       ) : null}
-      <Choices label={`What changed for ${s}?`} value={part} onChange={setPart}
+      <Choices label={`What changed for ${s}?`} value={part} onChange={(v) => { setPart(v); setGiving(undefined); }}
         options={[
           ...(myLeaders.length ? [{ value: "leaders" as Part, label: "Leaders" }] : []),
           ...(ctx.tracks("TECHS") ? [{ value: "techs" as Part, label: "Technology" }] : []),
@@ -109,7 +118,7 @@ export function PlayerEditSheet({ faction: id, close, ctx }: { faction: FactionI
         </>
       ) : null}
 
-      {part === "relics" ? (
+      {part === "relics" && !gift ? (
         <>
           <Rows><RowLink onClick={() => open({ kind: "relic", faction: id })} title="Gain a relic" /></Rows>
           {myRelics.length ? (
@@ -119,10 +128,41 @@ export function PlayerEditSheet({ faction: id, close, ctx }: { faction: FactionI
                   onClick={() => write(r.state === "purged" ? Events.UnpurgeRelicEvent(r.id) : Events.PurgeRelicEvent(r.id), `${s} ${r.state === "purged" ? "unpurged" : "purged"} ${r.name}`)} />,
                 <RowAction key={`${r.id}-lose`} verb="Lose" disabled={w.pending} title={r.name} detail="Gives it up"
                   onClick={() => write(Events.LoseRelicEvent(id, r.id), `${s} lost ${r.name}`)} />,
+                ...(r.state === "purged" || !others.length ? [] : [
+                  <RowAction key={`${r.id}-give`} verb="Give" disabled={w.pending} title={r.name}
+                    onClick={() => { setGiving(r.id); setRecipient(undefined); }} />,
+                ]),
               ])}
             </Rows>
           ) : <p className={kit.sub}>{s} has no relics.</p>}
         </>
+      ) : null}
+
+      {/* Giving a relic to another player is a transfer: one write, after a sentence that says who gains what (docs/ktn/design.md). */}
+      {part === "relics" && gift ? (
+        <div className={kit.section}>
+          {gainedNow ? <p className={kit.confirm}>{s} gained {gift.name} this turn: undo that first, or give it next turn.</p> : (
+            <Choices label={`Who gets ${gift.name}?`} value={recipient} onChange={setRecipient}
+              options={others.map((o) => ({ value: o, label: <Chip faction={o} factions={factions} short={short} small /> }))} />
+          )}
+          {gainedNow || !recipient ? null : (
+            <p className={kit.confirm}>
+              {lostNow ? `${short(recipient)} lost ${gift.name} this turn: undo that first, or give it next turn.`
+                : gift.id === "Shard of the Throne"
+                ? `${s} gives ${short(recipient)} the Shard of the Throne, granting ${short(recipient)} +1 victory point (${s} loses 1)?`
+                : `${s} gives ${short(recipient)} ${gift.name}?`}
+            </p>
+          )}
+          <div className={kit.buttons}>
+            {gainedNow || lostNow ? null : (
+              <Button kind="primary" disabled={w.pending || !recipient} onClick={async () => {
+                // Upstream's GAIN_RELIC only sets the new owner; LOSE_RELIC first takes it (and the Shard's point) from this player.
+                if (await w.write([Events.LoseRelicEvent(id, gift.id), Events.GainRelicEvent(recipient!, gift.id)], `${s} gave ${gift.name} to ${short(recipient)}`, id)) setGiving(undefined);
+              }}>Confirm</Button>
+            )}
+            <Button onClick={() => setGiving(undefined)}>Cancel</Button>
+          </div>
+        </div>
       ) : null}
 
       {part === "alliance" && !mahact ? (
