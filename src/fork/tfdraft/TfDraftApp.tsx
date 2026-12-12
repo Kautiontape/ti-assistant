@@ -110,14 +110,15 @@ function Live({ d }: { d: TfDraft }) {
   async function pickSecret(stepId: SecretStep, value: string, replace?: boolean, p = acting) {
     if (p === undefined) return;
     const them = me !== undefined && me !== p ? " (you picked for them)" : "";
-    const r = await api.act({ action: "secret", player: p, step: stepId, value, ...(me !== undefined && me !== p ? { by: me } : {}), ...(replace ? { replace: true } : {}) },
+    // No `by` here: this request carries their key, not this phone's, so the server couldn't keep it.
+    const r = await api.act({ action: "secret", player: p, step: stepId, value, ...(replace ? { replace: true } : {}) },
       stepId.startsWith("cards") ? `${nameOf(p)} kept a card${them}` : `${nameOf(p)} picked${them}. It's shown when everyone has picked.`, p);
     if (r && "refused" in r) refused(r as Refused, p, () => setSheet({ kind: "replace", player: p, step: stepId, value }));
   }
   async function pickHome(value: string) {
     if (acting === undefined) return;
     const p = acting;
-    const r = await api.act({ action: "home", seen: d.log.length, player: p, value, ...by }, `${nameOf(p)} takes the ${fname(value)} home system${forThem}`, p);
+    const r = await api.act({ action: "home", seen: d.log.length, player: p, value }, `${nameOf(p)} takes the ${fname(value)} home system${forThem}`, p);
     if (r && "refused" in r) refused(r as Refused, p);
   }
   function refused(r: Refused, p: number, staged?: () => void) {
