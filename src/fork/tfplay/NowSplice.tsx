@@ -34,6 +34,8 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
   const pool = Object.values(byType[type]).filter((c): c is NonNullable<typeof c> => !!c && !c.owner && !s.revealed.includes(c.id) && (!q || c.name.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => a.name.localeCompare(b.name));
   const current = s.current;
+  // Upstream's take button reminds these two Kings of their faction ability (not on the Thieve pick).
+  const takeVerb = current === "A Sickening Lurch" && current !== s.thief ? `${short(current)} takes it and captures Infantry` : current === "Avarice Rex" && current !== s.thief ? `${short(current)} takes it and gains or converts commodities` : current ? `${short(current)} takes it` : "";
   const kingTechs = current ? [getAntimatterForFaction(current), getWavelengthForFaction(current)].filter((id) => !factions[current]?.techs?.[id]) : [];
   // The toast sits behind this sheet, so the newest change in the splice can be undone here.
   const log = useActionLog();
@@ -110,7 +112,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
         <Rows>
           {s.revealed.filter((id) => !s.takenBy[id]).map((id) => {
             return current ? (
-              <RowAction key={id} verb={`${short(current)} takes it`} disabled={w.pending || s.revealed.length < s.total}
+              <RowAction key={id} verb={takeVerb} disabled={w.pending || s.revealed.length < s.total}
                 onClick={() => w.write([Events.GainTFCardEvent(current, cardEvent(type, id))], `${short(current)} took ${name(type, id)} in the splice`, current)}
                 title={byType[type][id]?.name ?? id} detail={s.revealed.length < s.total ? "Turn the rest face up first" : undefined} />
             ) : <RowAction key={id} verb="Not taken" disabled onClick={() => {}} title={byType[type][id]?.name ?? id} />;
