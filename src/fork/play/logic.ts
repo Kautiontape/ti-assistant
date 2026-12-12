@@ -311,17 +311,19 @@ export function throneHolder(objectives: Objectives, giver: FactionId): Optional
 
 // ---------- agenda phase: upstream's rules (agenda/components/VotingColumn.tsx) ----------
 
-// Argent Flight first, then from the player after the speaker round to the speaker.
-// Hack Election reverses the order, still with the Argent Flight first and the
-// speaker last (AgendaPhase.tsx sorts `electionHacked ? b.order - a.order : ...`).
+// Argent Flight first (even as speaker), then from the player after the speaker
+// round to the speaker. Hack Election reverses the others, still with the Argent
+// Flight first and the speaker last unless the speaker is the Argent Flight
+// (AgendaPhase.tsx sorts Argent Flight first, order 1 last, then
+// `electionHacked ? b.order - a.order : ...`).
 export function votingOrder(factions: Partial<Record<FactionId, Faction>>, speaker: FactionId, hacked = false): FactionId[] {
   const speakerOrder = factions[speaker]?.order ?? 1;
   const rank = (f: Faction) => (f.id === "Argent Flight" ? -1 : f.order === speakerOrder ? 1000 : f.order > speakerOrder ? f.order : f.order + 100);
   const order = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => rank(a) - rank(b)).map((f) => f.id);
   if (!hacked) return order;
-  const first = order.filter((id) => id === "Argent Flight" && id !== speaker);
+  const first = order.filter((id) => id === "Argent Flight");
   const middle = order.filter((id) => id !== "Argent Flight" && id !== speaker).reverse();
-  return [...first, ...middle, ...order.filter((id) => id === speaker)];
+  return [...first, ...middle, ...order.filter((id) => id === speaker && id !== "Argent Flight")];
 }
 
 // ---------- agenda phase: riders (copied from VoteBlock.tsx's PredictionSection) ----------
