@@ -130,7 +130,7 @@ function ImperialPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
         </Button>
       ) : null}
       <p className={kit.sub}>
-        {mecatol ? `${short(active)} controls Mecatol Rex, so the Imperial point was added when Imperial was chosen.` : `${short(active)} doesn't control Mecatol Rex, so they draw a secret objective instead of the Imperial point.`}
+        {mecatol ? `${short(active)} controls Mecatol Rex, so the Imperial point was added when they played Imperial.` : `${short(active)} doesn't control Mecatol Rex, so they draw a secret objective instead of the Imperial point.`}
       </p>
     </div>
   );

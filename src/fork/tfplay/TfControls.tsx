@@ -77,7 +77,7 @@ function TyrannusPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
 }
 
 // Aeterna: score a public objective if they can, otherwise draw a paradigm.
-// The point for holding Mecatol Rex is added by upstream when Aeterna is chosen.
+// The point for controlling Mecatol Rex is added by upstream when Aeterna's primary is played.
 function AeternaPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   const { short, open } = ctx;
   const currentTurn = useCurrentTurn();
@@ -97,7 +97,7 @@ function AeternaPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
           {gotParadigm.length ? `Drew ${gotParadigm.map((g) => name("PARADIGM", g.id)).join(", ")}` : "Draw a paradigm instead"}
         </Button>
       ) : null}
-      <p className={kit.sub}>{mecatol ? `${short(active)} holds Mecatol Rex, so their point was added when Aeterna was chosen.` : `${short(active)} doesn't hold Mecatol Rex, so they draw a secret objective instead.`}</p>
+      <p className={kit.sub}>{mecatol ? `${short(active)} controls Mecatol Rex, so the primary's point was added when they played Aeterna.` : `${short(active)} doesn't hold Mecatol Rex, so they draw a secret objective instead.`}</p>
       {paradigm ? <TfCardsSheet faction={active} ctx={ctx} close={() => setParadigm(false)} types={["PARADIGM"]} title={`${short(active)} draws a paradigm`} /> : null}
     </div>
   );
