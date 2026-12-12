@@ -43,11 +43,16 @@ export function TfCardControls({ card, active, ctx }: { card: string; active: Fa
 }
 
 // Tyrannus: a new speaker, then the benediction token (the tyrant) to someone
-// who is neither the speaker nor the tyrant. Each is a transfer, so it confirms.
-// Witching Hour (TfComponents.tsx) is the same with allowSpeakerToBeTyrant,
-// following the card text: the speaker may become the tyrant, only the tyrant
-// is left out, and there's no action card draw. (Upstream's flag of that name
-// does the reverse: it still leaves out the speaker and lets the tyrant stay.)
+// who is neither the speaker nor the tyrant. Each is a transfer, so it confirms,
+// and each tap writes one event. Upstream's SET_TYRANT refuses whoever holds the
+// speaker token now and SET_SPEAKER only refuses the speaker, so the tyrant
+// choice leaves out the live speaker and the speaker choice leaves out the
+// tyrant recorded this turn: no write can put both tokens on one player.
+// Witching Hour (TfComponents.tsx) passes allowSpeakerToBeTyrant, the name of
+// upstream's flag. Its card would let the new speaker also take the benediction
+// token, but upstream can't record that, so the tyrant choice waits until the
+// new speaker is recorded (the card's order), the sheet says why, and there's no
+// action card draw.
 export function TyrannusPrimary({ active, ctx, allowSpeakerToBeTyrant }: { active: FactionId; ctx: Ctx; allowSpeakerToBeTyrant?: boolean }) {
   const { factions, short, w } = ctx;
   const currentTurn = useCurrentTurn();
@@ -62,27 +67,32 @@ export function TyrannusPrimary({ active, ctx, allowSpeakerToBeTyrant }: { activ
   useEffect(() => setNewTyrant(tyrantChange?.newTyrant), [tyrantChange?.newTyrant]);
   const speakerBefore = speakerChange?.prevSpeaker ?? speaker;
   const tyrantBefore = tyrantChange ? tyrantChange.prevTyrant : tyrant;
-  const notTyrant = new Set<FactionId>([...(allowSpeakerToBeTyrant ? [] : [speaker]), ...(tyrantBefore ? [tyrantBefore] : [])]);
+  const notTyrant = new Set<FactionId>([...(speaker ? [speaker] : []), ...(tyrantBefore ? [tyrantBefore] : [])]);
+  const tyrantNow = tyrantChange?.newTyrant;
   const chip = (id: FactionId) => <Chip faction={id} factions={factions} short={short} small player={false} />;
   return (
     <div style={{ display: "grid", gap: 10 }}>
       <Choices label={speakerChange ? `New speaker: ${short(speakerChange.newSpeaker)}` : "Who is the new speaker?"} value={newSpeaker} onChange={(v) => setNewSpeaker(v as FactionId)}
-        options={order.map((id) => ({ value: id as string, disabled: id === speakerBefore, note: id === speakerBefore ? "speaker" : undefined, label: chip(id) }))} />
+        options={order.map((id) => ({ value: id as string, disabled: id === speakerBefore || id === tyrantNow, note: id === speakerBefore ? "speaker" : id === tyrantNow ? "tyrant" : undefined, label: chip(id) }))} />
       {newSpeaker && newSpeaker !== speakerChange?.newSpeaker ? (
         <>
           <p className={kit.confirm}>{short(speakerBefore)} gives {short(newSpeaker)} the speaker token?</p>
           <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetSpeakerEvent(newSpeaker)], `${short(newSpeaker)} is the new speaker`, active)}>Make {short(newSpeaker)} the speaker</Button>
         </>
       ) : null}
-      <Choices label={tyrantChange?.newTyrant ? `New tyrant: ${short(tyrantChange.newTyrant)}` : "Who gets the benediction token (the tyrant)?"} value={newTyrant} onChange={(v) => setNewTyrant(v as FactionId)}
-        options={order.map((id) => ({ value: id as string, disabled: notTyrant.has(id) && id !== tyrantChange?.newTyrant, note: id === tyrantBefore ? "tyrant" : id === speaker ? "speaker" : undefined, label: chip(id) }))} />
-      {newTyrant && newTyrant !== tyrantChange?.newTyrant ? (
+      {allowSpeakerToBeTyrant && !speakerChange ? null : (
         <>
-          <p className={kit.confirm}>{tyrantBefore ? `${short(tyrantBefore)} gives ${short(newTyrant)} the benediction token, making them the tyrant?` : `${short(newTyrant)} takes the benediction token, becoming the tyrant?`}</p>
-          <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetTyrantEvent(newTyrant)], `${short(newTyrant)} is the tyrant`, active)}>Make {short(newTyrant)} the tyrant</Button>
+          <Choices label={tyrantNow ? `New tyrant: ${short(tyrantNow)}` : "Who gets the benediction token (the tyrant)?"} value={newTyrant} onChange={(v) => setNewTyrant(v as FactionId)}
+            options={order.map((id) => ({ value: id as string, disabled: notTyrant.has(id) && id !== tyrantNow, note: id === tyrantBefore ? "tyrant" : id === speaker ? "speaker" : undefined, label: chip(id) }))} />
+          {newTyrant && newTyrant !== tyrantNow ? (
+            <>
+              <p className={kit.confirm}>{tyrantBefore ? `${short(tyrantBefore)} gives ${short(newTyrant)} the benediction token, making them the tyrant?` : `${short(newTyrant)} takes the benediction token, becoming the tyrant?`}</p>
+              <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetTyrantEvent(newTyrant)], `${short(newTyrant)} is the tyrant`, active)}>Make {short(newTyrant)} the tyrant</Button>
+            </>
+          ) : null}
         </>
-      ) : null}
-      {allowSpeakerToBeTyrant ? null : <p className={kit.sub}>Then draw 2 action cards at the table.</p>}
+      )}
+      <p className={kit.sub}>{allowSpeakerToBeTyrant ? "Choose the new speaker first: the app can't record one player as both speaker and tyrant, so the new speaker can't also take the benediction token." : "Then draw 2 action cards at the table."}</p>
     </div>
   );
 }
