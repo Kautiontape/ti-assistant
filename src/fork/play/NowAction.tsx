@@ -1,9 +1,9 @@
 "use client";
 // Now, action phase.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useActionLog, useCurrentTurn, useOptions, usePlanets, useStrategyCards } from "../../context/dataHooks";
 import { usePassedFactionIds } from "../../context/factionDataHooks";
-import { useActiveFactionId, useOnDeckFactionId } from "../../context/gameDataHooks";
+import { useActiveFactionId, useOnDeckFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
 import { getClaimedPlanets, getSelectedFaction } from "../../util/actionLog";
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { Events } from "../../util/api/events";
@@ -39,6 +39,7 @@ export default function NowAction(ctx: Ctx) {
   const spliceGuard = useSpliceGuard(active, getSelectedActionFromLog(currentTurn), ctx); // an unfinished splice (tfall)
   const played = usePlayedComponent();
   const [early, setEarly] = useState(false); // "Start the status phase early" sheet
+  useEffect(() => { if (!active) setEarly(false); }, [active]); // not left open across "everyone has passed"
   if (!active) {
     return (
       <section className={kit.card} aria-label="Everyone has passed">
@@ -173,12 +174,12 @@ export default function NowAction(ctx: Ctx) {
 
 // Starting the status phase while a player is still active skips their turns.
 function StatusEarlySheet({ passed, combat, close, ctx }: { passed: FactionId[]; combat: boolean; close: () => void; ctx: Ctx }) {
-  const { factions, short, w, open } = ctx;
-  const left = (Object.keys(factions) as FactionId[]).filter((id) => !passed.includes(id));
+  const { short, w, open } = ctx;
+  const left = useOrderedFactionIds("SPEAKER").filter((id) => !passed.includes(id));
   const names = new Intl.ListFormat("en", { type: "conjunction" }).format(left.map((id) => short(id)));
   return (
     <KitSheet title="Start the status phase now?" close={close}>
-      <p className={kit.confirm}>{left.length === 1 ? `${names} hasn't passed. Their turns are skipped for this round.` : `${names} haven't passed. Their turns are skipped for this round.`}</p>
+      <p className={kit.confirm}>{left.length === 1 ? `${names} hasn't passed. Their turn is skipped for this round.` : `${names} haven't passed. Their turns are skipped for this round.`}</p>
       <Button kind="primary" size="tall" block disabled={w.pending} onClick={async () => {
         if (combat) { close(); open({ kind: "endCombat", before: "the status phase starts" }); return; }
         if (await w.write([Events.AdvancePhaseEvent()], "The status phase started")) close();
