@@ -26,7 +26,8 @@ export type Sheet =
   | { kind: "setupChoice"; faction: FactionId }
   | { kind: "rapid"; faction: FactionId }
   | { kind: "starting"; faction: FactionId }
-  | { kind: "agendaCard"; card: AgendaCardKind }
+  // faction, rider: from the action card sheet, who played which rider (the sheet starts there).
+  | { kind: "agendaCard"; card: AgendaCardKind; faction?: FactionId; rider?: string }
   | { kind: "statusAbility"; ability: StatusAbility }
   | { kind: "gift" }
   | { kind: "law"; agenda: AgendaId }
