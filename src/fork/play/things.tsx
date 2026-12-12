@@ -77,7 +77,10 @@ export function useThingRender() {
         const x = techs[t.id as TechId];
         if (!x) return;
         const pre = x.prereqs.map((p) => PREREQ[p] ?? p.toLowerCase());
-        return { kind: TECH_KIND[x.type] ?? "Technology", title: x.name, body: <><Facts items={[pre.length ? `Needs ${pre.join(", ")}` : "No prerequisites"]} /><Text>{x.description}</Text></> };
+        // Who has it, in map order (upstream's TechModal lists owners per tech).
+        const owners = Object.values(factions).filter((f): f is Faction => !!f && !!f.techs?.[x.id] && f.techs[x.id]?.state !== "purged")
+          .sort((a, b) => a.mapPosition - b.mapPosition).map((f) => f.shortname ?? f.name);
+        return { kind: TECH_KIND[x.type] ?? "Technology", title: x.name, body: <><Facts items={[pre.length ? `Needs ${pre.join(", ")}` : "No prerequisites", owners.length ? `Owned by ${owners.join(", ")}` : "Nobody has it yet"]} /><Text>{x.description}</Text></> };
       }
       case "relic": {
         const x = relics[t.id as RelicId];
