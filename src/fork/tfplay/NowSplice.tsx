@@ -3,7 +3,7 @@
 // (abilities) or the Splice edict (any type, every player). Cards are turned
 // face up at the table; this records which, then who takes each in pick order.
 // Upstream's version is src/components/Splice/SpliceModal.tsx.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Optional } from "../../util/types/types";
 import { useActionLog, useCurrentTurn, useGenomes, useTechs } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
@@ -12,7 +12,7 @@ import { getAntimatterForFaction, getWavelengthForFaction } from "../../util/tec
 import { groupKey, newestGroup } from "../play/logic";
 import type { Ctx } from "../play/ui";
 import { Button, Chip, Cite, kit, RowAction, Rows, Section, Sheet, Switch, Tag } from "../ui/kit";
-import { cardEvent, SPLICE_CARDS, spliceState, TYPE_NAMES, type SpliceType } from "./tf";
+import { cardEvent, SPLICE_CARDS, spliceState, TYPE_NAMES, type SpliceState, type SpliceType } from "./tf";
 import { THING_KIND, useTfCards } from "./TfThings";
 
 export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type: SpliceType; initiator: FactionId; allPlayers?: boolean; close: () => void; ctx: Ctx }) {
@@ -23,17 +23,26 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
   const { byType, name } = useTfCards();
   const researchGenome = useGenomes()["Research Genome"];
   const [revealing, setRevealing] = useState(false);
+  const [putting, setPutting] = useState(false);
   const [q, setQ] = useState("");
   const s = spliceState(currentTurn, type, initiator, order, !!allPlayers);
+  const total = useSpliceTotal(type, s);
   const started = s.revealed.length > 0;
   // Once someone has picked, the total no longer counts Engineer's 2 (upstream counts them for the first pick only).
   const picking = Object.keys(s.takenBy).length + s.techs.length > 0;
   const one = TYPE_NAMES[type].one;
   const kind = THING_KIND[type];
-  const toReveal = Math.max(0, s.total - s.revealed.length);
+  const toReveal = Math.max(0, total - s.revealed.length);
   const pool = Object.values(byType[type]).filter((c): c is NonNullable<typeof c> => !!c && !c.owner && !s.revealed.includes(c.id) && (!q || c.name.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => a.name.localeCompare(b.name));
   const current = s.current;
+  // Upstream's take button reminds these two Kings of their faction ability (not on the Thieve pick).
+  const takeVerb = current === "A Sickening Lurch" && current !== s.thief ? `${short(current)} takes it and captures Infantry` : current === "Avarice Rex" && current !== s.thief ? `${short(current)} takes it and gains or converts commodities` : current ? `${short(current)} takes it` : "";
+  // Face-up cards nobody has taken yet; upstream lets any of them go back (HIDE_TF_CARD deletes its REVEAL_TF_CARD).
+  const untaken = s.revealed.filter((id) => !s.takenBy[id]);
+  const puttingBack = putting && !!current && untaken.length > 0 && !revealing;
+  // The put-back list closes once nothing is left to put back, so it doesn't reopen by itself after the next reveal.
+  useEffect(() => { if (!untaken.length) setPutting(false); }, [untaken.length]);
   const kingTechs = current ? [getAntimatterForFaction(current), getWavelengthForFaction(current)].filter((id) => !factions[current]?.techs?.[id]) : [];
   // The toast sits behind this sheet, so the newest change in the splice can be undone here.
   const log = useActionLog();
@@ -52,7 +61,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
   return (
     <Sheet title={`${cap(one)} splice`} close={close}>
       <p className={kit.sub}>
-        {allPlayers ? `${short(initiator)}'s Splice edict: everyone takes part.` : `${short(initiator)} started it.`} {picking ? `${s.revealed.length} ${TYPE_NAMES[type].many} face up` : `Turn ${s.total} ${TYPE_NAMES[type].many} face up`}; then each player takes one, in the order below.{s.engineer && picking ? " Engineer's 2 extra cards were for the first pick only, as upstream counts them." : ""}
+        {allPlayers ? `${short(initiator)}'s Splice edict: everyone takes part.` : `${short(initiator)} started it.`} {picking ? `${s.revealed.length} ${TYPE_NAMES[type].many} face up` : `Turn ${total} ${TYPE_NAMES[type].many} face up`}; then each player takes one, in the order below.{s.engineer && picking ? " Engineer's 2 extra cards were for the first pick only, as upstream counts them." : ""}
       </p>
 
       <Section title="Pick order" count={s.pickers.length}>
@@ -99,7 +108,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
 
       {allPlayers && !started && genomeSwitch ? <Section title="Before the cards go up">{genomeSwitch}</Section> : null}
 
-      <Section title="Face up" count={picking ? `${s.revealed.length}` : `${s.revealed.length} of ${s.total}`}>
+      <Section title="Face up" count={picking ? `${s.revealed.length}` : `${s.revealed.length} of ${total}`}>
         {Object.keys(s.takenBy).length ? (
           <ul className={kit.rows} style={{ listStyle: "none", margin: 0, padding: "0 12px" }} aria-label="Taken">
             {s.revealed.filter((id) => s.takenBy[id]).map((id) => (
@@ -110,16 +119,29 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
         <Rows>
           {s.revealed.filter((id) => !s.takenBy[id]).map((id) => {
             return current ? (
-              <RowAction key={id} verb={`${short(current)} takes it`} disabled={w.pending || s.revealed.length < s.total}
+              <RowAction key={id} verb={takeVerb} disabled={w.pending || s.revealed.length < total || puttingBack}
                 onClick={() => w.write([Events.GainTFCardEvent(current, cardEvent(type, id))], `${short(current)} took ${name(type, id)} in the splice`, current)}
-                title={byType[type][id]?.name ?? id} detail={s.revealed.length < s.total ? "Turn the rest face up first" : undefined} />
+                title={byType[type][id]?.name ?? id} detail={s.revealed.length < total ? "Turn the rest face up first" : undefined} />
             ) : <RowAction key={id} verb="Not taken" disabled onClick={() => {}} title={byType[type][id]?.name ?? id} />;
           })}
         </Rows>
+        {current && untaken.length && !revealing ? (
+          putting ? (
+            <>
+              <Rows>
+                {untaken.map((id) => (
+                  <RowAction key={id} verb="Put back" disabled={w.pending} title={byType[type][id]?.name ?? id}
+                    onClick={() => w.write([Events.HideTFCardEvent(cardEvent(type, id) as AbilityEvent | GenomeEvent | UpgradeEvent)], `${name(type, id)} went back from the splice`, initiator)} />
+                ))}
+              </Rows>
+              <Button block onClick={() => setPutting(false)}>Done</Button>
+            </>
+          ) : <Button kind="quiet" block onClick={() => setPutting(true)}>Put a card back</Button>
+        ) : null}
         <p className={kit.sub} style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px" }}>
           {s.revealed.map((id) => <Cite key={id} thing={{ kind, id }}>{byType[type][id]?.name ?? id}</Cite>)}
         </p>
-        {toReveal ? (
+        {toReveal && !puttingBack ? (
           revealing ? (
             <>
               <input className={kit.search} type="search" placeholder={`Find the ${one} turned up`} value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Find the ${one} turned up`} autoFocus />
@@ -131,11 +153,11 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
               </Rows>
               <Button block onClick={() => setRevealing(false)}>Done turning cards up</Button>
             </>
-          ) : <Button kind="primary" block onClick={() => setRevealing(true)}>Record the cards turned up ({toReveal} to go)</Button>
+          ) : <Button kind="primary" block onClick={() => { setPutting(false); setRevealing(true); }}>Record the cards turned up ({toReveal} to go)</Button>
         ) : null}
       </Section>
 
-      {!allPlayers && s.finished && s.revealed.length >= s.total && !thiefDone && thieves.length ? (
+      {!allPlayers && s.finished && s.revealed.length >= total && !thiefDone && thieves.length ? (
         <Section title="Thieve">
           {s.thief ? (
             <>
@@ -156,7 +178,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
         </Section>
       ) : null}
 
-      {current && current !== s.thief && s.revealed.length >= s.total && kingTechs.length ? (
+      {current && current !== s.thief && s.revealed.length >= total && kingTechs.length ? (
         <Section title={`Or ${short(current)} takes a King technology instead`}>
           <Rows>
             {kingTechs.map((id) => (
@@ -175,6 +197,15 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// How many cards the splice turns face up: spliceState's total, but no more than the deck of that type still holds
+// (cards nobody owns and not face up); upstream never waits for a count, so a short deck mustn't stall the picks.
+function useSpliceTotal(type: Optional<SpliceType>, s: Optional<SpliceState>) {
+  const { byType } = useTfCards();
+  if (!type || !s) return 0;
+  const left = Object.values(byType[type]).filter((c) => !!c && !c.owner && !s.revealed.includes(c.id)).length;
+  return Math.min(s.total, s.revealed.length + left);
+}
 
 // A button that opens the splice sheet, with where it stands.
 export function SpliceButton({ type, initiator, allPlayers, ctx, primary }: { type: SpliceType; initiator: FactionId; allPlayers?: boolean; ctx: Ctx; primary?: boolean }) {
@@ -199,8 +230,9 @@ export function SpliceStatus({ card, active, ctx }: { card: string; active: Fact
   const currentTurn = useCurrentTurn();
   const order = useOrderedFactionIds("SPEAKER", undefined, active);
   const [open, setOpen] = useState(false);
-  if (!type || ctx.controls(active)) return null;
-  const s = spliceState(currentTurn, type, active, order, false);
+  const s = type ? spliceState(currentTurn, type, active, order, false) : undefined;
+  const total = useSpliceTotal(type, s);
+  if (!type || !s || ctx.controls(active)) return null;
   const mine = !!s.current && ctx.controls(s.current);
   const me = ctx.seat;
   return (
@@ -210,7 +242,7 @@ export function SpliceStatus({ card, active, ctx }: { card: string; active: Fact
         <Switch label="Join the splice" detail={card === "Calamitas" ? "Calamitas' secondary: join, or use PRODUCTION in your home system" : "Following the secondary joins it"} checked={s.participants.includes(me)}
           onChange={(on) => ctx.w.write([on ? Events.JoinSpliceEvent(me) : Events.LeaveSpliceEvent(me)], on ? `${ctx.short(me)} joined the splice` : `${ctx.short(me)} left the splice`, me)} />
       ) : null}
-      <p className={kit.sub}>{!s.revealed.length ? `${ctx.short(active)} turns ${s.total} cards face up.` : s.current ? `${ctx.short(s.current)} picks now.` : "Everyone has picked."}</p>
+      <p className={kit.sub}>{!s.revealed.length ? `${ctx.short(active)} turns ${total} cards face up.` : s.current ? `${ctx.short(s.current)} picks now.` : "Everyone has picked."}</p>
       {s.current || !s.revealed.length ? (
         <Button kind={mine ? "primary" : "secondary"} forOther={!mine} block onClick={() => setOpen(true)}>{mine ? `Pick your ${TYPE_NAMES[type].one}` : "Open the splice"}</Button>
       ) : null}

@@ -5,13 +5,18 @@ import { use, useEffect, useMemo, useState } from "react";
 import { DatabaseFnsContext } from "../../context/contexts";
 import DBConnection from "../../data/DBConnection";
 import { Optional } from "../../util/types/types";
+import { isTfDraft } from "../tfdraft/draft";
 import { fromStored, tileInfo, type Draft, type DraftPlanet, type DraftSystem, type StoredDraft, type TileInfo } from "./milty";
 
 export function useDraft(id: string) {
-  const [state, setState] = useState<{ draft?: Draft; missing?: boolean; error?: boolean }>({});
+  const [state, setState] = useState<{ draft?: Draft; missing?: boolean; error?: boolean; tf?: boolean }>({});
   // A refused read (rules not deployed) is an error, not a missing draft.
   useEffect(() => onSnapshot(doc(DBConnection.get(), "forkDrafts", id),
-    (snap) => setState(snap.exists() ? { draft: fromStored(snap.data() as StoredDraft) } : { missing: true }),
+    (snap) => {
+      if (!snap.exists()) return setState({ missing: true });
+      const data = snap.data();
+      setState(isTfDraft(data) ? { tf: true } : { draft: fromStored(data as StoredDraft) });
+    },
     () => setState({ error: true })), [id]);
   return state;
 }

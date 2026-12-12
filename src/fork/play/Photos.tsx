@@ -100,7 +100,7 @@ export function PhotosCard({ ctx }: { ctx: Ctx }) {
             </button>
           ))}
         </div>
-      ) : <p className={kit.sub}>None yet. A photo of the board each round makes the replay and the Discord thread.</p>}
+      ) : <p className={kit.sub}>None yet. A photo of the board each round shows in the replay, is saved with the game&apos;s export, and is posted to its Discord thread if it has one.</p>}
       {add.field}
       <Button block disabled={add.sending} onClick={add.pick}>{add.sending ? "Sending the photo…" : "Add a photo"}</Button>
     </section>

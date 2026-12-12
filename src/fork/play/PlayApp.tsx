@@ -65,8 +65,16 @@ function useSeat(gameId: string) {
   const key = `play-seat-${gameId}`;
   const [seat, setSeatState] = useState<Optional<FactionId>>();
   useEffect(() => {
-    // "play-last" is the start page's "Back to game".
-    try { setSeatState((localStorage.getItem(key) || undefined) as Optional<FactionId>); localStorage.setItem("play-last", gameId); } catch {}
+    // "play-last" is the start page's "Back to game"; "play-games" (newest
+    // first, at most 20) its "Games on this device", seated or only watching.
+    try {
+      setSeatState((localStorage.getItem(key) || undefined) as Optional<FactionId>);
+      localStorage.setItem("play-last", gameId);
+      let seen: unknown = [];
+      try { seen = JSON.parse(localStorage.getItem("play-games") ?? "[]"); } catch { /* bad JSON: start over */ }
+      const ids = Array.isArray(seen) ? seen.filter((g): g is string => typeof g === "string" && g !== gameId) : [];
+      localStorage.setItem("play-games", JSON.stringify([gameId, ...ids].slice(0, 20)));
+    } catch {}
   }, [key, gameId]);
   const setSeat = (id: Optional<FactionId>) => {
     setSeatState(id);

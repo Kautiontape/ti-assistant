@@ -3,28 +3,36 @@
 // to the last game, join one on /play by its code, or start a game or a Milty
 // draft. Upstream's home page also links Archive, Stats, Supporters and "Help
 // support"; this copy doesn't run those (Stats reads upstream's own storage).
+import { doc, getDoc } from "firebase/firestore";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import DBConnection from "../../data/DBConnection";
 import styles from "../play/play.module.scss";
 import { Button, cx, kit, RowLink, Rows, rootAttrs, useDevicePrefs } from "../ui/kit";
 
 type Recent = { gameId: string; seat: string };
 
-// Games this device has a seat in (PlayApp's useSeat keeps "play-seat-<id>"),
-// the last one opened first ("play-last").
+// Games this device has opened: seated ones (PlayApp's useSeat keeps
+// "play-seat-<id>") and watched ones ("play-games", newest first). The last one
+// opened ("play-last") comes first, then "play-games" order, then the rest by id.
 function useRecentGames() {
   const [games, setGames] = useState<Recent[]>([]);
   const [last, setLast] = useState<string>();
   useEffect(() => {
     try {
-      const out: Recent[] = [];
+      const seats = new Map<string, string>();
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i) ?? "";
-        const m = k.match(/^play-seat-(.+)$/);
-        if (m) out.push({ gameId: m[1]!, seat: localStorage.getItem(k) ?? "" });
+        const m = k.match(/^play-seat-(?!key-)(.+)$/); // not the seat keys (play-seat-key-<id>[-<faction>]): those are credentials
+        if (m) seats.set(m[1]!, localStorage.getItem(k) ?? "");
       }
+      let seen: unknown = [];
+      try { seen = JSON.parse(localStorage.getItem("play-games") ?? "[]"); } catch { /* bad JSON: ignore it */ }
+      const order = Array.isArray(seen) ? seen.filter((g): g is string => typeof g === "string" && !!g) : [];
       const l = localStorage.getItem("play-last") ?? undefined;
-      setGames(out.sort((a, b) => Number(b.gameId === l) - Number(a.gameId === l) || a.gameId.localeCompare(b.gameId)));
+      const rank = (id: string) => (id === l ? -1 : order.includes(id) ? order.indexOf(id) : order.length);
+      const ids = [...new Set([...seats.keys(), ...order])];
+      setGames(ids.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map((gameId) => ({ gameId, seat: seats.get(gameId) ?? "" })));
       setLast(l);
     } catch { /* private mode: no recent games */ }
   }, []);
@@ -36,7 +44,23 @@ export default function StartPage() {
   const { prefs } = useDevicePrefs();
   const { games, last } = useRecentGames();
   const [code, setCode] = useState("");
-  const join = () => { if (code) router.push(`/play/${code}`); };
+  const [checking, setChecking] = useState(false);
+  const [joinMsg, setJoinMsg] = useState<string>();
+  // Only codes of games that exist open /play: a typo would otherwise open an
+  // empty "Set up the game" screen and take over "Back to game".
+  const join = async () => {
+    if (!code || checking) return;
+    setChecking(true);
+    setJoinMsg(undefined);
+    try {
+      const found = !code.includes("/") && (await getDoc(doc(DBConnection.get(), "games", code))).exists();
+      if (found) { router.push(`/play/${code}`); return; }
+      setJoinMsg(`No game with the code ${code}`);
+    } catch {
+      setJoinMsg("Couldn't check that code. Check the connection and try again.");
+    }
+    setChecking(false);
+  };
   return (
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}>
       <header className={styles.top}>
@@ -46,11 +70,12 @@ export default function StartPage() {
         <section className={kit.card} aria-label="Play">
           <p className={kit.eyebrow}><span>Play</span></p>
           {last ? <Button kind="primary" size="tall" block href={`/play/${last}`} detail={games.find((g) => g.gameId === last)?.seat}>Back to game {last}</Button> : null}
-          <form className={kit.line} onSubmit={(e) => { e.preventDefault(); join(); }}>
-            <input className={kit.search} id="start-game-code" placeholder="Game code" value={code} onChange={(e) => setCode(e.target.value.trim())}
+          <form className={kit.line} onSubmit={(e) => { e.preventDefault(); void join(); }}>
+            <input className={kit.search} id="start-game-code" placeholder="Game code" value={code} onChange={(e) => { setCode(e.target.value.trim()); setJoinMsg(undefined); }}
               aria-label="Game code" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-            <Button size="small" type="submit" disabled={!code}>Join</Button>
+            <Button size="small" type="submit" disabled={!code || checking}>Join</Button>
           </form>
+          {joinMsg ? <p className={kit.sub} role="status">{joinMsg}</p> : null}
           {games.filter((g) => g.gameId !== last).length ? (
             <Rows label="Games on this device">
               {games.filter((g) => g.gameId !== last).map((g) => <RowLink key={g.gameId} href={`/play/${g.gameId}`} title={`Game ${g.gameId}`} detail={g.seat || "Watching"} />)}

@@ -9,7 +9,8 @@ import GameMap from "../../components/Map/GameMap";
 import { getFactionSystemNumber } from "../../util/map";
 import { Optional } from "../../util/types/types";
 import styles from "../play/play.module.scss";
-import { Button, Choices, cx, kit, RowLink, Rows, Sheet as KitSheet, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, Cite, cx, kit, RowLink, Rows, Sheet as KitSheet, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
+import { FactionPopouts } from "../home/FactionInfo";
 import { layoutFor } from "./layout";
 import { buildMapString, drawFactions, holdings, newSeed, pickerAt, sliceStats, type Draft, type Layout, type PickKind, type TileInfo } from "./milty";
 import { draftableFactions, makeSlices } from "./NewDraft";
@@ -32,14 +33,25 @@ function useMe(id: string) {
 }
 
 export default function DraftApp({ id }: { id: string }) {
-  const { draft, missing, error } = useDraft(id);
+  const { draft, missing, error, tf } = useDraft(id);
   const { prefs } = useDevicePrefs();
+  const router = useRouter();
+  // A Twilight's Fall code typed into the Milty page goes to its own draft.
+  useEffect(() => { if (tf) router.replace(`/draft/tf/${id}`); }, [tf, id, router]);
   if (error) {
     return (
       <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}><main className={styles.main}>
         <section className={kit.card}><h2 className={kit.title}>The draft couldn't be read</h2>
           <p className={kit.sub}>The server refused to send it. On a new install this usually means the Firestore rules for drafts haven't been deployed yet (docs/ktn/ci-cd.md).</p>
           <Rows><RowLink href="/draft" title="Make or join a draft" /></Rows></section>
+      </main></div>
+    );
+  }
+  if (tf) {
+    return (
+      <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}><main className={styles.main}>
+        <section className={kit.card}><h2 className={kit.title}>{id} is a Twilight&apos;s Fall draft</h2>
+          <Rows><RowLink href={`/draft/tf/${id}`} title="Open the Twilight's Fall draft" /></Rows></section>
       </main></div>
     );
   }
@@ -113,6 +125,7 @@ function Live({ draft: d }: { draft: Draft }) {
 
   return (
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}>
+    <FactionPopouts expansions={d.expansions as Expansion[]}>
       <header className={styles.top}>
         <div className={styles.phase}>
           <span className={styles.phaseName}>Milty draft</span>
@@ -131,9 +144,9 @@ function Live({ draft: d }: { draft: Draft }) {
               <p className={kit.eyebrow}><span>Draft done</span></p>
               <h2 className={kit.title}>The game is ready</h2>
               <p className={kit.sub}>Game code <b className={kit.num}>{d.gameId}</b></p>
-              <p className={kit.sub}>Setup (starting technologies and the like) happens on the table screen. Then everyone plays from their phone.</p>
+              <p className={kit.sub}>Open the game: everyone does setup there (starting technologies and the like) on their own phone, then plays from it.</p>
               <Button kind="primary" size="tall" block onClick={() => openGame(d.gameId!)}>Open the game{mine?.faction ? ` as ${fname(mine.faction)}` : ""}</Button>
-              <Rows><RowLink href={`/game/${d.gameId}/main`} external title="Open the table screen" /></Rows>
+              <Rows><RowLink href={`/game/${d.gameId}/main`} external title="Open the table screen" detail="Optional: upstream's shared screen" /></Rows>
             </section>
           ) : done ? (
             <section className={cx(kit.card, styles.hero)} aria-label="Everyone has picked">
@@ -256,6 +269,7 @@ function Live({ draft: d }: { draft: Draft }) {
         <PickSheet d={d} sheet={sheet} w={w} acting={acting} owner={took(sheet.kind, sheet.value)} nameOf={nameOf} fname={fname} pending={api.pending}
           close={() => setSheet(undefined)} pick={() => pick(sheet.kind, sheet.value)} />
       ) : null}
+    </FactionPopouts>
     </div>
   );
 }
@@ -290,7 +304,7 @@ function PickSheet({ d, sheet, w, acting, owner, nameOf, fname, pending, close, 
           <p className={kit.sub}>Optimal {sliceStats(tiles.map(base.info)).optimal.resources} resources, {sliceStats(tiles.map(base.info)).optimal.influence} influence. Total {sliceStats(tiles.map(base.info)).total.resources} / {sliceStats(tiles.map(base.info)).total.influence}.</p>
         </>
       ) : kind === "faction" ? (
-        <div className={kit.line}><FactionIcon factionId={String(value) as FactionId} size={40} /><span className={kit.sub}>{base.factions[String(value)]?.expansion === "BASE" ? "Base game" : base.factions[String(value)]?.expansion}</span></div>
+        <div className={kit.line}><FactionIcon factionId={String(value) as FactionId} size={40} /><Cite thing={{ kind: "faction", id: String(value) }}>{base.factions[String(value)]?.name ?? String(value)}</Cite><span className={kit.sub}>{base.factions[String(value)]?.expansion === "BASE" ? "Base game" : base.factions[String(value)]?.expansion}</span></div>
       ) : null}
       {owner !== undefined ? <p className={kit.sub}>{nameOf(owner)} has this.</p>
         : can ? (

@@ -1,5 +1,5 @@
 import { Atkinson_Hyperlegible, IBM_Plex_Mono, Michroma } from "next/font/google";
-import { Suspense } from "react";
+import { PropsWithChildren, Suspense } from "react";
 import "server-only";
 import {
   getGameData,
@@ -9,6 +9,7 @@ import {
   TIASession,
 } from "../../../../server/util/fetch";
 import DataInitializer from "../../../../src/context/DataWrapper";
+import NoGame from "../../../../src/fork/play/NoGame";
 import { getSessionIdFromCookie } from "../../../../src/util/server";
 import { Optional } from "../../../../src/util/types/types";
 
@@ -33,6 +34,14 @@ async function fetchGameData(gameId: string, sessionId: Optional<string>) {
   return storedData;
 }
 
+// getGameData stands in an empty game for an id with no game; every created
+// game has factions, so none means there's no such game.
+async function GameOrMissing({ gameId, sessionId, children }: PropsWithChildren<{ gameId: string; sessionId: Optional<string> }>) {
+  const data = fetchGameData(gameId, sessionId);
+  if (Object.keys((await data).factions ?? {}).length === 0) return <NoGame gameId={gameId} />;
+  return <DataInitializer gameId={gameId} data={data}>{children}</DataInitializer>;
+}
+
 export default async function PlayLayout({
   children,
   params,
@@ -42,9 +51,9 @@ export default async function PlayLayout({
   return (
     <div className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <Suspense fallback={<p style={{ padding: 24 }}>Loading the game…</p>}>
-        <DataInitializer gameId={gameId} data={fetchGameData(gameId, sessionId)}>
+        <GameOrMissing gameId={gameId} sessionId={sessionId}>
           {children}
-        </DataInitializer>
+        </GameOrMissing>
       </Suspense>
     </div>
   );

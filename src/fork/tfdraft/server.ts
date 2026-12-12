@@ -3,7 +3,11 @@ import "server-only";
 // forkDrafts collection (format "twilightsFall"), so the existing read rule
 // and TTL cover them. Dealt hands and secret picks live in
 // forkDrafts/{id}/private/hands, which browsers can't read (no rule allows
-// it); phones ask /api/fork/tfdraft/{id}?player=N for their own cards.
+// it); phones ask /api/fork/tfdraft/{id}?player=N for their own cards. The
+// same document holds seat keys (seats.ts): a phone claims a seat for a key
+// and a PIN, as on /play, and needs that key (X-Seat-Key) to read the seat's
+// hand or make its secret and home picks. Public picks and undo stay open to anyone.
+import { randomBytes } from "node:crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { POST as dataUpdate } from "../../../app/api/[gameId]/dataUpdate/route";
 import { POST as createGame } from "../../../app/api/create-game/route";
@@ -18,13 +22,16 @@ import {
 import { ANOMALIES } from "../draft/milty";
 import { boardLayout } from "./board";
 import { arrangeFor, playerCounts, type Style } from "./layouts";
+import { seatOpens } from "./seats";
 
 const DRAFTS = "forkDrafts";
 const PRIVATE = "private";
 
 export class TfDraftError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public extra?: Record<string, unknown>) { super(message); }
 }
+
+const nameOf = (d: TfDraft, p: number) => (Number.isInteger(p) && p >= 0 && p < d.players.length ? d.players[p] || `Player ${p + 1}` : "that player");
 
 const ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 const makeId = () => Array.from({ length: 6 }, () => ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]).join("");
@@ -75,7 +82,7 @@ export async function createTfDraft(body: Record<string, unknown>) {
     packs: packCount ? makePacks(packCount, rules.keleres, seed) : [],
     kings: [...KINGS], seed, victoryPoints: body.victoryPoints === 14 ? 14 : 10, log: [], updatedAt: Date.now(),
   };
-  const secret: TfSecret = { dealt: rules.cards === "pass" ? deal(n, rules.keleres, Math.random) : [], staged: {} };
+  const secret: TfSecret = { dealt: rules.cards === "pass" ? deal(n, rules.keleres, Math.random) : [], staged: {}, keleresSeed: randomBytes(16).toString("hex") };
   const ref = db.collection(DRAFTS).doc(id);
   const batch = db.batch();
   batch.set(ref, { ...toStored(draft), deleteAt: Timestamp.fromDate(deleteAt) });
@@ -95,11 +102,14 @@ async function read(tx: FirebaseFirestore.Transaction, id: string) {
 
 // Turn-based picks and undo carry how many log entries the phone had seen, so
 // a phone that's behind can't pick out of turn or undo someone else's pick.
-// Secret picks don't: everyone makes them at once.
-export async function changeTfDraft(id: string, body: Record<string, unknown>) {
+// Secret picks don't: everyone makes them at once. Secret and home picks act
+// on hidden cards, so they need the seat's key (seatKey, from X-Seat-Key),
+// checked before anything else so a refusal says nothing about the cards.
+export async function changeTfDraft(id: string, body: Record<string, unknown>, seatKey?: string) {
   const db = await getFirestoreAdmin();
   return db.runTransaction(async (tx) => {
     const { ref, hands, d, secret } = await read(tx, id);
+    if ((body.action === "secret" || body.action === "home") && !seatOpens(secret, seatKey, Number(body.player))) throw new TfDraftError(403, `Enter ${nameOf(d, Number(body.player))}'s PIN on this phone to pick for them.`, { needKey: true });
     if (body.action !== "secret" && body.seen !== d.log.length) throw new TfDraftError(409, "Someone picked since. The draft has been updated; check it and try again.");
     if (body.action === "undo" && d.creating) throw new TfDraftError(409, "The game is being created.");
     const by = typeof body.by === "number" ? { by: body.by } : {};
@@ -107,12 +117,12 @@ export async function changeTfDraft(id: string, body: Record<string, unknown>) {
     switch (body.action) {
       case "pick": a = { action: "pick", player: Number(body.player), kind: body.kind as Extract<Action, { action: "pick" }>["kind"], value: body.value as number | string, ...by }; break;
       case "home": a = { action: "home", player: Number(body.player), value: String(body.value), ...by }; break;
-      case "secret": a = { action: "secret", player: Number(body.player), step: body.step as SecretStep, value: String(body.value), ...by }; break;
+      case "secret": a = { action: "secret", player: Number(body.player), step: body.step as SecretStep, value: String(body.value), ...by, ...(body.replace === true ? { replace: true } : {}) }; break;
       case "undo": a = { action: "undo" }; break;
       default: throw new TfDraftError(400, "Unknown action.");
     }
     const r = apply(d, secret, a);
-    if ("problem" in r) throw new TfDraftError(409, r.problem);
+    if ("problem" in r) throw new TfDraftError(409, r.problem, r.staged ? { staged: true } : undefined);
     tx.update(ref, { log: r.log, updatedAt: Date.now() });
     if (JSON.stringify(r.secret) !== JSON.stringify(secret)) tx.update(hands, { staged: r.secret.staged });
     return { log: r.log.length };
@@ -120,12 +130,13 @@ export async function changeTfDraft(id: string, body: Record<string, unknown>) {
 }
 
 // A player's own cards: what they choose from now, what they've kept, and the
-// secret pick they've made in the current step.
-export async function handOf(id: string, player: number) {
+// secret pick they've made in the current step. Only for a phone holding the seat's key.
+export async function handOf(id: string, player: number, seatKey?: string) {
   const db = await getFirestoreAdmin();
   return db.runTransaction(async (tx) => {
     const { d, secret } = await read(tx, id);
     if (!(Number.isInteger(player) && player >= 0 && player < d.players.length)) throw new TfDraftError(400, "No such player.");
+    if (!seatOpens(secret, seatKey, player)) throw new TfDraftError(403, "This phone doesn't hold that seat.", { needKey: true });
     const s = status(d);
     const step = s.step?.type === "secret" ? s.step.id : undefined;
     const hand = cardsOf(d, secret, player);

@@ -56,7 +56,9 @@ export function useTfThingRender() {
       case "tfGenome": {
         const g = genomes[t.id as TFGenomeId];
         if (!g) return;
-        return { kind: `Genome · ${g.subName}`, title: g.name, body: <><Text>{g.description}</Text><Facts items={[g.timing && cap(g.timing), from(g.origin), holder(g.owner)]} /></> };
+        // Clever Genome has the text of each other player's genome, so it lists them (as upstream's AllGenomesList).
+        const others = g.id === "Clever Genome" && g.owner ? Object.values(genomes).filter((o): o is TFGenome => !!o && o.id !== "Clever Genome" && !!o.owner && o.owner !== g.owner).sort((a, b) => ((a.owner ?? "") > (b.owner ?? "") ? 1 : -1)) : undefined;
+        return { kind: `Genome · ${g.subName}`, title: g.name, body: <><Text>{g.description}</Text><Facts items={[g.timing && cap(g.timing), from(g.origin), holder(g.owner)]} />{others ? <><p className={kit.eyebrow}><span>Other players&apos; genomes</span></p>{others.length ? others.map((o) => <div key={o.id}><Facts items={[`${(o.owner && factions[o.owner]?.shortname) ?? o.owner}: ${o.name}`]} /><Text>{o.description}</Text></div>) : <p className={kit.sub}>No one else has a genome yet.</p>}</> : null}</> };
       }
       case "tfUpgrade": {
         const u = upgrades[t.id as TFUnitUpgradeId];

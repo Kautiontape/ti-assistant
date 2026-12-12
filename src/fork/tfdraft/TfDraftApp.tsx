@@ -2,9 +2,11 @@
 // /draft/tf/[draftId]: the live Twilight's Fall draft. Every phone sees the
 // same draft. In turn-based steps anyone can pick for whoever is up, as in
 // /play. In secret steps a phone picks for its own player; picking for someone
-// else shows their cards, so it asks first.
+// else shows their cards, so it asks first. Seeing a player's cards takes their
+// seat key (useTfDraft.ts): choosing who holds the phone claims that seat, and a
+// seat another phone holds asks for its PIN.
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import FactionIcon from "../../components/FactionIcon/FactionIcon";
 import GameMap from "../../components/Map/GameMap";
 import { getFactionSystemNumber } from "../../util/map";
@@ -19,11 +21,14 @@ import { boardLayout } from "./board";
 import { arrangeFor, STYLE_NAMES, type Layout } from "./layouts";
 import { KIND_NAMES, runThrough, stepName } from "./text";
 import tf from "./tfdraft.module.scss";
-import { useHand, useMe, useTfApi, useTfDraft, type Hand } from "./useTfDraft";
+import { claimDraftSeat, useDraftKeys, useHand, useMe, useTfApi, useTfDraft, type HandState, type Refused } from "./useTfDraft";
 
 const SEATS = ["Seat 1", "Seat 2", "Seat 3", "Seat 4", "Seat 5", "Seat 6", "Seat 7", "Seat 8"];
 type View = "slice" | "seat" | "pack" | "king" | "map";
-type SheetState = { kind: "me" } | { kind: "peek"; player: number } | { kind: SnakeKind; value: number | string };
+// What getting a seat's key is for: this phone's own seat, a secret pick for someone, or helping with a home pick.
+type SeatUse = "me" | "peek" | "help";
+type SheetState = { kind: "me" } | { kind: "peek"; player: number } | { kind: "join"; player: number; then: SeatUse; error?: string } | { kind: "pin"; player: number; pin: string }
+  | { kind: "replace"; player: number; step: SecretStep; value: string } | { kind: SnakeKind; value: number | string };
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { prefs } = useDevicePrefs();
@@ -32,6 +37,9 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default function TfDraftApp({ id }: { id: string }) {
   const { draft, missing, error, milty } = useTfDraft(id);
+  const router = useRouter();
+  // A Milty code typed into the Twilight's Fall page goes to its own draft.
+  useEffect(() => { if (milty) router.replace(`/draft/${id}`); }, [milty, id, router]);
   if (error) return <Shell><section className={kit.card}><h2 className={kit.title}>The draft couldn&apos;t be read</h2><p className={kit.sub}>The server refused to send it. On a new install this usually means the Firestore rules for drafts haven&apos;t been deployed yet (docs/ktn/ci-cd.md).</p><Rows><RowLink href="/draft/tf" title="Make or join a Twilight's Fall draft" /></Rows></section></Shell>;
   if (milty) return <Shell><section className={kit.card}><h2 className={kit.title}>{id} is a Milty draft</h2><Rows><RowLink href={`/draft/${id}`} title="Open the Milty draft" /></Rows></section></Shell>;
   if (missing) return <Shell><section className={kit.card}><h2 className={kit.title}>No draft with the code {id}</h2><Rows><RowLink href="/draft/tf" title="Make or join a Twilight's Fall draft" /></Rows></section></Shell>;
@@ -58,9 +66,14 @@ function Live({ d }: { d: TfDraft }) {
   const secret = step?.type === "secret" ? step.id : undefined;
   // Who this phone is picking for now.
   const acting = secret !== undefined ? (peek ?? me) : s.up !== undefined && (s.up === me || s.up === helping) ? s.up : undefined;
-  const myHand = useHand(d.id, me, d.log.length);
-  const theirHand = useHand(d.id, acting !== undefined && acting !== me ? acting : undefined, d.log.length);
-  const hand = acting === me ? myHand : theirHand;
+  const hasKey = useDraftKeys(d.id);
+  const [seatBusy, setSeatBusy] = useState(false);
+  const [pinText, setPinText] = useState("");
+  // Fetched again on every change, including a replaced secret pick (which doesn't lengthen the log).
+  const myState = useHand(d.id, me, d.updatedAt);
+  const theirState = useHand(d.id, acting !== undefined && acting !== me ? acting : undefined, d.updatedAt);
+  const myHand = myState && "choose" in myState ? myState : undefined;
+  const hand = acting === me ? myState : theirState;
   const kinds: View[] = ["slice", ...(d.style === "nucleus" ? ["seat" as const] : []), ...(d.packs.length ? ["pack" as const] : []), "king", "map"];
 
   // Helping lasts one pick; it ends when the draft moves on. Picking in secret
@@ -70,6 +83,14 @@ function Live({ d }: { d: TfDraft }) {
   const peekDone = peek !== undefined && s.ready.includes(peek);
   useEffect(() => setPeek(undefined), [step?.id, peekDone]);
   useEffect(() => { if (meLoaded && me === undefined && step) setSheet((x) => x ?? { kind: "me" }); }, [meLoaded, me, step]);
+  // This phone's own seat: claimed once it's chosen, and on load by a phone that chose before seats had keys.
+  const claimedFor = useRef<Optional<number>>(undefined);
+  useEffect(() => {
+    if (!meLoaded || me === undefined || d.gameId || claimedFor.current === me || hasKey(me)) return;
+    claimedFor.current = me;
+    void takeSeat(me, "me");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meLoaded, me, d.gameId]);
   // Once everyone has picked, the finished map is what people want to see.
   const finished = !step;
   useEffect(() => { if (finished) setView("map"); }, [finished]);
@@ -81,13 +102,62 @@ function Live({ d }: { d: TfDraft }) {
     const ok = await api.act({ action: "pick", seen: d.log.length, player: acting, kind, value, ...by }, `${nameOf(acting)} took ${describe(kind, value)}${forThem}`);
     if (ok) setSheet(undefined);
   }
-  async function pickSecret(stepId: SecretStep, value: string) {
-    if (acting === undefined) return;
-    await api.act({ action: "secret", player: acting, step: stepId, value, ...by }, stepId.startsWith("cards") ? `${nameOf(acting)} kept a card${forThem}` : `${nameOf(acting)} picked${forThem}. It's shown when everyone has picked.`);
+  // `replace`: they've picked already and this pick takes its place.
+  async function pickSecret(stepId: SecretStep, value: string, replace?: boolean, p = acting) {
+    if (p === undefined) return;
+    const them = me !== undefined && me !== p ? " (you picked for them)" : "";
+    const r = await api.act({ action: "secret", player: p, step: stepId, value, ...(me !== undefined && me !== p ? { by: me } : {}), ...(replace ? { replace: true } : {}) },
+      stepId.startsWith("cards") ? `${nameOf(p)} kept a card${them}` : `${nameOf(p)} picked${them}. It's shown when everyone has picked.`, p);
+    if (r && "refused" in r) refused(r as Refused, p, () => setSheet({ kind: "replace", player: p, step: stepId, value }));
   }
   async function pickHome(value: string) {
     if (acting === undefined) return;
-    await api.act({ action: "home", seen: d.log.length, player: acting, value, ...by }, `${nameOf(acting)} takes the ${fname(value)} home system${forThem}`);
+    const p = acting;
+    const r = await api.act({ action: "home", seen: d.log.length, player: p, value, ...by }, `${nameOf(p)} takes the ${fname(value)} home system${forThem}`, p);
+    if (r && "refused" in r) refused(r as Refused, p);
+  }
+  function refused(r: Refused, p: number, staged?: () => void) {
+    if (r.staged && staged) return staged();
+    if (r.needKey) return void takeSeat(p, seatUseFor(p));
+    api.say(r.error, true);
+  }
+  const seatUseFor = (p: number): SeatUse => (p === me ? "me" : secret ? "peek" : "help");
+  function proceed(p: number, then: SeatUse) {
+    if (then === "peek") setPeek(p);
+    else if (then === "help") setHelping(p);
+  }
+  // Gets this phone a seat's key, then picks for them (peek, help) or shows its
+  // own cards (me). A free seat is claimed and its PIN shown once; a seat
+  // another phone holds asks for its PIN.
+  async function takeSeat(p: number, then: SeatUse) {
+    setSeatBusy(true);
+    const r = await claimDraftSeat(d.id, p);
+    setSeatBusy(false);
+    if (r.ok) {
+      proceed(p, then);
+      if (r.pin) setSheet({ kind: "pin", player: p, pin: r.pin });
+      else if (then !== "me") setSheet(undefined);
+      return;
+    }
+    if (r.taken) { setPinText(""); setSheet({ kind: "join", player: p, then }); return; }
+    if (then !== "me") setSheet(undefined);
+    api.say(then === "me" ? `${r.error} ${nameOf(p)}'s cards can't be shown on this phone until it's back.` : r.error, true);
+  }
+  async function joinSeat(sh: { player: number; then: SeatUse }) {
+    setSeatBusy(true);
+    const r = await claimDraftSeat(d.id, sh.player, { pin: pinText });
+    setSeatBusy(false);
+    if (r.ok) { proceed(sh.player, sh.then); setSheet(undefined); return; }
+    setSheet({ kind: "join", ...sh, error: r.error });
+  }
+  // A new PIN for this phone's seat, for another phone to join with.
+  async function showPin(p: number) {
+    setSeatBusy(true);
+    const r = await claimDraftSeat(d.id, p, { newPin: true });
+    setSeatBusy(false);
+    if (r.ok && r.pin) setSheet({ kind: "pin", player: p, pin: r.pin });
+    else if (!r.ok && r.taken) { setPinText(""); setSheet({ kind: "join", player: p, then: "me" }); }
+    else api.say(r.ok ? "That didn't work. Try again." : r.error, true);
   }
   function describe(kind: SnakeKind, value: number | string) {
     return kind === "slice" ? `Slice ${Number(value) + 1}` : kind === "seat" ? SEATS[Number(value)]! : kind === "pack" ? `Pack ${Number(value) + 1}` : fname(String(value));
@@ -152,13 +222,45 @@ function Live({ d }: { d: TfDraft }) {
       {sheet?.kind === "me" ? (
         <Sheet title="Who's holding this phone?" close={() => setSheet(undefined)}>
           <Choices list label="Who's holding this phone?" hideLabel value={me === undefined ? "watching" : String(me)}
-            onChange={(v) => { setMe(v === "watching" ? undefined : Number(v)); setPeek(undefined); setSheet(undefined); }}
+            onChange={(v) => {
+              const p = v === "watching" ? undefined : Number(v);
+              setMe(p); setPeek(undefined); setSheet(undefined);
+              if (p !== undefined && !d.gameId && !hasKey(p)) { claimedFor.current = p; void takeSeat(p, "me"); }
+            }}
             options={[...d.players.map((_, p) => ({ value: String(p), label: nameOf(p) })), { value: "watching", label: "Nobody: just watching" }]} />
+          {me !== undefined && !d.gameId && !hasKey(me) ? <Button block disabled={seatBusy} onClick={() => takeSeat(me, "me")}>Use {nameOf(me)}&apos;s seat on this phone</Button> : null}
+          {/* Every seat this phone holds, its own and any it picked for, so a seat claimed for someone can still let them in. */}
+          {!d.gameId && d.players.some((_, p) => hasKey(p)) ? (
+            <Rows label="Show a PIN for another phone">
+              {d.players.map((_, p) => p).filter((p) => hasKey(p)).map((p) => <RowAction key={p} disabled={seatBusy} onClick={() => showPin(p)} title={nameOf(p)} verb="Show a PIN" />)}
+            </Rows>
+          ) : null}
         </Sheet>
       ) : sheet?.kind === "peek" ? (
         <Sheet title={`Pick for ${nameOf(sheet.player)}?`} close={() => setSheet(undefined)}>
           <p className={kit.confirm}>You&apos;ll see {nameOf(sheet.player)}&apos;s cards on this phone. Pick for them?</p>
-          <Button kind="primary" size="tall" block forOther onClick={() => { setPeek(sheet.player); setSheet(undefined); }}>Show {nameOf(sheet.player)}&apos;s cards</Button>
+          <Button kind="primary" size="tall" block forOther disabled={seatBusy} onClick={() => { if (hasKey(sheet.player)) { setPeek(sheet.player); setSheet(undefined); } else void takeSeat(sheet.player, "peek"); }}>Show {nameOf(sheet.player)}&apos;s cards</Button>
+        </Sheet>
+      ) : sheet?.kind === "join" ? (
+        <Sheet title={`${nameOf(sheet.player)}'s PIN`} close={() => setSheet(undefined)}>
+          <form style={{ display: "grid", gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (/^\d{6}$/.test(pinText)) void joinSeat(sheet); }}>
+            <p className={kit.confirm}>{nameOf(sheet.player)}&apos;s seat is on another phone. {sheet.then === "me" ? "Enter its PIN to use it here too." : "Enter its PIN to see their cards and pick for them here."}</p>
+            <input className={kit.search} inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} placeholder="PIN" aria-label={`PIN for ${nameOf(sheet.player)}`}
+              value={pinText} onChange={(e) => { setPinText(e.target.value.replace(/\D/g, "")); if (sheet.error) setSheet({ ...sheet, error: undefined }); }} />
+            {sheet.error ? <p className={kit.sub} role="alert">{sheet.error}</p> : null}
+            <Button kind="primary" size="tall" block forOther={sheet.then !== "me"} type="submit" disabled={seatBusy || pinText.length !== 6}>{sheet.then === "me" ? "Use this PIN" : `Show ${nameOf(sheet.player)}'s cards`}</Button>
+          </form>
+        </Sheet>
+      ) : sheet?.kind === "pin" ? (
+        <Sheet title={`${nameOf(sheet.player)}'s PIN`} close={() => setSheet(undefined)}>
+          <p className={kit.confirm} role="status">{nameOf(sheet.player)}&apos;s seat is on this phone. Its PIN is <b className={kit.num}>{sheet.pin}</b>: another phone joins this seat with it.</p>
+          <p className={kit.sub}>Anyone with it can see {nameOf(sheet.player)}&apos;s cards. For a new PIN later, tap &ldquo;You&rdquo; at the top.</p>
+          <Button kind="primary" block onClick={() => setSheet(undefined)}>Done</Button>
+        </Sheet>
+      ) : sheet?.kind === "replace" ? (
+        <Sheet title="Replace their pick?" close={() => setSheet(undefined)}>
+          <p className={kit.confirm}>{nameOf(sheet.player)} has already picked. Replace their pick with {fname(sheet.value)}?</p>
+          <Button kind="primary" size="tall" block forOther={sheet.player !== me} disabled={api.pending} onClick={() => { setSheet(undefined); void pickSecret(sheet.step, sheet.value, true, sheet.player); }}>Replace their pick</Button>
         </Sheet>
       ) : sheet ? pickSheet(sheet) : null}
     </div>
@@ -254,7 +356,7 @@ function Live({ d }: { d: TfDraft }) {
         <section className={kit.card} aria-label="Up now">
           <p className={kit.eyebrow}><span>{step.id === "home" ? "Picking a home system" : step.id === "kings" ? "Choosing a King" : "Picking now"}</span></p>
           <h2 className={kit.title}>{nameOf(s.up)}</h2>
-          <Button forOther block onClick={() => setHelping(s.up)}>Pick for {nameOf(s.up)}</Button>
+          <Button forOther block disabled={seatBusy} onClick={() => (step.id === "home" && s.up !== undefined && !hasKey(s.up) ? void takeSeat(s.up, "help") : setHelping(s.up))}>Pick for {nameOf(s.up)}</Button>
         </section>
       );
     }
@@ -287,7 +389,7 @@ function Live({ d }: { d: TfDraft }) {
         <p className={kit.eyebrow}><span>{acting === me ? "Your turn" : `${nameOf(acting)}'s turn`}</span></p>
         <h2 className={kit.title}>Pick a home system</h2>
         <p className={kit.sub}>Show one of your two cards; that faction&apos;s home system is yours. The other card sets your starting units.</p>
-        {cardRows(hand, "Use", pickHome, true)}
+        {cardRows(hand, acting, "Use", pickHome, true)}
       </section>
     );
   }
@@ -308,7 +410,7 @@ function Live({ d }: { d: TfDraft }) {
             <p className={kit.eyebrow}><span>{acting === me ? "Your pick" : `${nameOf(acting)}'s pick`}</span><span>In secret</span></p>
             <h2 className={kit.title}>{title}</h2>
             <p className={kit.sub}>{sub}</p>
-            {cardRows(hand, stepId.startsWith("cards") ? "Keep" : "Pick", (c) => pickSecret(stepId, c), stepId === "home")}
+            {cardRows(hand, acting, stepId.startsWith("cards") ? "Keep" : "Pick", (c, replacing) => (replacing && acting !== undefined && acting !== me ? setSheet({ kind: "replace", player: acting, step: stepId, value: c }) : pickSecret(stepId, c, replacing)), stepId === "home")}
           </>
         ) : (
           <>
@@ -324,12 +426,30 @@ function Live({ d }: { d: TfDraft }) {
     );
   }
 
-  function cardRows(h: Optional<Hand>, verb: string, onPick: (c: string) => void, home?: boolean) {
-    if (!h) return <p className={kit.sub}>Loading the cards…</p>;
+  // `replacing` when they've picked another card already: their own pick is
+  // replaced at once; someone else's asks first (secretNow).
+  function cardRows(h: Optional<HandState>, p: Optional<number>, verb: string, onPick: (c: string, replacing?: boolean) => void, home?: boolean) {
+    if (h && "needKey" in h && p !== undefined) {
+      return (
+        <>
+          <p className={kit.sub}>This phone doesn&apos;t hold {nameOf(p)}&apos;s seat, so it can&apos;t show their cards.</p>
+          <Button block forOther={p !== me} disabled={seatBusy} onClick={() => takeSeat(p, seatUseFor(p))}>Use {nameOf(p)}&apos;s seat on this phone</Button>
+        </>
+      );
+    }
+    if (h && "error" in h) {
+      return (
+        <>
+          <p className={kit.sub} role="alert">Couldn&apos;t load the cards. Check the connection.</p>
+          <Button block onClick={h.retry}>Try again</Button>
+        </>
+      );
+    }
+    if (!h || !("choose" in h)) return <p className={kit.sub}>Loading the cards…</p>;
     return (
       <Rows flush>
         {h.choose.map((c) => (
-          <RowAction key={c} disabled={api.pending} onClick={() => onPick(c)} verb={h.staged === c ? "Picked" : h.staged ? `${verb} instead` : verb}
+          <RowAction key={c} disabled={api.pending} onClick={() => onPick(c, !!h.staged && h.staged !== c)} verb={h.staged === c ? "Picked" : h.staged ? `${verb} instead` : verb}
             lead={home ? homeTile(c) : <span className={tf.prio}>{PRIORITY[c]}</span>}
             title={fname(c)} detail={home ? (c === KELERES ? "Keleres: the app draws a faction no one holds and gives you its home" : `Priority ${PRIORITY[c]}`) : undefined} />
         ))}
