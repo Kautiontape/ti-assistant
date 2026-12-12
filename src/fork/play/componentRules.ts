@@ -92,3 +92,15 @@ export function componentFaded(c: Component, faction: Faction, leaders: Partial<
   if (state === "used") return "used";
   return undefined;
 }
+
+// Taking back a Riftwalker Meian / Changing the Ways swap (RiftwalkerMeian.tsx
+// sends SWAP_MAP_TILES; a second one this turn replaces the first in the log).
+// The handler swaps the map tiles at the two indexes but, for the Mallice slot
+// (index -2), uses the event's system number, so the take back names what each
+// position holds now: the old position has the new system, and vice versa.
+export function swapTakeBack(done: SwapMapTilesEvent): [SwapMapTilesEvent["oldItem"], SwapMapTilesEvent["newItem"]] {
+  return [
+    { systemNumber: done.newItem.systemNumber, index: done.oldItem.index },
+    { systemNumber: done.oldItem.systemNumber, index: done.newItem.index },
+  ];
+}
