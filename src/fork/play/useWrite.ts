@@ -85,6 +85,9 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
         ? (x.data.event as { faction?: string }).faction === ev.faction : (x.data.event as { rider?: string }).rider === ev.rider));
       return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null };
     }
+    case "REVEAL_OBJECTIVE":
+      // A reveal tapped in one phase that arrives after the game moved on is refused.
+      return { phase: state.phase, round: state.round };
     case "START_COMBAT":
       return { noCombat: true };
     case "END_COMBAT":
