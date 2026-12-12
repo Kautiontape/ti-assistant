@@ -49,6 +49,7 @@ import { ResearchSheet } from "./NowCards";
 import { ComponentSheet, RelicSheet } from "./NowComponent";
 import NowEnd, { GameEndBanner } from "./NowEnd";
 import { PlayerSheet } from "./PlayerSheet";
+import { RaceTeams, raceTeams } from "./RaceTeams";
 import NowStatus, { StatusSheet } from "./NowStatus";
 import NowStrategy from "./NowStrategy";
 import NowSetup, { RapidSheet, SetupChoiceSheet, StartingSheet } from "./NowSetup";
@@ -263,21 +264,23 @@ function CardBoard({ factions, short }: Ctx) {
 
 function Race({ factions, short, open }: Ctx) {
   const rows = useRace(factions);
-  const target = useOptions()["victory-points"] ?? 10;
+  const options = useOptions();
+  const target = options["victory-points"] ?? 10;
+  const row = (r: (typeof rows)[number]) => (
+    <RowLink key={r.id} onClick={() => open({ kind: "player", faction: r.id })} label={`${short(r.id)}: ${r.total} points`}
+      title={<Chip faction={r.id} factions={factions} short={short} small />}
+      detail={<span style={{ display: "grid", gap: 4 }}>
+        <span className={styles.bar} style={{ ["--c" as string]: pcolor(factions[r.id]?.color) }}><i style={{ width: `${Math.min(100, (r.total / target) * 100)}%` }} /></span>
+        <span className={styles.srcs}>{r.groups.map((g, k) => <span key={g.label}>{k ? "· " : ""}{g.label} {g.points}</span>)}</span>
+      </span>}
+      end={<span className={styles.vp}>{r.total}</span>} />
+  );
+  // Alliance games (row 75): partners together, with the team's progress against the alliance rule.
+  const teams = raceTeams(options, rows, factions, short);
   return (
     <section className={kit.card} aria-label="Score race">
       <p className={kit.eyebrow}><span>Race to {target}</span></p>
-      <Rows flush>
-        {rows.map((r) => (
-          <RowLink key={r.id} onClick={() => open({ kind: "player", faction: r.id })} label={`${short(r.id)}: ${r.total} points`}
-            title={<Chip faction={r.id} factions={factions} short={short} small />}
-            detail={<span style={{ display: "grid", gap: 4 }}>
-              <span className={styles.bar} style={{ ["--c" as string]: pcolor(factions[r.id]?.color) }}><i style={{ width: `${Math.min(100, (r.total / target) * 100)}%` }} /></span>
-              <span className={styles.srcs}>{r.groups.map((g, k) => <span key={g.label}>{k ? "· " : ""}{g.label} {g.points}</span>)}</span>
-            </span>}
-            end={<span className={styles.vp}>{r.total}</span>} />
-        ))}
-      </Rows>
+      {teams ? <RaceTeams teams={teams} rows={rows} row={row} short={short} /> : <Rows flush>{rows.map(row)}</Rows>}
     </section>
   );
 }

@@ -93,3 +93,41 @@ export function pickWinner<T extends string>(sides: T[][], reached: readonly (re
   const top = sideTotal(winner, points);
   return { winner, tied: pool.slice(1).filter((s) => sideTotal(s, points) === top) };
 }
+
+// The score race in an alliance game (play-test row 75): partners as one team,
+// with how far the team is from the end condition in plain words, on the same
+// rule as reachedGroups:
+// - alliance-combined: "Sol + Hacan 15 of 22", the partners' points added;
+// - alliance-separate: the partner with more points against the target and the
+//   other against the secondary target, each said met or not.
+// Teams come in `order` (players by points): each player with their partner.
+// A player with no partner gets a team of one that can't reach it, as upstream.
+// Returns undefined outside an alliance game.
+export type RaceTeam = { members: string[]; total: number; reached: boolean; progress: string };
+export function allianceTeams(
+  variant: string | undefined,
+  order: readonly string[],
+  points: Record<string, number>,
+  partners: Record<string, string | undefined>,
+  target: number,
+  secondary: number,
+  name: (id: string) => string,
+): RaceTeam[] | undefined {
+  if (variant !== "alliance-combined" && variant !== "alliance-separate") return undefined;
+  const pts = (id: string) => points[id] ?? 0;
+  const reached = new Set(reachedGroups(variant, points, partners, target, secondary).map((g) => [...g].sort().join("\u0000")));
+  return sidesInOrder(order, partners, true).map((side) => {
+    const members = (side.length === 2 && pts(side[1]!) > pts(side[0]!) ? [side[1], side[0]] : [...side]) as string[];
+    const total = sideTotal(members, points);
+    const ok = members.length === 2 && reached.has([...members].sort().join("\u0000"));
+    if (members.length < 2) {
+      return { members, total, reached: false, progress: `${name(members[0]!)} has no partner, so can't reach it` };
+    }
+    const [a, b] = members as [string, string];
+    if (variant === "alliance-combined") {
+      return { members, total, reached: ok, progress: `${name(a)} + ${name(b)} ${total} of ${target}${ok ? ", reached" : ""}` };
+    }
+    const part = (id: string, need: number) => `${name(id)} ${pts(id)} of ${need}${pts(id) >= need ? " (met)" : ` (${need - pts(id)} to go)`}`;
+    return { members, total, reached: ok, progress: `${name(a)} + ${name(b)}: ${part(a, target)}, ${part(b, secondary)}${ok ? ", reached" : ""}` };
+  });
+}
