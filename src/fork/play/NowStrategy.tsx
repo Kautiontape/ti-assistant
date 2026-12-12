@@ -17,6 +17,7 @@ export default function NowStrategy(ctx: Ctx) {
   const cards = sortStrategyCards(Object.values(strategyCards).filter((c): c is StrategyCard => !!c), true);
   const picks = (id: FactionId) => cards.filter((c) => c.faction === id);
   const mine = ctx.controls(active);
+  const unpicked = cards.filter((c) => !c.faction && !c.invalid);
 
   return (
     <>
@@ -52,6 +53,21 @@ export default function NowStrategy(ctx: Ctx) {
         </ul>
         {active && !mine ? <Button forOther block onClick={() => setHelping(active)}>Pick for {short(active)}</Button> : null}
       </section>
+
+      {active && !mine ? (
+        <section className={kit.card} aria-label="Open cards">
+          <p className={kit.eyebrow}><span>Still open</span><span className={kit.num}>{unpicked.length}</span></p>
+          <ul className={styles.list}>
+            {unpicked.map((c) => (
+              <li key={c.id}>
+                <CardTag card={c} />
+                <span className={kit.grow} />
+                {c.tradeGoods ? <span className={kit.sub}>{c.tradeGoods} trade good{c.tradeGoods > 1 ? "s" : ""}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {!active ? (
         <section className={kit.card} aria-label="Everyone has picked">
