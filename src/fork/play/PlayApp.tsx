@@ -583,7 +583,7 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
     case "statusAbility":
       return <StatusAbilitySheet ability={sheet.ability} close={close} ctx={ctx} />;
     case "agendaCard":
-      return <AgendaCardSheet card={sheet.card} close={close} ctx={ctx} />;
+      return <AgendaCardSheet card={sheet.card} faction={sheet.faction} rider={sheet.rider} close={close} ctx={ctx} />;
     case "setupChoice":
       return <SetupChoiceSheet faction={sheet.faction} close={close} ctx={ctx} />;
     case "rapid":

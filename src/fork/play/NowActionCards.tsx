@@ -6,7 +6,9 @@ import { useState } from "react";
 import { useActionCards, useActionLog } from "../../context/dataHooks";
 import { Events } from "../../util/api/events";
 import { ActionLog, Optional } from "../../util/types/types";
-import { actorOf, TARGET_IS_PLAYER } from "./logic";
+import type { AgendaCardKind } from "./AgendaCards";
+import { useAgendaData } from "./agendaData";
+import { actorOf, RIDERS, TARGET_IS_PLAYER } from "./logic";
 import type { Ctx } from "./ui";
 import { Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet, Switch } from "../ui/kit";
 
@@ -15,6 +17,11 @@ import { Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet, Switch
 // and Ancient Burial Sites are recorded on the agenda screen (AgendaCards.tsx); the
 // rest stay on the table screen.
 const NEEDS_TARGET = new Set(["Assassinate Representative", "Ancient Burial Sites", "Engineer", "Reverse", "Thieve"]);
+
+// Riders, Sanction and Veto are recorded with upstream's own events (PLAY_RIDER,
+// HIDE_AGENDA) by the agenda screen's sheets (AgendaCards.tsx); a plain
+// PLAY_ACTION_CARD would change nothing. RIDERS' non-card entries match no card id.
+const ownSheet = (id: string): Optional<AgendaCardKind> => (RIDERS.includes(id) ? "Riders" : id === "Veto" ? "Veto" : undefined);
 
 const TIMING_GROUPS: [string, string[]][] = [
   ["During a tactical action", ["TACTICAL_ACTION"]],
@@ -48,6 +55,9 @@ export function ActionCardSheet({ faction, close, ctx }: { faction?: FactionId; 
   const { factions, short, w, seat, helping } = ctx;
   const actionCards = useActionCards();
   const log = useActionLog();
+  const d = useAgendaData();
+  // When NowAgenda and ExecutiveOrder show BeforeVotingRows, whose Riders and Veto rows open the same sheets.
+  const beforeVoting = !!d.agenda && !d.state.votingStarted;
   const [who, setWho] = useState<Optional<FactionId>>(faction ?? helping ?? seat);
   // The player a card like Sabotage or Direct Hit was aimed at, kept in the event's target.
   const [aiming, setAiming] = useState(false);
@@ -55,6 +65,7 @@ export function ActionCardSheet({ faction, close, ctx }: { faction?: FactionId; 
   const [q, setQ] = useState("");
   const order = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => a.order - b.order).map((f) => f.id);
   const cards = Object.values(actionCards).filter((c): c is ActionCard => !!c && c.timing !== "COMPONENT_ACTION" && !NEEDS_TARGET.has(c.id))
+    .filter((c) => beforeVoting || !ownSheet(c.id))
     .filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
   const record = async (card: ActionCard) => {
@@ -82,15 +93,18 @@ export function ActionCardSheet({ faction, close, ctx }: { faction?: FactionId; 
           <div key={label} style={{ display: "grid", gap: 6 }}>
             <p className={kit.eyebrow}><span>{label}</span></p>
             <Rows>
-              {group.map((c) => (
-                <RowAction key={c.id} verb="Record" disabled={w.pending || !who} onClick={() => record(c)} title={c.name} detail={c.description} />
-              ))}
+              {group.map((c) => {
+                const kind = ownSheet(c.id);
+                return kind ? <RowLink key={c.id} onClick={() => ctx.open({ kind: "agendaCard", card: kind, faction: who, rider: c.id })} title={c.name} detail={c.description} />
+                  : <RowAction key={c.id} verb="Record" disabled={w.pending || !who} onClick={() => record(c)} title={c.name} detail={c.description} />;
+              })}
             </Rows>
           </div>
         );
       })}
       <p className={kit.sub}>
         Cards that are an ACTION are recorded as a component action. Assassinate Representative and Ancient Burial Sites name another player: record them on the agenda screen.
+        {beforeVoting ? null : " Riders, Sanction and Veto are recorded on the agenda screen once an agenda is revealed, before voting starts."}
       </p>
     </KitSheet>
   );

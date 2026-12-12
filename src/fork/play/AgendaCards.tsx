@@ -71,19 +71,20 @@ export function BeforeVotingRows({ ctx }: { ctx: Ctx }) {
   );
 }
 
-export function AgendaCardSheet({ card, close, ctx }: { card: AgendaCardKind; close: () => void; ctx: Ctx }) {
+// faction, rider: who played which card, when the action card sheet opens this one.
+export function AgendaCardSheet({ card, faction, rider, close, ctx }: { card: AgendaCardKind; faction?: FactionId; rider?: string; close: () => void; ctx: Ctx }) {
   const d = useAgendaData();
   switch (card) {
-    case "Veto": return <VetoSheet d={d} close={close} ctx={ctx} />;
+    case "Veto": return <VetoSheet d={d} faction={faction} close={close} ctx={ctx} />;
     case "Political Secret": return <PlayerCardSheet d={d} card={card} close={close} ctx={ctx} />;
     case "Assassinate Representative": return <PlayerCardSheet d={d} card={card} close={close} ctx={ctx} />;
     case "Ancient Burial Sites": return <PlayerCardSheet d={d} card={card} close={close} ctx={ctx} />;
     case "Maw of Worlds": return <MawSheet d={d} close={close} ctx={ctx} />;
-    case "Riders": return <RidersSheet d={d} close={close} ctx={ctx} />;
+    case "Riders": return <RidersSheet d={d} faction={faction} rider={rider} close={close} ctx={ctx} />;
   }
 }
 
-function VetoSheet({ d, close, ctx }: { d: AgendaData; close: () => void; ctx: Ctx }) {
+function VetoSheet({ d, faction, close, ctx }: { d: AgendaData; faction?: FactionId; close: () => void; ctx: Ctx }) {
   const { w, short } = ctx;
   if (!d.agenda) return null;
   const agenda = d.agenda;
@@ -92,7 +93,7 @@ function VetoSheet({ d, close, ctx }: { d: AgendaData; close: () => void; ctx: C
       <p className={kit.confirm}>{agenda.name} is discarded, and {short(d.speaker)} reveals another agenda in its place.</p>
       {ctx.factions["Xxcha Kingdom"] ? <p className={kit.sub}>Xxcha's Quash and the Political Favor promissory note do the same.</p> : null}
       <Button kind="primary" size="tall" block disabled={w.pending}
-        onClick={async () => { if (await w.write([Events.HideAgendaEvent(agenda.id, true)], `Agenda vetoed: ${agenda.name}`)) close(); }}>Veto it</Button>
+        onClick={async () => { if (await w.write([Events.HideAgendaEvent(agenda.id, true)], `Agenda vetoed: ${agenda.name}`, faction)) close(); }}>Veto it</Button>
     </KitSheet>
   );
 }
@@ -107,12 +108,16 @@ const PLAYER_CARDS = {
 function PlayerCardSheet({ d, card, close, ctx }: { d: AgendaData; card: keyof typeof PLAYER_CARDS; close: () => void; ctx: Ctx }) {
   const { w, short, factions } = ctx;
   const spec = PLAYER_CARDS[card];
+  // Who played an action card, so the log credits them. Identity sets focus, never limits: every player is offered.
+  const [by, setBy] = useState<Optional<FactionId>>(ctx.helping ?? ctx.seat);
   const log = card === "Ancient Burial Sites" ? getCurrentPhaseLogEntries(d.actionLog) : d.currentTurn;
   const on = ((spec.promissory ? getPromissoryTargets(log, card) : getActionCardTargets(log, card)) as string[]).filter((t) => t !== "None") as FactionId[];
   const play = (id: FactionId) => (spec.promissory ? Events.PlayPromissoryNoteEvent(card, id) : Events.PlayActionCardEvent(card, id));
   const unplay = (id: FactionId) => (spec.promissory ? Events.UnplayPromissoryNoteEvent(card, id) : Events.UnplayActionCardEvent(card, id));
   return (
     <KitSheet title={card} close={close}>
+      {spec.promissory ? null : <Choices label="Who played it?" value={by} onChange={(v) => setBy(v as FactionId)}
+        options={players(ctx).map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small player={false} /> }))} />}
       <p className={kit.sub}>{spec.question}</p>
       <Rows>
         {players(ctx).map((id) => {
@@ -120,7 +125,7 @@ function PlayerCardSheet({ d, card, close, ctx }: { d: AgendaData; card: keyof t
           return (
             <RowAction key={id} verb={played ? "Take back" : "Record"} disabled={w.pending || (spec.one && !played && on.length > 0)}
               title={<Chip faction={id} factions={factions} short={short} small />} label={`${short(id)}: ${played ? "take back" : "record"} ${card}`}
-              onClick={() => w.write(played ? [unplay(id)] : [play(id)], played ? `Took back ${card} on ${short(id)}` : `${card} played on ${short(id)}`)} />
+              onClick={() => w.write(played ? [unplay(id)] : [play(id)], played ? `Took back ${card} on ${short(id)}` : `${card} played on ${short(id)}`, spec.promissory ? undefined : by)} />
           );
         })}
       </Rows>
@@ -163,10 +168,12 @@ function MawSheet({ d, close, ctx }: { d: AgendaData; close: () => void; ctx: Ct
   );
 }
 
-function RidersSheet({ d, close, ctx }: { d: AgendaData; close: () => void; ctx: Ctx }) {
+// faction, rider: preset from the action card sheet when that player may still play that rider.
+function RidersSheet({ d, faction, rider: card, close, ctx }: { d: AgendaData; faction?: FactionId; rider?: string; close: () => void; ctx: Ctx }) {
   const { w, short, factions } = ctx;
-  const [who, setWho] = useState<Optional<FactionId>>();
-  const [rider, setRider] = useState<Optional<string>>();
+  const first = faction && canFactionPredict(faction, d.currentTurn) ? faction : undefined;
+  const [who, setWho] = useState<Optional<FactionId>>(first);
+  const [rider, setRider] = useState<Optional<string>>(first && card && ridersFor(first, d.currentTurn, factions, d.options, d.state.phase).includes(card) ? card : undefined);
   const [outcome, setOutcome] = useState<Optional<string>>();
   const played = getPlayedRiders(d.currentTurn).filter((r) => r.faction);
   const can = players(ctx).filter((id) => canFactionPredict(id, d.currentTurn));
