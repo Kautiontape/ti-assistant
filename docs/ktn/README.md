@@ -121,7 +121,10 @@ and `app/api/fork/tfdraft/`) adds no seam. Its drafts are `forkDrafts`
 documents with `format: "twilightsFall"`, so the existing read rule and TTL
 cover them. Dealt hands and secret picks sit in `forkDrafts/{id}/private/hands`,
 which no rule lets a browser read; the API hands each player their own cards
-and deletes the document when the game is created. If an upstream merge
+and deletes the document when the game is created. The TTL doesn't reach that
+document: it carries `deleteAt`, but `setup-ttl.sh` has no policy for the
+`private` collection group, so an abandoned draft's hands stay until someone
+adds `private` to its list and runs it again. If an upstream merge
 breaks it, look at:
 
 - Upstream's `create-game` route, called in-process as the Milty draft does,

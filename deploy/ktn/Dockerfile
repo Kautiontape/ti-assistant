@@ -28,7 +28,7 @@ ARG NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
 ARG NEXT_PUBLIC_FIREBASE_APP_ID
 ARG NEXT_PUBLIC_BASE_URL
 RUN test -n "$NEXT_PUBLIC_FIREBASE_PROJECT_ID" -a -n "$NEXT_PUBLIC_BASE_URL" \
-  || { echo "Set the NEXT_PUBLIC_FIREBASE_* and NEXT_PUBLIC_BASE_URL build args (see .env.example)." >&2; exit 1; }
+  || { echo "Set the NEXT_PUBLIC_FIREBASE_* and NEXT_PUBLIC_BASE_URL build args (see .github/workflows/ktn-build-publish.yml)." >&2; exit 1; }
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build && rm -rf build/cache

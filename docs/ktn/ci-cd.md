@@ -77,8 +77,8 @@ npx firebase-tools deploy --only firestore:rules,firestore:indexes --project <pr
   logs, and single drafts (`forkDrafts`, for `/draft`), and nothing else.
   Passwords, sessions and other fork data stay server-only. All writes go
   through the app's API, which isn't subject to the rules. Redeploy the rules
-  whenever `firestore.rules` changes; the draft rule was added on 2026-10-18
-  and isn't deployed until someone runs the command above.
+  whenever `firestore.rules` changes. The rules in the repo, draft rule
+  included, were last deployed on 2026-10-26.
 - **Index:** the `actionLog` query the server uses to find the current turn.
 - **Auto-delete (TTL):** live games, timers, passwords and log entries go after
   30 days, sessions after 14, same as upstream. Drafts go after 30 days once
