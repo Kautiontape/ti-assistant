@@ -4,11 +4,12 @@
 // the inaugural splice and corrections.
 import { useState, type ReactNode } from "react";
 import { useCurrentTurn, useOptions } from "../../context/dataHooks";
+import { getGainedTFCards } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
 import type { Ctx } from "../play/ui";
 import { Button, Cite, kit, RowAction, Rows, Section, Sheet } from "../ui/kit";
-import { cardEvent, gainedIn, isTwilightsFall, TYPE_NAMES, type TfType } from "./tf";
+import { cardEvent, cardId, gainedIn, isTwilightsFall, TYPE_NAMES, type TfType } from "./tf";
 import { THING_KIND, useTfCards } from "./TfThings";
 
 const ORDER: TfType[] = ["ABILITY", "GENOME", "UNIT_UPGRADE", "PARADIGM"];
@@ -65,7 +66,15 @@ export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, titl
     .sort((a, b) => Number(!!a.owner) - Number(!!b.owner) || a.name.localeCompare(b.name));
   const gain = (id: string, owner: Optional<FactionId>) => w.write([Events.GainTFCardEvent(faction, cardEvent(type, id))],
     owner ? `${short(faction)} took ${name(type, id)} from ${short(owner)}` : `${short(faction)} gained ${name(type, id)}`, faction);
-  const lose = (t: TfType, id: string) => w.write([Events.LoseTFCardEvent(faction, cardEvent(t, id), true)], `${short(faction)} discarded ${name(t, id)}`, faction);
+  // A card gained this turn goes back instead: a lose event whose flags match
+  // the gain deletes that gain from the log and returns the card to whoever
+  // held it before (upstream's GainSplicedCard remove does the same).
+  const lose = (t: TfType, id: string) => {
+    const g = getGainedTFCards(currentTurn).find((e) => e.data.event.faction === faction && e.data.event.type === t && cardId(e.data.event) === id)?.data.event;
+    if (!g) return w.write([Events.LoseTFCardEvent(faction, cardEvent(t, id), true)], `${short(faction)} discarded ${name(t, id)}`, faction);
+    return w.write([Events.LoseTFCardEvent(faction, cardEvent(t, id), g.discard)],
+      g.prevFaction ? `${short(faction)} gave ${name(t, id)} back to ${short(g.prevFaction)}` : `${short(faction)} put ${name(t, id)} back`, faction);
+  };
   return (
     <Sheet title={title ?? `${short(faction)}'s cards`} close={close}>
       {note ? <p className={kit.sub}>{note}</p> : null}
