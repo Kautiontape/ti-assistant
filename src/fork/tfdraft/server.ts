@@ -19,7 +19,7 @@ import { getFirestoreAdmin, getIntl } from "../../util/server";
 import { KINGS } from "./cards";
 import {
   apply, cardsOf, deal, fromStored, holding, homeOptions, isTfDraft, kingOf, makePacks, maxPacks, secretFromStored, secretOptions, secretToStored, status, toStored,
-  type Action, type SecretStep, type SnakeKind, type StoredTfDraft, type StoredTfSecret, type TfDraft, type TfRules, type TfSecret,
+  UNDO_LOG_KEPT, type Action, type SecretStep, type SnakeKind, type StoredTfDraft, type StoredTfSecret, type TfDraft, type TfRules, type TfSecret,
 } from "./draft";
 import { ANOMALIES, tileProblem, type DraftSystem } from "../draft/milty";
 import { boardLayout } from "./board";
@@ -167,7 +167,15 @@ export async function changeTfDraft(id: string, body: Record<string, unknown>, s
     const a: Action = checked.action === "undo" ? checked : { ...checked, ...by };
     const r = apply(d, secret, a);
     if ("problem" in r) throw new TfDraftError(409, r.problem, r.staged ? { staged: true } : undefined);
-    tx.update(ref, { log: r.log, updatedAt: Date.now() });
+    // An undo is recorded with what it took back and who did it: the seat this
+    // request's key opens, if it carries one. It isn't refused without a key.
+    let undoLog = {};
+    if (checked.action === "undo") {
+      const took = d.log.filter((e) => e.act === d.log.at(-1)?.act);
+      const who = Object.keys(secret.seats ?? {}).map(Number).find((p) => seatOpens(secret, seatKey, p));
+      undoLog = { undoLog: [...(d.undoLog ?? []), { at: Date.now(), took, ...(who !== undefined ? { by: who } : {}) }].slice(-UNDO_LOG_KEPT) };
+    }
+    tx.update(ref, { log: r.log, updatedAt: Date.now(), ...undoLog });
     const restaged = JSON.stringify(r.secret.staged) !== JSON.stringify(secret.staged);
     if (restaged || seeded) tx.update(hands, { ...(restaged ? { staged: r.secret.staged } : {}), ...(seeded ? { keleresSeed: secret.keleresSeed } : {}) });
     return { log: r.log.length };

@@ -28,7 +28,7 @@ type View = "slice" | "seat" | "pack" | "king" | "map";
 // What getting a seat's key is for: this phone's own seat, a secret pick for someone, or helping with a home pick.
 type SeatUse = "me" | "peek" | "help";
 type SheetState = { kind: "me" } | { kind: "peek"; player: number } | { kind: "join"; player: number; then: SeatUse; error?: string } | { kind: "pin"; player: number; pin: string }
-  | { kind: "replace"; player: number; step: SecretStep; value: string } | { kind: SnakeKind; value: number | string };
+  | { kind: "replace"; player: number; step: SecretStep; value: string } | { kind: "undo"; step: SecretStep; seen: number } | { kind: SnakeKind; value: number | string };
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { prefs } = useDevicePrefs();
@@ -174,6 +174,11 @@ function Live({ d }: { d: TfDraft }) {
   const took = (kind: SnakeKind, value: number | string): Optional<number> => { const e = d.log.find((x) => x.kind === kind && "value" in x && x.value === value); return e && "player" in e ? e.player : undefined; };
   const last = d.log.at(-1);
   const preset = presetOf(d.rules);
+  // An undo that takes back a reveal lets whoever picks again do it knowing
+  // everyone's picks, so it asks first. The phone's own key goes with it, so
+  // the draft records who undid it.
+  const undoReveals = last ? d.log.filter((e) => e.act === last.act).flatMap((e) => (e.kind === "reveal" ? [e.step] : []))[0] : undefined;
+  const undo = (seen: number) => void api.act({ action: "undo", seen }, "Undone", me);
 
   return (
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)} data-log={d.log.length}>
@@ -210,7 +215,7 @@ function Live({ d }: { d: TfDraft }) {
               {playersInOrder().map(playerRow)}
             </ul>
             {last && !d.gameId ? (
-              <Button block disabled={api.pending || !!d.creating} onClick={() => api.act({ action: "undo", seen: d.log.length }, "Undone")}>Undo: {undoLabel()}</Button>
+              <Button block disabled={api.pending || !!d.creating} onClick={() => (undoReveals ? setSheet({ kind: "undo", step: undoReveals, seen: d.log.length }) : undo(d.log.length))}>Undo: {undoLabel()}</Button>
             ) : null}
             <p className={kit.sub}>Draft code <b className={kit.num}>{d.id}</b>. Others join at /draft/tf with this code.</p>
           </section>
@@ -265,6 +270,14 @@ function Live({ d }: { d: TfDraft }) {
         <Sheet title="Replace their pick?" close={() => setSheet(undefined)}>
           <p className={kit.confirm}>{nameOf(sheet.player)} has already picked. Replace their pick with {fname(sheet.value)}?</p>
           <Button kind="primary" size="tall" block forOther={sheet.player !== me} disabled={api.pending} onClick={() => { setSheet(undefined); void pickSecret(sheet.step, sheet.value, true, sheet.player); }}>Replace their pick</Button>
+        </Sheet>
+      ) : sheet?.kind === "undo" ? (
+        <Sheet title="Take back the reveal?" close={() => setSheet(undefined)}>
+          <p className={kit.confirm}>{sheet.step.startsWith("cards")
+            ? "This takes back the reveal: the cards everyone was passed will be hidden again, and whoever picks again has already seen theirs."
+            : `This takes back the reveal: everyone's ${sheet.step === "priority" ? "priority" : "home system"} picks will be hidden again, and whoever picks again has seen them.`}</p>
+          {me !== undefined && hasKey(me) ? <p className={kit.sub}>The draft notes that {nameOf(me)}&apos;s phone undid it.</p> : null}
+          <Button kind="primary" size="tall" block disabled={api.pending} onClick={() => { setSheet(undefined); undo(sheet.seen); }}>Take back the reveal</Button>
         </Sheet>
       ) : sheet ? pickSheet(sheet) : null}
     </div>

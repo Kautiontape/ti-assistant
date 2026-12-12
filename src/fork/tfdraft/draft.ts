@@ -51,6 +51,13 @@ export type Entry =
   | { act: number; kind: "reveal"; step: SecretStep; values?: Record<string, string>; drawn?: Record<string, string> }
   | { act: number; kind: "units"; values: Record<string, string> };
 
+// One undo, kept beside the log (not in it, so the log's length, which
+// Keleres' draw and `seen` count on, only ever counts picks): what it took
+// back, and `by`, the seat whose key the phone sent, if it sent one. Undo
+// stays open to anyone; this only says who did it.
+export interface UndoRecord { at: number; took: Entry[]; by?: number }
+export const UNDO_LOG_KEPT = 50;
+
 export interface TfDraft {
   id: string;
   format: "twilightsFall";
@@ -67,6 +74,7 @@ export interface TfDraft {
   seed: string;
   victoryPoints: number;
   log: Entry[];
+  undoLog?: UndoRecord[]; // newest last, at most UNDO_LOG_KEPT
   updatedAt: number;
   gameId?: string;
   creating?: number;
