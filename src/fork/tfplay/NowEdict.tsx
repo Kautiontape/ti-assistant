@@ -82,7 +82,7 @@ export default function NowEdict(ctx: Ctx) {
           ) : (
             <>
               <p className={kit.sub}>At the end of the edict phase, if Radiant Aur&apos;s flagship is on the board, they draw and resolve 1 edict.</p>
-              <Button block forOther={!controls(AUR)} disabled={!!tyrant && !tyrantEdict} onClick={() => setPicking("aur")}>Radiant Aur draws an edict</Button>
+              <Button block forOther={!controls(AUR)} disabled={!!tyrant && !tyrantEdict} onClick={() => { const go = () => setPicking("aur"); if (spliceGuard.check("Draw Radiant Aur's edict", go)) return; go(); }}>Radiant Aur draws an edict</Button>
             </>
           )}
         </section>
