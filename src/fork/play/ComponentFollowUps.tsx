@@ -21,7 +21,7 @@ import { Button, CardTag, Chip, Choices, kit, RowAction, RowLink, Rows } from ".
 
 export const FOLLOW_UPS = new Set([
   "Dynamis Core", "Industrial Initiative", "Mining Initiative", "Total War", "Book of Latvinia",
-  "Share Knowledge", "Divert Funding", "Visionaria Select", "Vaults of the Heir", "Ta Zern",
+  "Share Knowledge", "Divert Funding", "Visionaria Select", "Vaults of the Heir", "Ta Zern (Deepwrought)",
   "Stellar Converter", "Conventions of War Abandoned", "Nano-Forge", "Terraform", "Z'eu",
   "Overrule", "Mathis Mathinus", "Sins of the Father", "Strategize", "The Silver Flame", "Executive Order",
   "Planetary Rigs", "Dannel of the Tenth", "Blessing of the Yin", "Unravel", "Transpose", "Riftwalker Meian", "Changing the Ways",
@@ -32,7 +32,7 @@ export const FOLLOW_UPS = new Set([
 // (ComponentAction.tsx's Conditional).
 const NEEDS: Record<string, AppSection> = {
   "Industrial Initiative": "PLANETS", "Mining Initiative": "PLANETS",
-  "Share Knowledge": "TECHS", "Divert Funding": "TECHS", "Visionaria Select": "TECHS", "Vaults of the Heir": "TECHS", "Ta Zern": "TECHS",
+  "Share Knowledge": "TECHS", "Divert Funding": "TECHS", "Visionaria Select": "TECHS", "Vaults of the Heir": "TECHS", "Ta Zern (Deepwrought)": "TECHS",
   "Planetary Rigs": "PLANETS",
   "Stellar Converter": "PLANETS", "Conventions of War Abandoned": "PLANETS", "Nano-Forge": "PLANETS", "Terraform": "PLANETS",
 };
@@ -43,7 +43,7 @@ export function ComponentFollowUp({ played, active, ctx }: { played: string; act
   switch (played) {
     case "Dynamis Core": case "Industrial Initiative": case "Mining Initiative": case "Total War": case "Book of Latvinia":
       return <Gains played={played} active={active} ctx={ctx} />;
-    case "Share Knowledge": case "Divert Funding": case "Visionaria Select": case "Vaults of the Heir": case "Ta Zern":
+    case "Share Knowledge": case "Divert Funding": case "Visionaria Select": case "Vaults of the Heir": case "Ta Zern (Deepwrought)":
       return <TechFollowUp played={played} active={active} ctx={ctx} />;
     case "Stellar Converter": case "Conventions of War Abandoned": case "Nano-Forge": case "Terraform":
       return <PlanetFollowUp played={played} active={active} ctx={ctx} />;
