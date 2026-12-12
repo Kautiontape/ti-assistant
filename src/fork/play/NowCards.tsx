@@ -28,7 +28,7 @@ const TECH_GROUPS: [TechType | "OTHER", string][] = [
 // Upstream's getResearchableTechs (components/TechResearchSection), which isn't
 // exported: not owned, not purged, not another faction's, not already researched
 // this turn, and generic upgrades give way to the faction's own.
-function researchableTechs(currentTurn: ActionLog, techs: Partial<Record<TechId, Tech>>, faction: Optional<Faction>, factions: Ctx["factions"]) {
+export function researchableTechs(currentTurn: ActionLog, techs: Partial<Record<TechId, Tech>>, faction: Optional<Faction>, factions: Ctx["factions"]) {
   if (!faction) return [];
   const replaces: TechId[] = [];
   const researched = getResearchedTechs(currentTurn, faction.id);
@@ -58,7 +58,7 @@ export function CardControls({ card, active, ctx }: { card: StrategyCardId; acti
 
 // Xxcha's Peace Accords: after resolving Diplomacy's primary or secondary, take
 // control of 1 planet next to one they control (upstream's Diplomacy.tsx).
-function PeaceAccords({ xxcha, ctx }: { xxcha: FactionId; ctx: Ctx }) {
+export function PeaceAccords({ xxcha, ctx }: { xxcha: FactionId; ctx: Ctx }) {
   if (xxcha !== "Xxcha Kingdom" || !ctx.factions[xxcha] || !ctx.tracks("PLANETS")) return null;
   return <Rows><RowLink onClick={() => ctx.open({ kind: "claim", faction: xxcha, peace: true })} title={`${ctx.short(xxcha)}: Peace Accords`} detail="Take control of a planet next to one they control" /></Rows>;
 }

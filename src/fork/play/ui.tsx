@@ -48,7 +48,8 @@ export type Sheet =
   | { kind: "player"; faction: FactionId }
   | { kind: "card"; card: StrategyCardId; pickFor?: FactionId }
   // tactical: a tactical action's secrets, without Become a Martyr and Prove Endurance (upstream's ActionPhase.tsx).
-  | { kind: "score"; faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; tactical?: boolean }
+  // exclude: objective ids the sheet leaves out (Dannel's combat secrets, componentRules.ts).
+  | { kind: "score"; faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; tactical?: boolean; exclude?: string[] }
   | { kind: "points" }
   | { kind: "expedition"; faction: FactionId }
   | { kind: "research"; faction: FactionId; follow?: boolean }

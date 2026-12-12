@@ -1,6 +1,6 @@
 "use client";
 // More component follow-ups, each as upstream's ComponentActions record it:
-// Planetary Rigs (PlanetaryRigs.tsx), Dannel of the Tenth (a tactical action),
+// Planetary Rigs (PlanetaryRigs.tsx), Dannel of the Tenth (DannelOfTheTenth.tsx),
 // Unravel (PurgeRelic.tsx) and Transpose (Transpose.tsx).
 import { useState } from "react";
 import { useAttachments, useCurrentTurn, usePlanets, useRelics } from "../../context/dataHooks";
@@ -9,6 +9,7 @@ import { Events } from "../../util/api/events";
 import { applyPlanetAttachments } from "../../util/planets";
 import { Optional } from "../../util/types/types";
 import { TfCardsSheet } from "../tfplay/TfCards";
+import { DANNEL_EXCLUDED, dannelPlanets } from "./componentRules";
 import { gainedIn, tfNames } from "../tfplay/tf";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows } from "../ui/kit";
@@ -67,16 +68,55 @@ export function PlanetaryRigs({ active, ctx }: { active: FactionId; ctx: Ctx }) 
 }
 
 // Dannel of the Tenth / Blessing of the Yin: a tactical action that takes up to
-// 3 planets and can score action-phase secrets (upstream embeds TacticalAction).
-export function Dannel({ active, ctx }: { active: FactionId; ctx: Ctx }) {
-  const { short, open } = ctx;
+// 3 planets in any systems (not home planets) and can score action-phase
+// secrets (upstream: DannelOfTheTenth.tsx embeds TacticalAction).
+export function Dannel({ played = "Dannel of the Tenth", active, ctx }: { played?: string; active: FactionId; ctx: Ctx }) {
+  const { short, open, w } = ctx;
   const currentTurn = useCurrentTurn();
-  const taken = getClaimedPlanets(currentTurn, active).length;
+  const planets = usePlanets();
+  const relics = useRelics();
+  const [q, setQ] = useState("");
+  const taken = getClaimedPlanets(currentTurn, active);
+  const list = dannelPlanets(planets, active, currentTurn)
+    .filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => Number(!!a.owner) - Number(!!b.owner) || a.name.localeCompare(b.name));
   return (
-    <Rows label="Tactical action">
-      {ctx.tracks("PLANETS") ? <RowLink onClick={() => open({ kind: "claim", faction: active })} title={`${short(active)} takes a planet`} detail={`${taken} of 3 this turn`} /> : null}
-      {ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION" })} title="Scored a secret?" detail="Action-phase secrets" /> : null}
-    </Rows>
+    <div style={{ display: "grid", gap: 8 }}>
+      {ctx.tracks("PLANETS") && taken.length ? (
+        <Rows label="Taken this turn">
+          {taken.map((c) => {
+            const name = planets[c.planet]?.name ?? c.planet;
+            return (
+              <RowAction key={c.planet} verb="Take back" disabled={w.pending} title={name} detail={c.prevOwner ? `from ${short(c.prevOwner)}` : undefined}
+                onClick={() => w.write([Events.UnclaimPlanetEvent(active, c.planet)], `${short(active)} took back taking ${name}`, active)} />
+            );
+          })}
+        </Rows>
+      ) : null}
+      {ctx.tracks("PLANETS") && taken.length < 3 ? (
+        <>
+          <input className={kit.search} type="search" placeholder="Find a planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Find a planet for ${played}`} />
+          <Rows label={`${played}: take a planet`}>
+            {list.slice(0, 80).map((p) => (
+              <RowAction key={p.id} verb="Take" disabled={w.pending} title={p.name} detail={p.owner ? `${short(p.owner)}'s` : undefined}
+                end={<span className={kit.num}>{p.resources}/{p.influence}</span>}
+                onClick={async () => {
+                  if (!(await w.write([Events.ClaimPlanetEvent(active, p.id)], `${short(active)} took control of ${p.name}${p.owner ? ` from ${short(p.owner)}` : ""}`, active))) return;
+                  // First to take a relic planet gains a relic, as in PlayApp's claim sheet.
+                  const relicPlanet = !p.owner && (p.attributes ?? []).includes("relic");
+                  if (relicPlanet && ctx.tracks("RELICS") && Object.values(relics).some((r) => r && !r.owner)) open({ kind: "relic", faction: active, planet: p.id });
+                }} />
+            ))}
+          </Rows>
+        </>
+      ) : null}
+      {ctx.tracks("PLANETS") && taken.length >= 3 ? <p className={kit.sub}>That&apos;s 3, the most {played} allows.</p> : null}
+      {ctx.tracks("OBJECTIVES") ? (
+        <Rows>
+          <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true, exclude: DANNEL_EXCLUDED })} title="Scored a secret?" detail="Action-phase secrets" />
+        </Rows>
+      ) : null}
+    </div>
   );
 }
 

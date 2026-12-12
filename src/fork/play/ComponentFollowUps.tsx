@@ -4,7 +4,7 @@
 // ComponentActions/*.tsx). Each records with upstream's own events; some only
 // show what the card gives (trade goods aren't tracked).
 import { useState } from "react";
-import { useActionLog, useAttachments, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
+import { useActionCards, useActionLog, useAttachments, useComponents, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { getLogEntries, getResearchedTechs } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
@@ -15,7 +15,8 @@ import { Optional } from "../../util/types/types";
 import { Dannel, PlanetaryRigs, Transpose, Unravel } from "./ComponentMore";
 import ExecutiveOrder from "./ExecutiveOrder";
 import { MapTileFollowUp, MAP_TILE_COMPONENTS } from "./MapTiles";
-import { CardControls } from "./NowCards";
+import { CardControls, PeaceAccords, researchableTechs } from "./NowCards";
+import { flayeshTechs, plagiarizeTechs, purgeTargets, visionariaCopies } from "./componentRules";
 import { TfComponentFollowUp, TF_COMPONENTS } from "../tfplay/TfComponents";
 import type { Ctx } from "./ui";
 import { Button, CardTag, Chip, Choices, kit, RowAction, RowLink, Rows } from "../ui/kit";
@@ -26,6 +27,7 @@ export const FOLLOW_UPS = new Set([
   "Stellar Converter", "Conventions of War Abandoned", "Nano-Forge", "Terraform", "Z'eu",
   "Overrule", "Mathis Mathinus", "Sins of the Father", "Strategize", "The Silver Flame", "Executive Order",
   "Planetary Rigs", "Dannel of the Tenth", "Blessing of the Yin", "Unravel", "Transpose", "Riftwalker Meian", "Changing the Ways",
+  "Plagiarize", "UNITDSGNFLAYESH",
   ...MAP_TILE_COMPONENTS,
   ...TF_COMPONENTS,
 ]);
@@ -34,8 +36,8 @@ export const FOLLOW_UPS = new Set([
 // (ComponentAction.tsx's Conditional).
 const NEEDS: Record<string, AppSection> = {
   "Industrial Initiative": "PLANETS", "Mining Initiative": "PLANETS",
-  "Share Knowledge": "TECHS", "Divert Funding": "TECHS", "Visionaria Select": "TECHS", "Vaults of the Heir": "TECHS", "Ta Zern (Deepwrought)": "TECHS",
-  "Planetary Rigs": "PLANETS",
+  "Share Knowledge": "TECHS", "Divert Funding": "TECHS", "Visionaria Select": "TECHS", "Ta Zern (Deepwrought)": "TECHS",
+  "Planetary Rigs": "PLANETS", "Plagiarize": "TECHS", "UNITDSGNFLAYESH": "TECHS",
   "Stellar Converter": "PLANETS", "Conventions of War Abandoned": "PLANETS", "Nano-Forge": "PLANETS", "Terraform": "PLANETS",
 };
 
@@ -47,6 +49,8 @@ export function ComponentFollowUp({ played, active, ctx }: { played: string; act
       return <Gains played={played} active={active} ctx={ctx} />;
     case "Share Knowledge": case "Divert Funding": case "Visionaria Select": case "Vaults of the Heir": case "Ta Zern (Deepwrought)":
       return <TechFollowUp played={played} active={active} ctx={ctx} />;
+    case "Plagiarize": case "UNITDSGNFLAYESH":
+      return <TechGain played={played} active={active} ctx={ctx} />;
     case "Stellar Converter": case "Conventions of War Abandoned": case "Nano-Forge": case "Terraform":
       return <PlanetFollowUp played={played} active={active} ctx={ctx} />;
     case "Z'eu":
@@ -58,7 +62,7 @@ export function ComponentFollowUp({ played, active, ctx }: { played: string; act
     case "Planetary Rigs":
       return <PlanetaryRigs active={active} ctx={ctx} />;
     case "Dannel of the Tenth": case "Blessing of the Yin":
-      return <Dannel active={active} ctx={ctx} />;
+      return <Dannel played={played} active={active} ctx={ctx} />;
     case "Unravel":
       return <Unravel active={active} ctx={ctx} />;
     case "Transpose":
@@ -133,7 +137,8 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
     );
   }
   if (played === "Visionaria Select") {
-    // Each other player may take a non-faction technology; Deepwrought gains it too.
+    // Each other player may take a non-faction technology; Deepwrought gains it too
+    // unless it already has it (then Undo would take away its own copy).
     const others = Object.values(factions).filter((x): x is Faction => !!x && x.id !== "Deepwrought Scholarate").map((x) => x.id);
     return (
       <div style={{ display: "grid", gap: 8 }}>
@@ -144,7 +149,7 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
             {others.map((id) => {
               const has = owns(id, techs[tech]!);
               return <RowAction key={id} verb={has ? "Has it" : "Gains it"} disabled={w.pending || has} title={<Chip faction={id} factions={factions} short={short} small />} label={`${short(id)} gains ${name(tech)}`}
-                onClick={() => w.write([Events.AddTechEvent(id, tech, ["Deepwrought Scholarate"])], `${short(id)} gained ${name(tech)} (Visionaria Select)`, active)} />;
+                onClick={() => w.write([Events.AddTechEvent(id, tech, visionariaCopies(factions, techs[tech]))], `${short(id)} gained ${name(tech)} (Visionaria Select)`, active)} />;
             })}
           </Rows>
         ) : null}
@@ -152,12 +157,15 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
     );
   }
   if (played === "Vaults of the Heir") {
-    // Purge one of your technologies, then gain a relic.
+    // Purge one of your technologies, then gain a relic; with technologies
+    // untracked, only the relic (VaultsOfTheHeir.tsx).
+    const relic = ctx.tracks("RELICS") ? <RowLink onClick={() => open({ kind: "relic", faction: active })} title="Gain a relic" /> : null;
+    if (!ctx.tracks("TECHS")) return relic ? <Rows label="Vaults of the Heir">{relic}</Rows> : null;
     return (
       <Rows label="Vaults of the Heir">
         {purged.length ? <RowAction verb="Take back" disabled={w.pending} title={`Purged ${name(purged[0]!)}`} onClick={() => w.write([Events.UnpurgeTechEvent(purged[0]!, active)], `${short(active)} took back purging ${name(purged[0]!)}`, active)} />
           : all.filter((t) => owns(active, t)).map((t) => <RowAction key={t.id} verb="Purge" disabled={w.pending} title={t.name} onClick={() => w.write([Events.PurgeTechEvent(t.id, active)], `${short(active)} purged ${t.name} (Vaults of the Heir)`, active)} />)}
-        {purged.length ? <RowLink onClick={() => open({ kind: "relic", faction: active })} title="Gain a relic" /> : null}
+        {purged.length ? relic : null}
       </Rows>
     );
   }
@@ -179,17 +187,51 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
   );
 }
 
+// Plagiarize / UNIT.DSGN.FLAYESH: gain 1 technology, ignoring prerequisites
+// (TechResearchSection with gain, numTechs 1): this turn's gain can be taken
+// back; until then, the technologies the card allows.
+function TechGain({ played, active, ctx }: { played: string; active: FactionId; ctx: Ctx }) {
+  const { factions, short, w } = ctx;
+  const techs = useTechs();
+  const components = useComponents();
+  const actionCards = useActionCards();
+  const currentTurn = useCurrentTurn();
+  const [q, setQ] = useState("");
+  const title = components[played]?.name ?? actionCards[played as ActionCardId]?.name ?? played;
+  const researched = getResearchedTechs(currentTurn, active);
+  const researchable = researchableTechs(currentTurn, techs, factions[active], factions);
+  const list = played === "Plagiarize" ? plagiarizeTechs(researchable, factions, techs, active, researched) : flayeshTechs(researchable);
+  const shown = list.filter((t) => !q || t.name.toLowerCase().includes(q.toLowerCase()));
+  const name = (t: TechId) => techs[t]?.name ?? t;
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      {!researched.length && list.length > 8 ? <input className={kit.search} type="search" placeholder="Find a technology" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Find a technology for ${title}`} /> : null}
+      <Rows label={researched.length ? title : `${title}: gain a technology`}>
+        {researched.map((t) => <RowAction key={t} verb="Take back" disabled={w.pending} title={`Gained ${name(t)}`}
+          onClick={() => w.write([Events.RemoveTechEvent(active, t)], `${short(active)} took back ${name(t)}`, active)} />)}
+        {!researched.length ? shown.map((t) => <RowAction key={t.id} verb="Gain" disabled={w.pending} title={t.name}
+          onClick={() => w.write([Events.AddTechEvent(active, t.id)], `${short(active)} gained ${t.name} (${title})`, active)} />) : null}
+      </Rows>
+      {!researched.length && !list.length ? <p className={kit.sub} style={{ margin: 0 }}>No technology to gain.</p> : null}
+    </div>
+  );
+}
+
 // Stellar Converter / Conventions of War Abandoned purge a planet; Nano-Forge and
 // Terraform attach to one of the player's (targets as PurgePlanet / AttachToPlanet).
 function PlanetFollowUp({ played, active, ctx }: { played: string; active: FactionId; ctx: Ctx }) {
   const { short, w } = ctx;
   const planets = usePlanets();
+  const attachments = useAttachments();
   const [q, setQ] = useState("");
-  const list = Object.values(planets).filter((p): p is Planet => !!p);
+  // Nano-Forge and Terraform judge planets with their attachments, as upstream's
+  // AttachToPlanet.tsx does (a Nano-Forged planet is legendary); the purge cards
+  // get the raw planets, which purgeTargets judges with attachments itself.
+  const list = applyAllPlanetAttachments(Object.values(planets).filter((p): p is Planet => !!p), attachments);
   const ocean = (p: Planet) => p.attributes.includes("ocean"), station = (p: Planet) => p.attributes.includes("space-station");
   const purge = played === "Stellar Converter" || played === "Conventions of War Abandoned";
   const targets = purge
-    ? list.filter((p) => !ocean(p) && !station(p) && p.state !== "PURGED" && (played !== "Stellar Converter" || (!p.home && !p.attributes.includes("legendary") && p.id !== "Mecatol Rex")))
+    ? purgeTargets(planets, attachments, played)
     : list.filter((p) => p.owner === active && !p.home && !ocean(p) && !station(p) && !p.attributes.includes("synthetic")
       && (played === "Nano-Forge" ? !p.attributes.includes("legendary") : p.id !== "Mecatol Rex"));
   // Upstream's planet list leaves purged planets out, so this turn's purges come from the log.
@@ -232,7 +274,7 @@ function Zeu({ active, ctx }: { active: FactionId; ctx: Ctx }) {
       {who ? (
         <Rows>
           {ctx.tracks("PLANETS") ? <RowLink onClick={() => open({ kind: "claim", faction: who })} title={`${short(who)} takes a planet`} /> : null}
-          {ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: who, which: "secret", phase: "ACTION" })} title={`${short(who)} scored a secret?`} /> : null}
+          {ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: who, which: "secret", phase: "ACTION", tactical: true })} title={`${short(who)} scored a secret?`} /> : null}
         </Rows>
       ) : null}
     </div>
@@ -265,11 +307,12 @@ function CardFollowUp({ played, active, ctx }: { played: string; active: Faction
       <Rows><RowAction verb="Change" disabled={w.pending} title={c ? <CardTag card={c} still /> : card} label={`Change from ${card}`} detail={secondary ? c?.secondary : c?.primary}
         onClick={() => w.write([Events.SelectSubComponentEvent("None")], `${short(active)} changed the card (${played})`, active)} /></Rows>
       {!secondary ? <CardControls card={card} active={active} ctx={ctx} />
-        : card === "Technology" && ctx.tracks("TECHS") ? <Rows><RowLink onClick={() => open({ kind: "research", faction: active })} title="Research a technology" /></Rows> : null}
+        : card === "Technology" && ctx.tracks("TECHS") ? <Rows><RowLink onClick={() => open({ kind: "research", faction: active })} title="Research a technology" /></Rows>
+        : card === "Diplomacy" ? <PeaceAccords xxcha={active} ctx={ctx} /> : null}
       {!secondary && card === "Warfare" && options.expansions.includes("THUNDERS EDGE") ? (
         <Rows>
           {ctx.tracks("PLANETS") ? <RowLink onClick={() => open({ kind: "claim", faction: active })} title="Take a planet" /> : null}
-          {ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION" })} title="Scored a secret?" /> : null}
+          {ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true })} title="Scored a secret?" /> : null}
         </Rows>
       ) : null}
     </div>

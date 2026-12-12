@@ -4,13 +4,14 @@
 // Upstream's picker and follow-ups are in main/phase/action/ComponentAction.tsx.
 import { useEffect, useState } from "react";
 import { useActionCards, useComponents, useCurrentTurn, useLeaders, usePlanets, useRelics, useTechs } from "../../context/dataHooks";
-import { getLogEntries, getSelectedSubComponent } from "../../util/actionLog";
+import { getGainedRelic, getLogEntries, getResearchedTechs, getSelectedSubComponent } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { hasTech } from "../../util/api/techs";
 import type { Ctx } from "./ui";
 import { FRONTIER_COMPONENTS, FrontierRow } from "./Frontier";
 import { ComponentFollowUp, FOLLOW_UPS } from "./ComponentFollowUps";
-import { ResearchAgreements } from "./NowCards";
+import { ResearchAgreements, researchableTechs } from "./NowCards";
+import { breakthroughUsable, componentFaded, latviniaTechs } from "./componentRules";
 import { Optional } from "../../util/types/types";
 import { Button, Choices, kit, RowAction, Rows, Sheet as KitSheet } from "../ui/kit";
 
@@ -18,10 +19,11 @@ import { Button, Choices, kit, RowAction, Rows, Sheet as KitSheet } from "../ui/
 // its handler looks the id up with English data, so a display name records nothing
 // outside English. RESEARCH, RELIC and the follow-ups are keyed by that id.
 const normalise = (name: string) => name.replace(/\./g, "").replace(/,/g, "").replace(/ Ω/g, "");
-const RESEARCH = new Set(["Plagiarize", "Focused Research", "Enigmatic Device", "UNITDSGNFLAYESH"]);
+const RESEARCH = new Set(["Focused Research", "Enigmatic Device"]);
 const RELIC = new Set(["Gain Relic", "Black Market Forgery", "Hesh and Prit", "Fabrication", "Create", "Forge Legend"]);
 
-interface Usable { id: string; name: string; description: string; group: string; faded?: boolean }
+interface Usable { id: string; name: string; description: string; group: string; faded?: "exhausted" | "used" | "discarded" }
+const FADED = { exhausted: "Exhausted", used: "Used", discarded: "Discarded earlier" };
 
 // The agents Ssruu can copy: other agents that are component actions
 // (upstream's agentsForSsruu in ComponentAction.tsx).
@@ -59,20 +61,20 @@ function useUsableComponents(factionId: FactionId, factions: Ctx["factions"]): U
     if (c.id === "Age of Exploration" && techs["Dark Energy Tap"] && !hasTech(faction, techs["Dark Energy Tap"])) continue;
     if (c.type === "PLANET" && planets[c.id as PlanetId]?.owner !== factionId) continue;
     if (c.type === "EVENT" && "requiresTech" in c && c.requiresTech && !hasTech(faction, techs[c.requiresTech])) continue;
-    if (c.type === "BREAKTHROUGH" && c.state === "locked") continue;
+    if (c.type === "BREAKTHROUGH" && !breakthroughUsable(faction)) continue;
     // Twilight's Fall abilities, genomes and paradigms: only the player's own.
     if (c.type === "ABILITY" && c.owner !== factionId && c.faction !== factionId) continue;
     const group = c.type === "TECH" ? "Technology" : c.type === "LEADER" ? "Leaders" : c.type === "PROMISSORY" ? "Promissory notes"
       : c.type === "EXPLORATION" || c.type === "RELIC" ? "Relics and exploration" : "Abilities and other";
-    out.push({ id: c.id, name: c.name, description: c.description, group, faded: c.state === "exhausted" });
+    out.push({ id: c.id, name: c.name, description: c.description, group, faded: componentFaded(c, faction, leaders) });
   }
   for (const r of Object.values(relics)) {
     if (r && r.timing === "COMPONENT_ACTION" && r.owner === factionId && r.state !== "purged" && !out.some((u) => u.id === r.id)) {
-      out.push({ id: r.id, name: r.name, description: r.description, group: "Relics and exploration", faded: r.state === "exhausted" });
+      out.push({ id: r.id, name: r.name, description: r.description, group: "Relics and exploration", faded: r.state === "exhausted" ? "exhausted" : undefined });
     }
   }
   for (const a of Object.values(actionCards)) {
-    if (a && a.timing === "COMPONENT_ACTION") out.push({ id: a.id, name: a.name, description: a.description, group: "Action cards", faded: a.state === "discarded" });
+    if (a && a.timing === "COMPONENT_ACTION") out.push({ id: a.id, name: a.name, description: a.description, group: "Action cards", faded: a.state === "discarded" ? "discarded" : undefined });
   }
   return out;
 }
@@ -187,7 +189,7 @@ export function ComponentSheet({ faction, close, ctx }: { faction: FactionId; cl
             <Rows>
               {list.map((u) => (
                 <RowAction key={u.id} verb="Use" disabled={w.pending} onClick={() => play(u)} title={u.name}
-                  detail={u.faded ? (g === "Action cards" ? "Discarded earlier" : "Exhausted") : undefined} />
+                  detail={u.faded ? FADED[u.faded] : undefined} />
               ))}
             </Rows>
           </div>
@@ -204,21 +206,67 @@ export function RelicSheet({ faction, planet, close, ctx }: { faction: FactionId
   const { short, w } = ctx;
   const relics = useRelics();
   const planets = usePlanets();
+  const techs = useTechs();
+  const currentTurn = useCurrentTurn();
+  // A second relic this turn (Frontier, Vaults, Gain Relic after another): the list stays one tap away.
+  const [another, setAnother] = useState(false);
   const list = Object.values(relics).filter((r): r is Relic => !!r && !r.owner).sort((a, b) => a.name.localeCompare(b.name));
+  // The relics gained this turn that are still this player's: with a planet, that
+  // planet's (upstream's GainRelic selects it); otherwise each one this turn, so a
+  // second relic (and its Book of Latvinia techs) shows too.
+  const mine = (id: Optional<RelicId>) => (id && relics[id]?.owner === faction ? relics[id] : undefined);
+  const gainedIds = planet ? [getGainedRelic(currentTurn, planet)]
+    : getLogEntries<GainRelicData>(currentTurn, "GAIN_RELIC").filter((e) => e.data.event.faction === faction).map((e) => e.data.event.relic);
+  const gained = [...new Set(gainedIds)].map(mine).filter((r): r is Relic => !!r);
+  const latvinia = gained.some((r) => r.id === "Book of Latvinia") && (ctx.tracks("TECHS") || faction === "Nekro Virus")
+    ? latviniaTechs(researchableTechs(currentTurn, techs, ctx.factions[faction], ctx.factions), getResearchedTechs(currentTurn, faction).map((t) => techs[t]), faction)
+    : undefined;
   return (
     <KitSheet title={`${short(faction)} gains a relic`} close={close}>
-      <p className={kit.sub}>{planet ? `${planets[planet]?.name ?? planet} gives a relic the first time it's taken. ` : ""}Draw the top relic, then find it here.</p>
-      {list.length ? (
-        <Rows>
-          {list.map((r) => (
-            <RowAction key={r.id} verb="Gain" disabled={w.pending} title={r.name} detail={r.description}
-              onClick={async () => {
-                if (await w.write([Events.GainRelicEvent(faction, r.id, planet)], `${short(faction)} gained ${r.name}`, faction)) close();
-              }} />
-          ))}
-        </Rows>
-      ) : <p className={kit.sub}>Every relic has an owner.</p>}
-      {planet ? <Button kind="secondary" block onClick={close}>No relic</Button> : null}
+      {gained.length ? (
+        <>
+          <p className={kit.eyebrow}><span>Gained</span></p>
+          <Rows label="Gained">
+            {gained.map((r) => <RowAction key={r.id} verb="Take back" disabled={w.pending} title={r.name} detail={r.description}
+              onClick={() => w.write([Events.LoseRelicEvent(faction, r.id)], `${short(faction)} took back ${r.name}`, faction)} />)}
+          </Rows>
+          {!planet && !another ? <Button kind="quiet" onClick={() => setAnother(true)}>Gain another relic</Button> : null}
+          {latvinia ? (
+            <>
+              <p className={kit.eyebrow}><span>Book of Latvinia: research 2 technologies without prerequisites</span></p>
+              {latvinia.tokens ? <p className={kit.sub}>Nekro gains {latvinia.tokens} command tokens instead of researching.</p> : null}
+              {latvinia.researched.length || latvinia.offered.length ? (
+                <Rows label="Book of Latvinia">
+                  {latvinia.researched.map((t) => <RowAction key={t.id} verb="Take back" disabled={w.pending} title={`Researched ${t.name}`}
+                    onClick={() => w.write([Events.RemoveTechEvent(faction, t.id)], `${short(faction)} took back ${t.name}`, faction)} />)}
+                  {latvinia.offered.map((t) => <RowAction key={t.id} verb="Research" disabled={w.pending} title={t.name}
+                    onClick={() => w.write([Events.AddTechEvent(faction, t.id)], `${short(faction)} researched ${t.name} (Book of Latvinia)`, faction)} />)}
+                </Rows>
+              ) : null}
+              {!latvinia.tokens && latvinia.researched.length < 2 && !latvinia.offered.length ? <p className={kit.sub}>No technology left without prerequisites.</p> : null}
+            </>
+          ) : null}
+        </>
+      ) : null}
+      {!gained.length || another ? (
+        <>
+          <p className={kit.sub}>{planet ? `${planets[planet]?.name ?? planet} gives a relic the first time it's taken. ` : ""}Draw the top relic, then find it here.</p>
+          {list.length ? (
+            <Rows label="Relics">
+              {list.map((r) => (
+                <RowAction key={r.id} verb="Gain" disabled={w.pending} title={r.name} detail={r.description}
+                  onClick={async () => {
+                    if (!(await w.write([Events.GainRelicEvent(faction, r.id, planet)], `${short(faction)} gained ${r.name}`, faction))) return;
+                    // Book of Latvinia's 2 technologies are researched here, so the sheet stays open.
+                    if (r.id !== "Book of Latvinia") close();
+                    else setAnother(false);
+                  }} />
+              ))}
+            </Rows>
+          ) : <p className={kit.sub}>Every relic has an owner.</p>}
+          {planet ? <Button kind="secondary" block onClick={close}>No relic</Button> : null}
+        </>
+      ) : null}
     </KitSheet>
   );
 }
