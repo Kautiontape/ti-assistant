@@ -366,7 +366,7 @@ function RevealAgendaSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionI
     .sort((a, b) => a.name.localeCompare(b.name));
   const list = all.filter((a) => !a.resolved);
   // A resolved agenda can come back once the deck is reshuffled (upstream's AgendaSelect lists them too).
-  const resolved = all.filter((a) => a.resolved);
+  const resolved = all.filter((a) => a.resolved && !(a.type === "LAW" && a.passed));
   const row = (a: Agenda) => (
     <RowAction key={a.id} verb="Reveal" disabled={ctx.w.pending} title={a.name} detail={`${a.type === "LAW" ? "Law" : "Directive"} · ${a.elect}`}
       onClick={async () => {
