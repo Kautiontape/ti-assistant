@@ -232,7 +232,13 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       // Part of the tap saved: say which part. After a lost connection the same tap finishes it;
       // after a refusal (the game moved on) it isn't offered: a retry would act on the new state.
       if (!conflict) partial.current = { key, done, id: actor.id };
-      const steps = (list: GameUpdateData[]) => { try { return describe(list.map((e) => ({ timestampMillis: 0, data: withActor(e, actor) })) as ActionLog); } catch { return `${list.length} step${list.length === 1 ? "" : "s"}`; } };
+      const plain = (list: GameUpdateData[]) => list.map((e) => e.action.toLowerCase().replace(/_/g, " ")).join(", ");
+      const steps = (list: GameUpdateData[]) => {
+        try {
+          const said = describe(list.map((e) => ({ timestampMillis: 0, data: withActor(e, actor) })) as ActionLog);
+          return said === "the last change" ? plain(list) : said; // describe()'s word for steps with no log sentence
+        } catch { return plain(list); }
+      };
       show({ text: `Only partly saved: ${label}. Saved: ${steps(events.slice(0, done))}. Not saved: ${steps(events.slice(done))}${conflict ? ` (${conflict}). Check the screen; Undo or fix the saved part by hand if it no longer applies.` : ". Tap it again to save the rest; the saved part won't be repeated."}`, tone: "error" });
     } else if (!ok) {
       show({ text: conflict
