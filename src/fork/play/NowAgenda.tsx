@@ -10,7 +10,7 @@ import { hasTech } from "../../util/api/techs";
 import { Events } from "../../util/api/events";
 import { outcomeString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
-import { bonusOffered, fmtDuration, VOTE_BONUSES, votingOrder } from "./logic";
+import { bonusOffered, fmtDuration, riderPayoutText, ridersPaid, VOTE_BONUSES, votingOrder } from "./logic";
 import { useAgendaTimes } from "./Clock";
 import { BeforeVotingRows, DictatePolicyRows, ResolveFollowUps, StartOfAgendaRows } from "./AgendaCards";
 import { available, canVote, outcomeLabel, playedBonuses, remainingVotes, useAgendaData, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
@@ -419,16 +419,17 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
     .sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved) || a.name.localeCompare(b.name));
   const hiddenName = hidden ? d.agendas[hidden]?.name ?? hidden : undefined;
   const ready = !!pick && (!d.covert || !!hidden);
-  // A Politics Rider on the winning outcome makes its player speaker; upstream does
-  // it on resolve, so say so before and after (it changes who reveals next).
-  const newSpeaker = pick ? getPlayedRiders(d.currentTurn).find((r) => r.rider === "Politics Rider" && r.outcome === pick)?.faction : undefined;
-  const speakerNote = newSpeaker ? `; ${ctx.short(newSpeaker)} becomes speaker (Politics Rider)` : "";
+  // The riders on the winning outcome pay out on resolve (upstream adds the Imperial Rider's point and
+  // the Politics Rider's speaker itself): say each payout before and after, and in the log line.
+  const paid = pick ? ridersPaid(getPlayedRiders(d.currentTurn), pick) : [];
+  const payouts = riderPayoutText(paid, ctx.short);
+  const speakerNote = payouts ? `; ${payouts}` : "";
   const resolve = async () => {
     if (!pick || !ready) return;
     const events: GameUpdateData[] = [
       ...(tie ? [Events.SpeakerTieBreakEvent(pick)] : []),
       ...(d.covert && hidden && hidden !== d.subAgenda ? [Events.SelectSubAgendaEvent(hidden)] : []),
-      Events.ResolveAgendaEvent(agenda.id, pick),
+      paid.length ? (() => { const r = Events.ResolveAgendaEvent(agenda.id, pick); return { ...r, event: { ...r.event, paid } } as GameUpdateData; })() : Events.ResolveAgendaEvent(agenda.id, pick),
     ];
     const label = (d.covert ? `${agenda.name} (${hiddenName}): ${outcomeLabel(d, ctx, pick)}` : `${agenda.name}: ${outcomeLabel(d, ctx, pick)}`) + speakerNote;
     if (await w.write(events, label, as)) close();
@@ -452,7 +453,7 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
       {pick && ready ? <ResolveFollowUps d={d} ctx={ctx} agendaId={d.covert ? hidden : agenda.id} outcome={pick} /> : null}
       {pick && ready ? (
         <>
-          <p className={kit.confirm}>{passes(d.covert ? hiddenName ?? agenda.name : agenda.name)}{newSpeaker ? ` ${ctx.short(newSpeaker)} becomes speaker (Politics Rider).` : ""}</p>
+          <p className={kit.confirm}>{passes(d.covert ? hiddenName ?? agenda.name : agenda.name)}{payouts ? ` ${payouts}.` : ""}</p>
           <Button kind="primary" size="tall" block disabled={w.pending} onClick={resolve}>Confirm</Button>
         </>
       ) : null}
