@@ -8,7 +8,7 @@ import { getClaimedPlanets, getSelectedFaction, getSelectedSubComponent } from "
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
-import { fmtDuration, openCombat, stepLine, turnStartedAt } from "./logic";
+import { fmtDuration, openCombat, turnStartedAt } from "./logic";
 import { CardControls, CARDS_WITH_CONTROLS, SecondariesCard } from "./NowCards";
 import { StartCombatButton } from "./Combat";
 import { ComponentControls, usePlayedComponent } from "./NowComponent";
@@ -76,7 +76,11 @@ export default function NowAction(ctx: Ctx) {
   const started = turnStartedAt(log);
   const steps = [...currentTurn].reverse()
     .filter((e) => e.data.action !== "SELECT_ACTION" && !(mine && e.data.action === "PLAY_COMPONENT"))
-    .map((e) => stepLine(e, short, ctx.isFaction, active)).filter((s): s is string => !!s); // each names who did it (row 46)
+    .map((e) => { // each names who did it (row 46), as the Log and toasts do (PlayApp.tsx describe)
+      const s = ctx.line(e);
+      const who = ctx.subject(e);
+      return s ? (who && !/^[A-Z]/.test(s) ? `${short(who)} ${s}` : s) : null;
+    }).filter((s): s is string => !!s);
   const select = (action: Action, label: string) => w.write([Events.SelectActionEvent(action)], label, active);
   const actionName = selected === "Tactical" ? "Tactical action" : selected === "Component" ? "Component action" : selected === "Pass" ? "Passing" : selected ? `${selected}: primary` : null;
   const factionPage = `/game/${ctx.gameId}/${encodeURIComponent(active)}`;
@@ -91,6 +95,7 @@ export default function NowAction(ctx: Ctx) {
     : `${new Intl.ListFormat("en", { type: "conjunction" }).format(unanswered.map((id) => short(id)))} haven't answered the secondary`;
   const turnKey = `${active}:${started ?? ""}`;
   const endTurn = async () => {
+    if (combat) { open({ kind: "endCombat", before: "the turn ends" }); return; } // one opened while the ask was up
     const end = () => w.write([Events.EndTurnEvent({})], `${short(active)} ended their turn`, active);
     if (spliceGuard.check("End the turn", end)) return;
     await end();
@@ -149,7 +154,7 @@ export default function NowAction(ctx: Ctx) {
                 <KitSheet title={unanswered.length ? "Not everyone has answered" : "Everyone has answered"} close={() => setAskEnd(undefined)}>
                   <p className={kit.confirm}>{unanswered.length ? `${unansweredLine}. Mark them now, or end the turn anyway: an answer for ${(isCard as StrategyCard).name} can't be marked once the turn ends (only Undo brings it back).` : "Everyone has answered."}</p>
                   <SecondariesCard card={isCard as StrategyCard} active={active} ctx={ctx} />
-                  <Button kind="primary" size="tall" block disabled={w.pending} onClick={async () => { setAskEnd(undefined); await endTurn(); }}>{unanswered.length ? "End turn anyway" : "End turn"}</Button>
+                  <Button kind="primary" size="tall" block disabled={w.pending || !!endBlock} onClick={async () => { setAskEnd(undefined); await endTurn(); }}>{unanswered.length ? "End the turn anyway" : "End the turn"}</Button>
                   <Button block disabled={w.pending} onClick={() => setAskEnd(undefined)}>Cancel</Button>
                 </KitSheet>
               ) : null}

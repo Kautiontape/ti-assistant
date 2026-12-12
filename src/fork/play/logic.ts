@@ -528,13 +528,3 @@ export function turnStartedAt(log: ActionLog): Optional<number> {
   }
   return log[log.length - 1]?.timestampMillis;
 }
-
-// A step line with its subject: "Sol researched X", "Hacan followed the secondary" (row 46: the turn
-// card's steps read as the active player's otherwise). `turn` is whose turn the entry fell in; sentences
-// that already open with their own subject ("Objective revealed: ...") stay as they are.
-export function stepLine(e: Entry, name: NameOf, isFaction: (id: string) => boolean, turn?: FactionId): string | null {
-  const s = sentence(e, name, isFaction);
-  if (!s) return null;
-  const who = subjectOf(e, turn);
-  return who && !/^[A-Z]/.test(s) ? `${name(who)} ${s}` : s;
-}
