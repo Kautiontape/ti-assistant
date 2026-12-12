@@ -23,7 +23,7 @@ function useRecentGames() {
       const seats = new Map<string, string>();
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i) ?? "";
-        const m = k.match(/^play-seat-(.+)$/);
+        const m = k.match(/^play-seat-(?!key-)(.+)$/); // not the seat keys (play-seat-key-<id>[-<faction>]): those are credentials
         if (m) seats.set(m[1]!, localStorage.getItem(k) ?? "");
       }
       let seen: unknown = [];
