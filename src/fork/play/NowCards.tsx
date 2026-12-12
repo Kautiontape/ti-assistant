@@ -240,8 +240,10 @@ export function SecondariesCard({ card, active, ctx }: { card: StrategyCard; act
 
 // ---------- research sheet ----------
 
-export function ResearchSheet({ faction: factionId, follow, close, ctx }: { faction: FactionId; follow?: boolean; close: () => void; ctx: Ctx }) {
-  const { factions, short, w } = ctx;
+// What a faction can research: a search box, then the technologies by colour,
+// prerequisites at the end. Shared by ResearchSheet and setup's Rapid Mobilization sheet.
+export function ResearchList({ faction: factionId, research, ctx }: { faction: FactionId; research: (tech: Tech) => void; ctx: Ctx }) {
+  const { factions, w } = ctx;
   const currentTurn = useCurrentTurn();
   const techs = useTechs();
   const options = useOptions();
@@ -254,16 +256,8 @@ export function ResearchSheet({ faction: factionId, follow, close, ctx }: { fact
   const owned = (id: TechId) => Object.values(factions).some((f) => !!f?.techs?.[id]);
   const list = researchableTechs(currentTurn, techs, faction, factions).filter((t) => !q || t.name.toLowerCase().includes(q.toLowerCase()));
   sortTechsByPreReqAndExpansion(list);
-  const research = async (tech: Tech) => {
-    const events: GameUpdateData[] = [Events.AddTechEvent(factionId, tech.id)];
-    if (follow) events.push(Events.MarkSecondaryEvent(factionId, "DONE"));
-    const label = follow ? `${short(factionId)} followed Technology and researched ${tech.name}` : `${short(factionId)} researched ${tech.name}`;
-    if (await w.write(events, label, factionId)) close();
-  };
   return (
-    <KitSheet title={follow ? `${short(factionId)} follows Technology` : `${short(factionId)} researches`} close={close}>
-      {follow ? <p className={kit.sub}>Following costs a strategy token and 4 resources on the board. Pick the technology, or follow without recording one.</p> : null}
-      {follow && factionId === BRILLIANT ? <p className={kit.sub}>Brilliant: Jol-Nar may resolve the primary instead. After this one, "2nd tech" on their row records a second technology (6 resources on the board).</p> : null}
+    <>
       <input className={kit.search} type="search" placeholder="Find a technology" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a technology" />
       {TECH_GROUPS.map(([type, label]) => {
         const group = list.filter((t) => t.type === type);
@@ -283,7 +277,24 @@ export function ResearchSheet({ faction: factionId, follow, close, ctx }: { fact
           </div>
         );
       })}
-      {!list.length ? <p className={kit.sub}>Nothing left to research.</p> : null}
+      {!list.length ? <p className={kit.sub}>{q ? `No technology matches “${q}”.` : "Nothing left to research."}</p> : null}
+    </>
+  );
+}
+
+export function ResearchSheet({ faction: factionId, follow, close, ctx }: { faction: FactionId; follow?: boolean; close: () => void; ctx: Ctx }) {
+  const { short, w } = ctx;
+  const research = async (tech: Tech) => {
+    const events: GameUpdateData[] = [Events.AddTechEvent(factionId, tech.id)];
+    if (follow) events.push(Events.MarkSecondaryEvent(factionId, "DONE"));
+    const label = follow ? `${short(factionId)} followed Technology and researched ${tech.name}` : `${short(factionId)} researched ${tech.name}`;
+    if (await w.write(events, label, factionId)) close();
+  };
+  return (
+    <KitSheet title={follow ? `${short(factionId)} follows Technology` : `${short(factionId)} researches`} close={close}>
+      {follow ? <p className={kit.sub}>Following costs a strategy token and 4 resources on the board. Pick the technology, or follow without recording one.</p> : null}
+      {follow && factionId === BRILLIANT ? <p className={kit.sub}>Brilliant: Jol-Nar may resolve the primary instead. After this one, "2nd tech" on their row records a second technology (6 resources on the board).</p> : null}
+      <ResearchList faction={factionId} research={research} ctx={ctx} />
       {follow ? (
         <Button block disabled={w.pending}
           onClick={async () => { if (await w.write([Events.MarkSecondaryEvent(factionId, "DONE")], `${short(factionId)} followed Technology`, factionId)) close(); }}>

@@ -5,7 +5,8 @@
 // upstream counts points it scores without log entries (Custodians, Imperial,
 // Shard of the Throne). The starting state is built as upstream's ResultsPhase.tsx
 // builds it (buildSetupGameData, buildInitialGameData), copied here because
-// that page doesn't export them; keep in step with it.
+// that page doesn't export them; keep in step with it. Like upstream, the replay
+// starts Obsidian as Firmament: Puppets of the Blade renames it mid-game.
 // Turbopack's dev server can't start that worker ("chunkPath.split is not a
 // function", upstream's results fail there too); production builds can.
 import { use, useEffect, useMemo, useState } from "react";
@@ -40,7 +41,10 @@ function setupData(gameData: GameData) {
     }
   }
   const factions: SetupFaction[] = [];
-  for (const f of Object.values(gameData.factions)) factions[f.mapPosition] = { color: f.color, name: f.id, id: f.id, playerName: f.playerName };
+  for (const f of Object.values(gameData.factions)) {
+    const id = f.id === "Obsidian" ? "Firmament" : f.id;
+    factions[f.mapPosition] = { color: f.color, name: id, id, playerName: f.playerName };
+  }
   const options: Options = structuredClone(gameData.options);
   options["processed-map-string"] = processMapString(options["map-string"] ?? "", options["map-style"], factions.length, options.expansions.includes("THUNDERS EDGE"));
   return { factions, speaker, options };
@@ -80,6 +84,7 @@ export function useReplay(enabled: boolean): { replay?: Replay; failed?: boolean
   const intl = useIntl();
   const db = use(DatabaseFnsContext);
   const [state, setState] = useState<{ replay?: Replay; failed?: boolean }>({});
+  const obsidian = !!gameData.factions.Obsidian && !gameData.factions.Firmament;
   const reversed = useMemo(() => [...(log ?? [])].reverse(), [log]);
   const initial = useMemo(() => enabled ? initialGameData(setupData(gameData), db.getBaseValue("planets") ?? {}, db.getBaseValue("factions") ?? {}) : undefined,
     // gameData changes with every write; the start of the game doesn't.
@@ -102,11 +107,19 @@ export function useReplay(enabled: boolean): { replay?: Replay; failed?: boolean
       const n = (e.data.annotatedLog as unknown[]).length;
       const done = n % 25 !== 0 || n === count;
       count = n;
-      setState({ replay: { rounds: e.data.rounds, timerData: e.data.timerData, done } });
+      let { rounds, timerData } = e.data as Pick<Replay, "rounds" | "timerData">;
+      if (obsidian) {
+        // The replay keys the faction "Firmament" until Puppets of the Blade renames it; the views read "Obsidian".
+        const fill = <T,>(m: Partial<Record<FactionId, T>>) => m.Obsidian || !m.Firmament ? m : { ...m, Obsidian: m.Firmament };
+        rounds = Object.fromEntries(Object.entries(rounds).map(([r, info]) => [r, { ...info, victoryPoints: fill(info.victoryPoints), techs: fill(info.techs) }]));
+        const f = timerData.Firmament, o = timerData.Obsidian;
+        if (f) timerData = { ...timerData, Obsidian: o ? { numTurns: f.numTurns + o.numTurns, longestTurn: Math.max(f.longestTurn, o.longestTurn) } : f };
+      }
+      setState({ replay: { rounds, timerData, done } });
     };
     worker.onerror = () => setState((s) => (s.replay ? s : { failed: true }));
     worker.postMessage({ reversedActionLog: reversed, initialGameData: initial, baseData: getBaseData(intl) });
     return () => worker?.terminate();
-  }, [enabled, initial, reversed, intl]);
+  }, [enabled, initial, reversed, intl, obsidian]);
   return state;
 }

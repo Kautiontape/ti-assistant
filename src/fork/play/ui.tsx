@@ -24,6 +24,8 @@ export type Sheet =
   | { kind: "notes" }
   | { kind: "messages" }
   | { kind: "setupChoice"; faction: FactionId }
+  | { kind: "rapid"; faction: FactionId }
+  | { kind: "starting"; faction: FactionId }
   | { kind: "agendaCard"; card: AgendaCardKind }
   | { kind: "statusAbility"; ability: StatusAbility }
   | { kind: "gift" }

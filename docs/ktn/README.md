@@ -61,9 +61,15 @@ constructors and data hooks:
 - The results views (`src/fork/play/Results.tsx`) run upstream's replay worker,
   `main/phase/results/game-log.worker.tsx`, by URL, with the starting state
   built as `ResultsPhase.tsx` builds it (copied into `src/fork/play/results.ts`,
-  since that page doesn't export it). Turbopack's dev server can't start the
-  worker (upstream's results page fails there too); `next dev --webpack` and
-  production builds can.
+  since that page doesn't export it). The copy includes upstream's mapping that
+  starts Obsidian as Firmament (Puppets of the Blade renames it mid-game), so
+  the worker keys the rounds before the rename as Firmament; `useReplay` copies
+  those onto Obsidian, which is the id the views read, and merges the two turn
+  counts (turns summed, the longer longest turn). As upstream's `Timers.tsx`
+  does, the time view and the Table tab's clock add `timers.Firmament` into
+  Obsidian's time. Turbopack's dev server can't start the worker (upstream's
+  results page fails there too); `next dev --webpack` and production builds
+  can.
 - `DBConnection` and `useUndo`, for undo's check against the server's newest
   entries.
 - `RepealAgendaHandler` (`src/util/model/resolveAgenda.ts`), which the fork
@@ -85,9 +91,11 @@ constructors and data hooks:
 - Some upstream rules are copied rather than imported, because upstream keeps
   them inline in components: the claim rule (`ActionPhase.tsx`), status-phase
   scoring and reveal (`StatusPhase.tsx`), Checks and Balances
-  (`StrategyPhase.tsx`), the voting order (`VotingColumn.tsx`) which bonus
-  votes a player is offered and which riders a player may play (`VoteBlock.tsx`). Each copy in
-  `src/fork/play/logic.ts` names its source.
+  (`StrategyPhase.tsx`), the voting order (`VotingColumn.tsx`), which bonus
+  votes a player is offered and which riders a player may play (`VoteBlock.tsx`),
+  and which planets Rapid Mobilization offers (`RapidMobilization.tsx`, copied
+  as `rapidMobilizationPlanets`). Each copy in `src/fork/play/logic.ts` names
+  its source.
 
 ## Upstream internals `/draft` uses
 

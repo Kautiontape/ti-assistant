@@ -175,14 +175,18 @@ function MapByRound({ replay, ctx }: { replay: Replay; ctx: Ctx }) {
 function TimeView({ replay, ctx }: { replay?: Replay; ctx: Ctx }) {
   const { factions, short } = ctx;
   const timers = useTimers();
-  const ids = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).sort((a, b) => (timers[b] ?? 0) - (timers[a] ?? 0));
-  const max = Math.max(1, ...ids.map((id) => timers[id] ?? 0));
+  // The server renames Firmament's timer to Obsidian's when Puppets of the Blade is played,
+  // but a phone that's ticking can save Firmament back on its next timer save (useDataUpdate
+  // doesn't rename local timers, unlike upstream's usePlayComponent), so it's added in, as upstream's Timers.tsx does.
+  const time = (id: FactionId) => (timers[id] ?? 0) + (id === "Obsidian" ? timers.Firmament ?? 0 : 0);
+  const ids = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).sort((a, b) => time(b) - time(a));
+  const max = Math.max(1, ...ids.map(time));
   return (
     <div style={{ display: "grid", gap: 10 }}>
       <p className={kit.sub}>Game clock: <span className={kit.num}>{fmtDuration((timers.game ?? 0) * 1000)}</span>. Each player's time is the time it was their turn.</p>
       <ul className={styles.bars} aria-label="Time per player">
         {ids.map((id) => {
-          const t = timers[id] ?? 0;
+          const t = time(id);
           const d = replay?.timerData[id];
           return (
             <li key={id} style={{ ["--c" as string]: pcolor(factions[id]?.color) }}>

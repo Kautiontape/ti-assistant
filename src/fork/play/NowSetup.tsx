@@ -1,25 +1,41 @@
 "use client";
 // Now, setup phase: starting choices (technologies, Council Keleres' home
-// system), the speaker reveals two stage I objectives, then the game starts.
+// system), Rapid Mobilization when that event is on, the speaker reveals two
+// stage I objectives, then the game starts. Each player's starting units and
+// technologies are listed, as upstream's StartingComponents shows them.
 // When the game can start comes from upstream's setupPhaseComplete; the rest of
 // setup happens on the board. Twilight's Fall home systems and starting units stay on the table screen.
 import { useState } from "react";
 import { setupPhaseComplete } from "../../../app/[locale]/game/[gameId]/main/phase/setup/SetupPhase";
-import { useLogEntries, useOptions, useTechs, useViewOnly } from "../../context/dataHooks";
+import { useCurrentTurn, useLogEntries, useOptions, usePlanets, useTechs, useViewOnly } from "../../context/dataHooks";
 import { useNumFactions } from "../../context/factionDataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useSpeaker } from "../../context/stateDataHooks";
+import { getClaimedPlanets, getResearchedTechs } from "../../util/actionLog";
 import { useChangeOption } from "../../util/api/changeOption";
 import { Events } from "../../util/api/events";
 import { processMapString } from "../../util/map";
 import { Optional } from "../../util/types/types";
-import { startingTechChoices } from "./logic";
+import { rapidMobilizationPlanets, rapidMobilizationTechs, startingTechChoices } from "./logic";
+import { ResearchList } from "./NowCards";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import { TfSetupFactions } from "../tfplay/TfSetupFactions";
 
 const TECH_TYPE: Record<string, string> = { GREEN: "Biotic", BLUE: "Propulsion", YELLOW: "Cybernetic", RED: "Warfare", UPGRADE: "Unit upgrade" };
+// Upstream's unitOrder (StartingComponents.tsx) and its unit names (Strings.Units), lower-cased: [one, many].
+// The fork adds Mech, which upstream's order lacks (it would sort first), after the infantry.
+const UNIT_ORDER = ["Carrier", "Cruiser", "Destroyer", "Dreadnought", "Flagship", "War Sun", "Fighter", "Infantry", "Mech", "Space Dock", "PDS"];
+const UNIT_NAME: Record<string, [string, string]> = {
+  Carrier: ["carrier", "carriers"], Cruiser: ["cruiser", "cruisers"], Destroyer: ["destroyer", "destroyers"], Dreadnought: ["dreadnought", "dreadnoughts"],
+  Fighter: ["fighter", "fighters"], Flagship: ["flagship", "flagships"], Infantry: ["infantry", "infantry"], Mech: ["mech", "mechs"],
+  PDS: ["PDS", "PDS"], "Space Dock": ["space dock", "space docks"], "War Sun": ["war sun", "war suns"],
+};
+const unitName = (u: string, n: number) => (UNIT_NAME[u] ?? [u, u])[n === 1 ? 0 : 1];
+// A faction's starting units in upstream's order, as [unit, count].
+const startingUnits = (f: Optional<Faction>) => Object.entries(f?.startswith?.units ?? {})
+  .filter((e): e is [string, number] => !!e[1]).sort((a, b) => UNIT_ORDER.indexOf(a[0]) - UNIT_ORDER.indexOf(b[0]));
 
 function useRevealed() {
   return useLogEntries<RevealObjectiveData>("REVEAL_OBJECTIVE").map((e) => e.data.event.objective);
@@ -41,6 +57,25 @@ function useChoice() {
   };
 }
 
+// Rapid Mobilization, read from this phase's log as upstream's
+// RapidMobilization.tsx does: the planets each player took and the
+// technologies they researched (n of them; the Nekro Virus gains command tokens instead).
+function useRapid(ctx: Ctx) {
+  const currentTurn = useCurrentTurn();
+  const planets = usePlanets();
+  const techs = useTechs();
+  const trackPlanets = ctx.tracks("PLANETS");
+  const trackTechs = ctx.tracks("TECHS");
+  return (id: FactionId) => {
+    const taken = getClaimedPlanets(currentTurn, id).map((c) => planets[c.planet]).filter((p): p is Planet => !!p);
+    const researched = getResearchedTechs(currentTurn, id).map((t) => techs[t]).filter((t): t is Tech => !!t);
+    const nekro = id === "Nekro Virus";
+    const n = rapidMobilizationTechs(id);
+    const left = !trackTechs || nekro ? 0 : Math.max(0, n - researched.length);
+    return { taken, researched, nekro, n, left, trackPlanets, trackTechs, done: left === 0 && (!trackPlanets || taken.length > 0) };
+  };
+}
+
 export default function NowSetup(ctx: Ctx) {
   const { factions, short, seat, w, open, gameId } = ctx;
   const options = useOptions();
@@ -49,12 +84,22 @@ export default function NowSetup(ctx: Ctx) {
   const objectives = useObjectives();
   const revealed = useRevealed();
   const choiceOf = useChoice();
+  const rapidOf = useRapid(ctx);
   const hideObjectives = !!options.hide?.includes("OBJECTIVES");
   const tf = options.expansions.includes("TWILIGHTS FALL");
-  const choosers = [...order].sort((a, b) => Number(b === seat) - Number(a === seat)).filter((id) => choiceOf(factions[id]));
+  const seatFirst = [...order].sort((a, b) => Number(b === seat) - Number(a === seat));
+  const choosers = seatFirst.filter((id) => choiceOf(factions[id]));
+  // Shown only when the game tracks something the event records: planets or technologies.
+  const rapid = !!options.events?.includes("Rapid Mobilization") && (ctx.tracks("PLANETS") || ctx.tracks("TECHS"));
+  const rapidLeft = rapid ? seatFirst.filter((id) => !rapidOf(id).done) : [];
   const choicesLeft = choosers.filter((id) => !choiceOf(factions[id])?.done);
   const ready = setupPhaseComplete(factions, revealed, options);
   const speakerJob = speaker === seat ? "Your job as speaker" : `${short(speaker)}'s job as speaker`;
+  const startNotes = [
+    !ready && choicesLeft.length ? `Waiting on starting choices: ${choicesLeft.map(short).join(", ")}.` : null,
+    !ready && !hideObjectives && revealed.length < 2 ? `Reveal ${2 - revealed.length} more stage I objective${revealed.length === 1 ? "" : "s"}.` : null,
+    rapidLeft.length ? `Rapid Mobilization not recorded yet for ${rapidLeft.map(short).join(", ")}.` : null,
+  ].filter(Boolean);
 
   return (
     <>
@@ -64,12 +109,25 @@ export default function NowSetup(ctx: Ctx) {
         <details>
           <summary className={kit.sub} style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>On the board (not tracked)</summary>
           <p className={kit.sub}>
-            Build the galaxy and shuffle the decks. Everyone takes their starting units, planets and technologies.
+            Build the galaxy and shuffle the decks. {tf ? "Everyone takes their starting units, planets and technologies." : "Everyone takes the starting units listed below, their home planets and starting technologies."}{" "}
             Each player draws 2 secret objectives and keeps 1, then the secret deck is reshuffled. Draw 5 stage I and 5 stage II objectives.
           </p>
         </details>
         <MapString ctx={ctx} />
       </section>
+
+      {tf ? null : (
+        <section className={kit.card} aria-label="Starting units">
+          <p className={kit.eyebrow}><span>Starting units</span></p>
+          <Rows flush>
+            {seatFirst.map((id) => (
+              <RowLink key={id} onClick={() => open({ kind: "starting", faction: id })} label={`${short(id)}: starting units`}
+                title={<Chip faction={id} factions={factions} short={short} small />}
+                detail={startingUnits(factions[id]).map(([u, n]) => `${n} ${unitName(u, n)}`).join(", ")} />
+            ))}
+          </Rows>
+        </section>
+      )}
 
       {choosers.length ? (
         <section className={kit.card} aria-label="Starting choices">
@@ -86,6 +144,35 @@ export default function NowSetup(ctx: Ctx) {
                 <RowLink key={id} onClick={() => open({ kind: "setupChoice", faction: id })} label={`${short(id)}: starting choices`}
                   title={<Chip faction={id} factions={factions} short={short} small />} detail={parts.join(" · ")}
                   end={c.done ? <Tag tone="done">Done</Tag> : <Tag tone="now">To choose</Tag>} />
+              );
+            })}
+          </Rows>
+        </section>
+      ) : null}
+
+      {rapid ? (
+        <section className={kit.card} aria-label="Rapid Mobilization">
+          <p className={kit.eyebrow}><span>Rapid Mobilization</span><span className={kit.num}>{seatFirst.length - rapidLeft.length} of {seatFirst.length}</span></p>
+          <details>
+            <summary className={kit.sub} style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>On the board (not tracked)</summary>
+            <p className={kit.sub}>
+              Put The Fracture into play. Each player places 1 infantry on each planet next to their home system, then a space dock on a planet they control,
+              with their flagship and 3 fighters in its system. Each player's breakthrough is already readied.
+            </p>
+          </details>
+          <Rows flush>
+            {seatFirst.map((id) => {
+              const r = rapidOf(id);
+              const parts = [
+                r.trackPlanets && r.taken.length ? r.taken.map((p) => p.name).join(", ") : null,
+                r.trackTechs && r.nekro ? "Gains 3 command tokens (on the board)" : null,
+                r.trackTechs && !r.nekro && r.researched.length ? r.researched.map((t) => t.name).join(", ") : null,
+                r.left ? `${r.left} technolog${r.left === 1 ? "y" : "ies"} to research` : null,
+              ].filter(Boolean);
+              return (
+                <RowLink key={id} onClick={() => open({ kind: "rapid", faction: id })} label={`${short(id)}: Rapid Mobilization`}
+                  title={<Chip faction={id} factions={factions} short={short} small />} detail={parts.join(" · ")}
+                  end={r.done ? <Tag tone="done">Done</Tag> : <Tag tone="now">To do</Tag>} />
               );
             })}
           </Rows>
@@ -115,12 +202,7 @@ export default function NowSetup(ctx: Ctx) {
       <TfSetupFactions ctx={ctx} />
 
       <section className={kit.card} aria-label="Start the game">
-        {!ready ? (
-          <p className={kit.sub}>
-            {[choicesLeft.length ? `Waiting on starting choices: ${choicesLeft.map(short).join(", ")}.` : null,
-              !hideObjectives && revealed.length < 2 ? `Reveal ${2 - revealed.length} more stage I objective${revealed.length === 1 ? "" : "s"}.` : null].filter(Boolean).join(" ")}
-          </p>
-        ) : null}
+        {startNotes.length ? <p className={kit.sub}>{startNotes.join(" ")}</p> : null}
         <Button kind="primary" size="tall" block disabled={w.pending || !ready}
           onClick={() => w.write([Events.AdvancePhaseEvent()], "The game started")}>Start the game</Button>
       </section>
@@ -208,6 +290,113 @@ export function SetupChoiceSheet({ faction: id, close, ctx }: { faction: Faction
         </div>
       ) : null}
       <Button kind={c.done ? "primary" : "secondary"} block onClick={close}>Done</Button>
+    </KitSheet>
+  );
+}
+
+// One player's Rapid Mobilization: the planets they take (upstream's
+// ClaimPlanetsSection with blockExploration: no exploring, no attachments) and
+// the technologies they research (TechResearchSection with numTechs).
+export function RapidSheet({ faction: id, close, ctx }: { faction: FactionId; close: () => void; ctx: Ctx }) {
+  const { short, w } = ctx;
+  const planets = usePlanets();
+  const rapidOf = useRapid(ctx);
+  const [q, setQ] = useState("");
+  const r = rapidOf(id);
+  const canTake = rapidMobilizationPlanets(planets).filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <KitSheet title={`${short(id)}: Rapid Mobilization`} close={close}>
+      {r.trackPlanets ? (
+        <div className={kit.section}>
+          <p className={kit.eyebrow}><span>Planets</span></p>
+          <p className={kit.sub}>The planets next to your home system (or the Creuss Gate / The Sorrow). They aren't explored.</p>
+          {r.taken.length ? (
+            <Rows label="Taken">
+              {r.taken.map((p) => (
+                <RowAction key={p.id} verb="Give back" disabled={w.pending} title={p.name}
+                  onClick={() => w.write([Events.UnclaimPlanetEvent(id, p.id)], `${short(id)} gave back ${p.name}`, id)} />
+              ))}
+            </Rows>
+          ) : null}
+          <input className={kit.search} type="search" placeholder="Find a planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a planet" />
+          {canTake.length ? (
+            <Rows label="Can take">
+              {canTake.map((p) => (
+                <RowAction key={p.id} verb="Take" disabled={w.pending} title={p.name} end={<span className={kit.num}>{p.resources}/{p.influence}</span>}
+                  onClick={() => w.write([Events.ClaimPlanetEvent(id, p.id)], `${short(id)} took control of ${p.name} (Rapid Mobilization)`, id)} />
+              ))}
+            </Rows>
+          ) : <p className={kit.sub}>{q ? `No planet matches “${q}”.` : "No planets left to take."}</p>}
+        </div>
+      ) : null}
+      {r.trackTechs ? (
+        <div className={kit.section}>
+          <p className={kit.eyebrow}><span>Technology</span>{r.left ? <span className={kit.num}>{r.left} to research</span> : null}</p>
+          {r.nekro ? <p className={kit.sub}>Nekro Virus gains 3 command tokens instead (on the board).</p> : (
+            <>
+              {r.researched.length ? (
+                <Rows label="Researched">
+                  {r.researched.map((t) => (
+                    <RowAction key={t.id} verb="Take back" disabled={w.pending} title={t.name}
+                      onClick={() => w.write([Events.RemoveTechEvent(id, t.id)], `${short(id)} took back ${t.name}`, id)} />
+                  ))}
+                </Rows>
+              ) : null}
+              {r.left ? <ResearchList faction={id} ctx={ctx}
+                research={(t) => w.write([Events.AddTechEvent(id, t.id)], `${short(id)} researched ${t.name} (Rapid Mobilization)`, id)} /> : null}
+            </>
+          )}
+        </div>
+      ) : null}
+      <Button kind={r.done ? "primary" : "secondary"} block onClick={close}>Done</Button>
+    </KitSheet>
+  );
+}
+
+// One player's starting components, as upstream's StartingComponents lists
+// them: units, technologies (the ones still to choose are under Starting
+// choices), Crimson Rebellion's breakthrough and the home planets. Nothing here writes.
+export function StartingSheet({ faction: id, close, ctx }: { faction: FactionId; close: () => void; ctx: Ctx }) {
+  const { factions, short } = ctx;
+  const techs = useTechs();
+  const planets = usePlanets();
+  const options = useOptions();
+  const f = factions[id];
+  if (!f) return null;
+  const units = startingUnits(f);
+  const t = startingTechChoices(f, techs, options);
+  const homes = (f.startswith?.planets ?? []).map((p) => planets[p]?.name ?? p);
+  const line = (k: string, name: React.ReactNode, end?: React.ReactNode) => (
+    <p key={k} className={kit.line} style={{ justifyContent: "space-between", margin: 0, minHeight: 32 }}><span>{name}</span>{end}</p>
+  );
+  return (
+    <KitSheet title={`${short(id)}: starting units`} close={close}>
+      <div className={kit.section}>
+        <p className={kit.eyebrow}><span>Units</span></p>
+        {units.length ? units.map(([u, n]) => line(u, unitName(u, n).replace(/^./, (c) => c.toUpperCase()), <span className={kit.num}>{n}</span>))
+          : <p className={kit.sub}>No starting units.</p>}
+      </div>
+      {ctx.tracks("TECHS") ? (
+        <div className={kit.section}>
+          <p className={kit.eyebrow}><span>Technologies</span></p>
+          {t.chosen.map((x) => line(x.id, x.name, <span className={kit.sub}>{TECH_TYPE[x.type] ?? x.type}</span>))}
+          {!t.chosen.length && !f.startswith?.choice ? <p className={kit.sub}>No starting technology.</p> : null}
+          {t.left ? <p className={kit.sub}>Plus {t.left} to choose under Starting choices.</p> : null}
+        </div>
+      ) : null}
+      {id === "Crimson Rebellion" && f.breakthrough?.name ? (
+        <div className={kit.section}>
+          <p className={kit.eyebrow}><span>Breakthrough</span></p>
+          {line("breakthrough", f.breakthrough.name)}
+        </div>
+      ) : null}
+      {homes.length && ctx.tracks("PLANETS") ? (
+        <div className={kit.section}>
+          <p className={kit.eyebrow}><span>Home planets</span></p>
+          <p className={kit.sub}>{homes.join(", ")}</p>
+        </div>
+      ) : null}
+      <Button kind="primary" block onClick={close}>Done</Button>
     </KitSheet>
   );
 }
