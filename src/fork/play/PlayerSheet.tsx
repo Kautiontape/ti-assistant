@@ -1,7 +1,7 @@
 "use client";
 // A player's sheet: what they hold and how they got their points, from data
 // upstream already tracks. Each component's name opens its text in a popout.
-import { useActionCards, useActionLog, useAgendas, useLeaders, usePlanets, useRelics, useStrategyCards, useTechs, useUpgrades } from "../../context/dataHooks";
+import { useActionCards, useActionLog, useAgendas, useLeaders, useOptions, usePlanets, useRelics, useStrategyCards, useTechs, useUpgrades } from "../../context/dataHooks";
 import { usePassedFactionIds } from "../../context/factionDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useSpeaker } from "../../context/stateDataHooks";
@@ -43,6 +43,7 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
   const actionCards = useActionCards();
   const log = useActionLog();
   const upgrades = useUpgrades();
+  const alliance = (useOptions()["game-variant"] ?? "normal").startsWith("alliance");
   const f = factions[id];
   if (!f) return null;
 
@@ -71,6 +72,7 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
         <Chip faction={id} factions={factions} short={short} />
         <span className={kit.grow} />
         {speaker === id ? <Tag>Speaker</Tag> : null}
+        {alliance && f.alliancePartner ? <Tag>Allied with {short(f.alliancePartner)}</Tag> : null}
         {passed.includes(id) ? <Tag>Passed</Tag> : null}
         <span className={styles.vp}>{pts.total}</span>
       </div>
