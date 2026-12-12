@@ -50,19 +50,22 @@ export default function NowAgenda(ctx: Ctx) {
 
   if (!agenda) {
     return (
-      <section className={kit.card} aria-label="Reveal an agenda">
-        <p className={kit.eyebrow}><span>Agenda {agendaNum} of 2</span></p>
-        <h2 className={kit.title}>Reveal the {AGENDA_NAMES[agendaNum - 1]} agenda</h2>
-        <p className={kit.sub}>{speakerJob}: flip the top card of the agenda deck.</p>
-        <Button kind="primary" size="tall" block forOther={help} disabled={w.pending}
-          onClick={() => open({ kind: "agenda", as: speaker })}>{help ? `Reveal for ${short(speaker)}` : "Reveal the agenda"}</Button>
-        {agendaNum === 1 ? (
-          <div className={kit.section}>
-            <p className={kit.label}>At the start of the phase</p>
-            <StartOfAgendaRows ctx={ctx} />
-          </div>
-        ) : null}
-      </section>
+      <>
+        <section className={kit.card} aria-label="Reveal an agenda">
+          <p className={kit.eyebrow}><span>Agenda {agendaNum} of 2</span></p>
+          <h2 className={kit.title}>Reveal the {AGENDA_NAMES[agendaNum - 1]} agenda</h2>
+          <p className={kit.sub}>{speakerJob}: flip the top card of the agenda deck.</p>
+          <Button kind="primary" size="tall" block forOther={help} disabled={w.pending}
+            onClick={() => open({ kind: "agenda", as: speaker })}>{help ? `Reveal for ${short(speaker)}` : "Reveal the agenda"}</Button>
+          {agendaNum === 1 ? (
+            <div className={kit.section}>
+              <p className={kit.label}>At the start of the phase</p>
+              <StartOfAgendaRows ctx={ctx} />
+            </div>
+          ) : null}
+        </section>
+        <EndAgendaEarly ctx={ctx} round={state.round ?? 0} />
+      </>
     );
   }
 
@@ -94,7 +97,29 @@ export default function NowAgenda(ctx: Ctx) {
           <DictatePolicyRows ctx={ctx} />
         </>
       )}
+      <EndAgendaEarly ctx={ctx} round={state.round ?? 0} />
     </>
+  );
+}
+
+// Upstream keeps a locked "Start Next Round" under the votes the whole phase:
+// for a house rule, a mistake, or an agenda that can't be revealed.
+function EndAgendaEarly({ ctx, round }: { ctx: Ctx; round: number }) {
+  const { w } = ctx;
+  const [asking, setAsking] = useState(false);
+  const next = round + 1;
+  return (
+    <section className={kit.card} aria-label="End the agenda phase">
+      {asking ? (
+        <>
+          <p className={kit.confirm}>Skip the rest of the agenda phase and start round {next}?</p>
+          <div className={kit.buttons}>
+            <Button kind="primary" disabled={w.pending} onClick={() => w.write([Events.AdvancePhaseEvent()], `Round ${next} started`)}>Start round {next}</Button>
+            <Button onClick={() => setAsking(false)}>Keep going</Button>
+          </div>
+        </>
+      ) : <Button kind="quiet" onClick={() => setAsking(true)}>End the agenda phase now</Button>}
+    </section>
   );
 }
 
@@ -320,19 +345,27 @@ export function AgendaSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kin
 
 function RevealAgendaSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; close: () => void; ctx: Ctx }) {
   const [q, setQ] = useState("");
-  const list = Object.values(d.agendas).filter((a): a is Agenda => !!a && !a.resolved && (!q || a.name.toLowerCase().includes(q.toLowerCase())))
+  const all = Object.values(d.agendas).filter((a): a is Agenda => !!a && (!q || a.name.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => a.name.localeCompare(b.name));
+  const list = all.filter((a) => !a.resolved);
+  // A resolved agenda can come back once the deck is reshuffled (upstream's AgendaSelect lists them too).
+  const resolved = all.filter((a) => a.resolved);
+  const row = (a: Agenda) => (
+    <RowAction key={a.id} verb="Reveal" disabled={ctx.w.pending} title={a.name} detail={`${a.type === "LAW" ? "Law" : "Directive"} · ${a.elect}`}
+      onClick={async () => {
+        if (await ctx.w.write([Events.RevealAgendaEvent(a.id)], `Agenda revealed: ${a.name}`, as)) close();
+      }} />
+  );
   return (
     <KitSheet title="Reveal an agenda" close={close}>
       <input className={kit.search} type="search" placeholder="Find the agenda you flipped" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find the agenda you flipped" />
-      <Rows>
-        {list.map((a) => (
-          <RowAction key={a.id} verb="Reveal" disabled={ctx.w.pending} title={a.name} detail={`${a.type === "LAW" ? "Law" : "Directive"} · ${a.elect}`}
-            onClick={async () => {
-              if (await ctx.w.write([Events.RevealAgendaEvent(a.id)], `Agenda revealed: ${a.name}`, as)) close();
-            }} />
-        ))}
-      </Rows>
+      <Rows>{list.map(row)}</Rows>
+      {resolved.length ? (
+        <>
+          <p className={kit.label}>Already resolved (back after a reshuffle)</p>
+          <Rows>{resolved.map(row)}</Rows>
+        </>
+      ) : null}
     </KitSheet>
   );
 }
