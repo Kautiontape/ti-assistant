@@ -12,7 +12,6 @@ import { NextRequest, NextResponse } from "next/server";
 const KB = 1024;
 const DEFAULT_MAX = 256 * KB; // nginx: client_max_body_size at server level
 const LIMITS: [RegExp, number][] = [
-  [/^\/api\/fork\/photos\//, 16 * KB * KB], // nginx: location /api/fork/photos/
   [/^\/api\/fork\/notes\//, 512 * KB], // nginx: location /api/fork/notes/
 ];
 
