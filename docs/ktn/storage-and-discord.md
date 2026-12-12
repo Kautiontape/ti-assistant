@@ -21,7 +21,7 @@ bucket is private, and the app's routes read it back.
   phone shrinks a photo to 2048px JPEG before sending it; the server
   re-encodes it with sharp (which also drops EXIF, location included), makes
   the thumbnail, and refuses anything that isn't an image, or is over 15 MB or
-  50 megapixels. Anyone who can change the game can add or delete a photo.
+  25 megapixels. Anyone who can change the game can add or delete a photo.
 - **Exports** (`src/fork/server/exportGame.ts`): written after the save that
   ends the game (seam S9), and by the daily cron (`/api/fork/export`, cron
   header only, blocked by nginx) for every game changed since its last export.
@@ -32,8 +32,9 @@ bucket is private, and the app's routes read it back.
 console (Storage, Get started, a US region such as us-east1), then set
 `FORK_STORAGE_BUCKET` in `/opt/services/ti-assistant/.env` to its name
 (`<project-id>.firebasestorage.app`). The service account already has access
-to buckets in its own project. Copy the updated nginx site
-(`client_max_body_size 16m`, the export route blocked) to ktn.
+to buckets in its own project. Copy the updated nginx site to ktn. It takes
+bodies up to 16m on `/api/fork/photos/`, 512k on `/api/fork/notes/` and
+256k everywhere else, and blocks the export route.
 
 ## Discord
 
