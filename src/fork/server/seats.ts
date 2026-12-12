@@ -17,10 +17,18 @@ export type ClaimResult =
 
 const seatsOf = (data: FirebaseFirestore.DocumentData | undefined) => ((data?.seats ?? {}) as Record<string, SeatRecord>);
 
+// The phone that set the seat up (its first key, keyHash) owns it; phones that
+// joined with the PIN (moreKeyHashes) can read it but not run it.
+const isOwner = (seat: SeatRecord, key: string) => seat.keyHash === hashKey(key);
+const OWNER_ONLY = "Only the phone that set up this seat can do that.";
+const solo = (seat: SeatRecord): SeatRecord => { const s = { ...seat }; delete s.moreKeyHashes; return s; };
+
 // Claims a free seat (returns a key and a PIN), or joins a taken one with its
 // PIN (returns another key for the new device; both keep working). A device that
-// already holds the seat's key gets "ok" again, with a fresh PIN only if it asks.
-export async function claimSeat(gameId: string, faction: string, opts: { pin?: string; key?: string; newPin?: boolean }): Promise<ClaimResult> {
+// already holds the seat's key gets "ok" again. Only the owner's key can ask for
+// a fresh PIN (newPin) or sign every joined phone out (signOutOthers, which also
+// sets a new PIN, so the old one can't bring them back).
+export async function claimSeat(gameId: string, faction: string, opts: { pin?: string; key?: string; newPin?: boolean; signOutOthers?: boolean }): Promise<ClaimResult> {
   const db = await getFirestoreAdmin();
   const gameRef = db.collection("games").doc(gameId);
   const ref = await privateRef(gameId);
@@ -46,9 +54,10 @@ export async function claimSeat(gameId: string, faction: string, opts: { pin?: s
       return { ok: true, key, pin };
     }
     if (opts.key && hasKey(cur, opts.key)) {
-      if (!opts.newPin) return { ok: true, key: opts.key };
+      if (!opts.newPin && !opts.signOutOthers) return { ok: true, key: opts.key };
+      if (!isOwner(cur, opts.key)) return { ok: false, status: 403, error: OWNER_ONLY };
       const pin = newPin();
-      save({ ...seats, [faction]: { ...cur, pinHash: hashPin(gameId, faction, pin) } });
+      save({ ...seats, [faction]: { ...(opts.signOutOthers ? solo(cur) : cur), pinHash: hashPin(gameId, faction, pin) } });
       return { ok: true, key: opts.key, pin };
     }
     if (!opts.pin) return { ok: false, status: 409, taken: true, error: "Someone has already taken this seat. Enter its PIN to use it here." };
@@ -64,17 +73,21 @@ export async function claimSeat(gameId: string, faction: string, opts: { pin?: s
   });
   if (wrong) pinLimiter.miss(limitKey);
   // A new PIN from the seat's owner also lifts a lockout someone else's guesses caused.
-  else if (result.ok && (result.joined || opts.newPin)) pinLimiter.clear(limitKey);
+  else if (result.ok && (result.joined || result.pin)) pinLimiter.clear(limitKey);
   return result;
 }
 
 // The faction whose seat this request's X-Seat-Key opens, if any, and which
-// seats have been set up at all (by any phone; nothing else about them).
-export async function seatsForRequest(gameId: string, req: Request): Promise<{ faction?: string; claimed: string[] }> {
+// seats have been set up at all (by any phone; nothing else about them). For
+// the caller's own seat only: whether it is the owner, and the owner is told
+// how many other phones joined.
+export async function seatsForRequest(gameId: string, req: Request): Promise<{ faction?: string; claimed: string[]; owner?: boolean; others?: number }> {
   const seats = (await readPrivate(gameId)).seats ?? {};
   const key = req.headers.get("x-seat-key");
   const faction = key && key.length <= 64 ? Object.keys(seats).find((f) => hasKey(seats[f]!, key)) : undefined;
-  return { faction, claimed: Object.keys(seats) };
+  if (!key || !faction) return { faction, claimed: Object.keys(seats) };
+  const seat = seats[faction]!, owner = isOwner(seat, key);
+  return { faction, claimed: Object.keys(seats), owner, ...(owner ? { others: seat.moreKeyHashes?.length ?? 0 } : {}) };
 }
 
 // The faction whose seat this request's X-Seat-Key opens, if any.
@@ -86,30 +99,34 @@ export async function seatFromRequest(gameId: string, req: Request): Promise<str
 
 export type ReleaseResult = { ok: true } | { ok: false; status: number; error: string };
 
-// A phone gives up its seat. Only its own key goes: when other phones joined
-// with the PIN, the seat stays theirs (one of them becomes the first key);
-// otherwise the seat is freed. Refused while the seat has notes or messages,
-// checked in the same transaction so a save landing meanwhile can't be left
-// on a freed seat.
+// A phone gives up its seat. A phone that joined with the PIN drops only its
+// own key (it loses nothing, so notes and messages don't stop it). The owner
+// frees the whole seat, every joined key too, and is refused while the seat
+// has notes or messages, checked in the same transaction so a save landing
+// meanwhile can't be left on a freed seat.
 export async function releaseSeat(gameId: string, faction: string, key: string): Promise<ReleaseResult> {
   const ref = await privateRef(gameId);
   const notes = await noteRef(gameId, faction);
   const db = await getFirestoreAdmin();
   const convos = db.collection("forkMessages").where("gameId", "==", gameId);
   return db.runTransaction<ReleaseResult>(async (tx) => {
-    const [snap, note, msgs] = await Promise.all([tx.get(ref), tx.get(notes), tx.get(convos)]);
+    const snap = await tx.get(ref);
     const seats = seatsOf(snap.data());
     const cur = seats[faction];
     if (!cur || !hasKey(cur, key)) return { ok: false, status: 403, error: "This phone doesn't hold a seat." };
+    if (!isOwner(cur, key)) {
+      const h = hashKey(key), more = (cur.moreKeyHashes ?? []).filter((k) => k !== h);
+      seats[faction] = more.length ? { ...cur, moreKeyHashes: more } : solo(cur);
+      tx.set(ref, { seats }, { mergeFields: ["seats"] });
+      return { ok: true };
+    }
+    const [note, msgs] = await Promise.all([tx.get(notes), tx.get(convos)]);
     const n = note.data() as { text?: string; sketches?: string } | undefined;
     if ((n?.text ?? "").trim() || (n?.sketches && n.sketches !== "[]")) return { ok: false, status: 409, error: "This seat has notes, so it stays yours." };
     if (msgs.docs.some((d) => { const m = d.data() as { a?: string; b?: string; msgs?: unknown[] }; return (m.a === faction || m.b === faction) && !!m.msgs?.length; })) {
       return { ok: false, status: 409, error: "This seat has messages, so it stays yours." };
     }
-    const h = hashKey(key);
-    const [first, ...more] = [cur.keyHash, ...(cur.moreKeyHashes ?? [])].filter((k) => k !== h);
-    if (!first) delete seats[faction];
-    else seats[faction] = { keyHash: first, pinHash: cur.pinHash, claimedAt: cur.claimedAt, ...(more.length ? { moreKeyHashes: more } : {}) };
+    delete seats[faction];
     tx.set(ref, { seats }, { mergeFields: ["seats"] });
     return { ok: true };
   });

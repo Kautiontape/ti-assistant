@@ -20,13 +20,22 @@ exactly the same. It just has no notes.
    claims it (`POST /api/fork/seat/<gameId>` with `{faction}`): the server makes a random
    secret key and a 6-digit PIN, stores only their SHA-256 hashes, and returns the key and
    PIN. The key goes in localStorage `play-seat-key-<gameId>`. The PIN is shown once:
-   "Another phone can join this seat with PIN 123456". Once the seat is set up, the seat
-   panel offers "Show a PIN for another phone" (needs the key) if it was missed; that
-   replaces the PIN.
+   "Another phone can join this seat with PIN 123456". This phone is the seat's **owner**
+   (its key is the record's `keyHash`). Once the seat is set up, the owner's seat panel
+   offers "Show a PIN for another phone" if it was missed; that replaces the PIN (phones
+   that already joined stay in).
 3. **Taken seat:** the phone is asked for the PIN (`{faction, pin}`). If it is right, the
    server returns a *second* key for the same seat (keys are stored as hashes, so the
    first one can't be handed out again). Both phones keep working. A seat holds at most 8
-   keys; the oldest ones drop off after that.
+   keys; the oldest joined ones drop off after that (never the owner's). A joined phone
+   reads the seat like the owner but can't show a PIN or sign anyone out ("Only the phone
+   that set up this seat can do that.", 403).
+   **"Sign out other phones"** (owner only, shown once another phone has joined; POST
+   `{faction, signOutOthers: true}` with the owner's key), after a confirm, drops every
+   joined key and sets a new PIN, shown once like a claim's. The old PIN no longer joins.
+   If the owner's phone is lost (or its key cleared), nobody can show a new PIN, sign
+   phones out or free the seat; phones that joined keep reading it (assumed; a seat's
+   first phone was always the only way to show a PIN).
 4. Wrong PINs: 5 per 10 minutes per game and seat, counted in memory (a restart resets it).
    After that the server answers 429 until the window passes, or until the seat's own
    phone shows a new PIN, which lifts the lockout (so a player guessing someone else's PIN
@@ -35,20 +44,24 @@ exactly the same. It just has no notes.
    (`play-seat-key-<gameId>-<faction>`) and comes back if it switches back (that is not a
    new claim), so switching never costs the seat or its PIN.
 6. **"Not my seat"** in the seat panel gives the seat up (`DELETE` on the seat route), after
-   a confirm. Only a seat with no notes and no messages can be given up; otherwise the
-   server's refusal is shown and the seat stays. If other phones joined it with the PIN,
-   only this phone's key goes and the seat stays theirs; otherwise the seat is freed. In
-   "This device" the phone then goes back to "Nobody's: just watching".
+   a confirm. On the owner's phone it frees the whole seat, every joined phone too. Only a
+   seat with no notes and no messages can be freed; otherwise the server's refusal is shown
+   and the seat stays. On a phone that joined ("Remove this phone from X's seat? The phone
+   that set it up keeps it."), only that phone's key goes, even if the seat has notes or
+   messages: they stay with the owner. In "This device" the phone then goes back to
+   "Nobody's: just watching".
 
 `GET /api/fork/seat/<gameId>` returns `{ faction, claimed }`: the seat this phone's key
 opens (or `null`) and which seats have been set up on any phone (nothing else about them).
+For the key's own seat it adds `owner` (true on the phone that set it up) and, for the
+owner only, `others` (how many phones joined).
 The phone uses `claimed` to tell a free seat (the confirm) from a taken one (the PIN box).
 The "Whose phone is this?" picker marks each set-up seat "set up on this phone" (a key on
 this phone opens it) or "set up on another phone", and shows no marks when the server can't
 be reached.
 
 The server code is `src/fork/server/seats.ts`; state is `forkPrivate/<gameId>.seats`
-(`{ [factionId]: { keyHash, pinHash, claimedAt, moreKeyHashes? } }`). Routes read the key
+(`{ [factionId]: { keyHash, pinHash, claimedAt, moreKeyHashes? } }`; `keyHash` is the owner's key, `moreKeyHashes` the joined phones'). Routes read the key
 from the `X-Seat-Key` header with `seatFromRequest(gameId, req)`, which returns the faction
 or `undefined`. Features that read private things (notes, DMs) use that and never take a seat from a URL or body.
 
@@ -123,3 +136,4 @@ Not private:
   (they are not encrypted).
 - Acting: anyone can still act for anyone. Seats never restrict that.
 - Seats are not accounts. Someone at the table who sees a phone's screen sees its notes.
+  A phone that joined with it keeps reading until the owner signs the other phones out.

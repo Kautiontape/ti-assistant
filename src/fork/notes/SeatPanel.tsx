@@ -3,7 +3,9 @@
 // phone's seat key: a confirm before a free seat is set up on this phone (picking
 // a seat never claims it), the PIN once after a claim, a PIN box for a seat
 // another phone holds, a way to give the seat up, and plain notice when the
-// server can't be reached. Never blocks anything else.
+// server can't be reached. The phone that set the seat up also shows PINs and
+// can sign the other phones out; a phone that joined can only leave. Never
+// blocks anything else.
 import { useState } from "react";
 import { Button, kit } from "../ui/kit";
 import styles from "./notes.module.scss";
@@ -13,7 +15,7 @@ export function SeatPanel({ seatKey, short, seat, onReleased }: { seatKey: Retur
   const [typed, setTyped] = useState({ seat, pin: "" });
   const pin = typed.seat === seat ? typed.pin : ""; // a PIN typed for one seat isn't kept for the next
   const setPin = (p: string) => setTyped({ seat, pin: p });
-  const [giveUp, setGiveUp] = useState<string>(); // the seat whose "Not my seat" confirm is open
+  const [ask, setAsk] = useState<{ seat: string; what: "release" | "signOut" }>(); // the confirm that is open, and for which seat
   const s = seatKey;
   const name = short(seat);
   if (s.status === "checking") return <p className={kit.sub}>Checking this seat…</p>;
@@ -46,7 +48,11 @@ export function SeatPanel({ seatKey, short, seat, onReleased }: { seatKey: Retur
     );
   }
   if (s.status === "ready") {
-    const release = async () => { if (await s.release()) { setGiveUp(undefined); onReleased?.(); } };
+    const owner = s.owner !== false;
+    const open = ask?.seat === seat ? ask.what : undefined;
+    const toggle = (what: "release" | "signOut") => setAsk(open === what ? undefined : { seat, what });
+    const release = async () => { if (await s.release()) { setAsk(undefined); onReleased?.(); } };
+    const signOut = async () => { await s.signOutOthers(); setAsk(undefined); };
     return (
       <>
         {s.pin ? (
@@ -57,14 +63,29 @@ export function SeatPanel({ seatKey, short, seat, onReleased }: { seatKey: Retur
           </div>
         ) : null}
         <div className={kit.buttons}>
-          <Button disabled={s.busy} onClick={s.newPin}>Show a PIN for another phone</Button>
-          <Button kind="quiet" disabled={s.busy} onClick={() => setGiveUp(giveUp === seat ? undefined : seat)}>Not my seat</Button>
+          {owner ? <Button disabled={s.busy} onClick={s.newPin}>Show a PIN for another phone</Button> : null}
+          {owner && (s.others ?? 0) > 0 ? <Button disabled={s.busy} onClick={() => toggle("signOut")}>Sign out other phones</Button> : null}
+          <Button kind="quiet" disabled={s.busy} onClick={() => toggle("release")}>Not my seat</Button>
         </div>
-        {giveUp === seat ? (
+        {open === "signOut" ? (
           <>
-            <p className={kit.confirm}>Give up {name}'s seat on this phone? Only a seat with no notes and no messages can be given up.</p>
+            <p className={kit.confirm}>Sign out every other phone on {name}'s seat? They'll need the new PIN to come back.</p>
+            <Button kind="primary" block disabled={s.busy} onClick={signOut}>Sign them out</Button>
+            <Button block onClick={() => setAsk(undefined)}>Keep them</Button>
+          </>
+        ) : null}
+        {open === "release" && owner ? (
+          <>
+            <p className={kit.confirm}>Give up {name}'s seat? Only a seat with no notes and no messages can be given up.{(s.others ?? 0) > 0 ? " The other phones on it lose it too." : ""}</p>
             <Button kind="primary" block disabled={s.busy} onClick={release}>Give it up</Button>
-            <Button block onClick={() => setGiveUp(undefined)}>Keep it</Button>
+            <Button block onClick={() => setAsk(undefined)}>Keep it</Button>
+          </>
+        ) : null}
+        {open === "release" && !owner ? (
+          <>
+            <p className={kit.confirm}>Remove this phone from {name}'s seat? The phone that set it up keeps it.</p>
+            <Button kind="primary" block disabled={s.busy} onClick={release}>Remove this phone</Button>
+            <Button block onClick={() => setAsk(undefined)}>Keep it</Button>
           </>
         ) : null}
         {s.error ? <p className={styles.bad} role="alert">{s.error}</p> : null}

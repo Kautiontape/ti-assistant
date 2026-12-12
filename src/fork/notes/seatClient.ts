@@ -20,19 +20,21 @@ const url = (gameId: string) => `/api/fork/seat/${encodeURIComponent(gameId)}`;
 
 type Claim = { ok: true; key: string; pin?: string } | { ok: false; taken?: boolean; offline?: boolean; error: string };
 
-// Claims a free seat, joins a taken one with its PIN, or (with the seat's key)
-// gets a new PIN. Returns the key; the hook decides where to keep it. A plain
+// Claims a free seat, joins a taken one with its PIN, or (with the owner's key)
+// gets a new PIN or signs the other phones out. Returns the key; the hook
+// decides where to keep it. A plain
 // claim already in flight is shared, so a claim that runs twice (React's dev
 // double-run, a double tap) doesn't claim twice and lose the PIN to the second 409.
 const claiming = new Map<string, Promise<Claim>>();
-function claimSeat(gameId: string, faction: string, opts: { pin?: string; newPin?: boolean; key?: string } = {}): Promise<Claim> {
-  if (opts.pin || opts.newPin) return postClaim(gameId, faction, opts);
+type ClaimOpts = { pin?: string; newPin?: boolean; signOutOthers?: boolean; key?: string };
+function claimSeat(gameId: string, faction: string, opts: ClaimOpts = {}): Promise<Claim> {
+  if (opts.pin || opts.newPin || opts.signOutOthers) return postClaim(gameId, faction, opts);
   const id = `${gameId}\n${faction}`;
   const p = claiming.get(id) ?? postClaim(gameId, faction, opts).finally(() => claiming.delete(id));
   claiming.set(id, p);
   return p;
 }
-async function postClaim(gameId: string, faction: string, { key, ...opts }: { pin?: string; newPin?: boolean; key?: string }): Promise<Claim> {
+async function postClaim(gameId: string, faction: string, { key, ...opts }: ClaimOpts): Promise<Claim> {
   try {
     const r = await fetch(url(gameId), { method: "POST", headers: { "Content-Type": "application/json", ...keyHeader(key) }, body: JSON.stringify({ faction, ...opts }) });
     const j = await r.json().catch(() => ({}));
@@ -44,20 +46,24 @@ async function postClaim(gameId: string, faction: string, { key, ...opts }: { pi
 }
 
 // Which seat a key opens (a faction or null) and which seats any phone has set
-// up. undefined when the server can't be reached or answers with an error:
-// that is never taken as "this key opens nothing".
-async function seatInfo(gameId: string, key?: string): Promise<{ faction: string | null; claimed: string[] } | undefined> {
+// up; for the key's own seat, whether it is the owner's key (the phone that set
+// it up) and, for the owner, how many other phones joined. undefined when the
+// server can't be reached or answers with an error: that is never taken as
+// "this key opens nothing".
+type Info = { faction: string | null; claimed: string[]; owner?: boolean; others?: number };
+async function seatInfo(gameId: string, key?: string): Promise<Info | undefined> {
   try {
     const r = await fetch(url(gameId), { headers: keyHeader(key), cache: "no-store" });
     if (!r.ok) return undefined;
     const j = await r.json();
-    return { faction: typeof j.faction === "string" ? j.faction : null, claimed: Array.isArray(j.claimed) ? j.claimed : [] };
+    return { faction: typeof j.faction === "string" ? j.faction : null, claimed: Array.isArray(j.claimed) ? j.claimed : [], owner: typeof j.owner === "boolean" ? j.owner : undefined, others: typeof j.others === "number" ? j.others : undefined };
   } catch { return undefined; }
 }
+const ownerOf = (info: Info): Pick<SeatKeyState, "owner" | "others"> => ({ owner: info.owner, others: info.others });
 
-// Gives up a key's seat. The server refuses (409) while the seat has notes or
-// messages, or when the key is for another seat than `faction`; when other
-// phones joined, only this key goes.
+// Gives up a key's seat. A joined phone's key drops only itself; the owner's
+// frees the seat, refused (409) while it has notes or messages. Also refused
+// when the key is for another seat than `faction`.
 async function deleteSeat(gameId: string, faction: string, key: string): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const r = await fetch(`${url(gameId)}?faction=${encodeURIComponent(faction)}`, { method: "DELETE", headers: keyHeader(key) });
@@ -88,6 +94,8 @@ export type SeatKeyState = {
   // free: nobody has set this seat up; the phone asks before claiming it (claim).
   status: "none" | "checking" | "free" | "ready" | "taken" | "offline";
   pin?: string; // shown once, right after a seat is claimed
+  owner?: boolean; // ready: this phone set the seat up (it alone shows PINs and signs others out)
+  others?: number; // ready, owner: how many other phones joined with the PIN
   error?: string;
   busy: boolean;
 };
@@ -120,7 +128,7 @@ export function useSeatKey(gameId: string, seat: Optional<string>) {
         const info = await seatInfo(gameId, k);
         if (dead) return;
         if (!info) return done(OFFLINE);
-        if (info.faction === seat) return done({ status: "ready", busy: false });
+        if (info.faction === seat) return done({ status: "ready", busy: false, ...ownerOf(info) });
         setAside(gameId, info.faction, k); // the key is for another seat, or none
       }
       const back = getAside(gameId, seat);
@@ -133,7 +141,7 @@ export function useSeatKey(gameId: string, seat: Optional<string>) {
           if (cur && cur !== back) return setTick((t) => t + 1); // another run filled the slot; check again
           setSeatKey(gameId, back);
           setAsideKey(gameId, seat);
-          return done({ status: "ready", busy: false });
+          return done({ status: "ready", busy: false, ...ownerOf(info) });
         }
         setAsideKey(gameId, seat); // that seat was reset since
       }
@@ -155,38 +163,56 @@ export function useSeatKey(gameId: string, seat: Optional<string>) {
     return false;
   }, [gameId]);
   // Runs a claim-like action for the seat the panel showed, and reports only
-  // while the phone still has that seat.
+  // while the phone still has that seat. A "ready" answer that doesn't say
+  // whose phone this is, or (for the owner) how many others joined, keeps what
+  // was known, so a failed re-check doesn't hide "Sign out other phones".
   const act = useCallback(async (run: (faction: string) => Promise<SeatKeyState | undefined>) => {
     const faction = seat;
     if (!faction) return;
     setSt((s) => ({ ...s, busy: true, error: undefined }));
     const next = await run(faction);
-    if (next && seatNow.current === faction) setSt(next);
+    if (next && seatNow.current === faction) setSt((prev) => {
+      if (next.status !== "ready") return next;
+      const owner = next.owner ?? prev.owner;
+      return { ...next, owner, others: owner === false ? undefined : next.others ?? prev.others };
+    });
   }, [seat]);
-  const kept = useCallback((faction: string, key: string, pin?: string): SeatKeyState => {
+  // Keeps the key, then asks the server whose phone this is now (`known` if it
+  // can't be reached: what the action itself implies).
+  const kept = useCallback(async (faction: string, key: string, pin: string | undefined, known: Pick<SeatKeyState, "owner" | "others">): Promise<SeatKeyState> => {
     if (!store(faction, key)) setTick((t) => t + 1); // set aside; the check picks it up
-    return { status: "ready", pin, busy: false };
-  }, [store]);
+    const info = await seatInfo(gameId, key);
+    return { status: "ready", pin, busy: false, ...(info?.faction === faction ? ownerOf(info) : known) };
+  }, [store, gameId]);
   // Sets the seat up on the server for this phone; the PIN shows once.
   const claim = useCallback(() => act(async (f) => {
     const r = await claimSeat(gameId, f);
-    if (r.ok) return kept(f, r.key, r.pin);
+    if (r.ok) return kept(f, r.key, r.pin, { owner: true, others: 0 });
     return { status: r.offline ? "offline" : r.taken ? "taken" : "free", busy: false, error: r.taken ? undefined : r.error };
   }), [act, kept, gameId]);
   const join = useCallback((pin: string) => act(async (f) => {
     const r = await claimSeat(gameId, f, { pin });
-    if (r.ok) return kept(f, r.key);
+    if (r.ok) return kept(f, r.key, undefined, { owner: false });
     return { status: r.offline ? "offline" : "taken", busy: false, error: r.error };
   }), [act, kept, gameId]);
   const newPin = useCallback(() => act(async (f) => {
     const k = getSeatKey(gameId);
     if (!k) return { status: "ready", busy: false, error: "This phone has no key for this seat." };
     const r = await claimSeat(gameId, f, { newPin: true, key: k });
-    if (r.ok) return kept(f, r.key, r.pin);
+    if (r.ok) return kept(f, r.key, r.pin, { owner: true });
     return { status: "ready", busy: false, error: r.error };
   }), [act, kept, gameId]);
-  // "Not my seat": gives this phone's key up. Refused (stays ready, with the
-  // server's reason) while the seat has notes or messages. Resolves true when given up.
+  // The owner signs every other phone out of the seat; the new PIN shows once.
+  const signOutOthers = useCallback(() => act(async (f) => {
+    const k = getSeatKey(gameId);
+    if (!k) return { status: "ready", busy: false, error: "This phone has no key for this seat." };
+    const r = await claimSeat(gameId, f, { signOutOthers: true, key: k });
+    if (r.ok) return kept(f, r.key, r.pin, { owner: true, others: 0 });
+    return { status: "ready", busy: false, error: r.error };
+  }), [act, kept, gameId]);
+  // "Not my seat": gives this phone's key up. For the owner, refused (stays
+  // ready, with the server's reason) while the seat has notes or messages.
+  // Resolves true when given up.
   const release = useCallback(async () => {
     let given = false; // given up, and the phone still has that seat (so the caller may move on)
     await act(async (f) => {
@@ -197,13 +223,13 @@ export function useSeatKey(gameId: string, seat: Optional<string>) {
       given = seatNow.current === f;
       if (getSeatKey(gameId) === k) setSeatKey(gameId);
       setAsideKey(gameId, f); // "not my seat": don't bring it back on a switch either
-      // Free now, unless other phones that joined with the PIN still hold it.
+      // Free now, unless this phone had joined and the owner still holds it.
       const info = await seatInfo(gameId);
       return { status: info?.claimed.includes(f) ? "taken" : "free", busy: false };
     });
     return given;
   }, [act, gameId]);
-  return { ...st, retry, claim, join, newPin, release };
+  return { ...st, retry, claim, join, newPin, signOutOthers, release };
 }
 
 // Which seats are set up, for the seat picker: "this" for a seat a key on this

@@ -5,11 +5,13 @@ import { validGameId } from "../../../../../src/fork/server/storage";
 
 // Seat keys for a game (src/fork/server/seats.ts, docs/ktn/seats-and-notes.md).
 // GET: which seat does my X-Seat-Key open, and which seats are set up (on any
-// phone)? POST {faction, pin?, newPin?}: claim a free seat, join a taken one with
-// its PIN, or (with my key) get a new PIN.
-// DELETE ?faction=: give up my seat (refused while it has notes or messages, or
-// when my key is for another seat); when other phones joined it with the PIN,
-// only my key goes.
+// phone)? For my own seat also: am I its owner (the phone that set it up), and,
+// if so, how many other phones joined. POST {faction, pin?, newPin?,
+// signOutOthers?}: claim a free seat, join a taken one with its PIN, or (with
+// the owner's key) get a new PIN, or sign every joined phone out with a new PIN.
+// DELETE ?faction=: give up my seat. A joined phone drops only its own key; the
+// owner frees the seat (refused while it has notes or messages). Refused when
+// my key is for another seat.
 const no = { "Cache-Control": "no-store" };
 const err = (error: string, status: number, extra: object = {}) => NextResponse.json({ error, ...extra }, { status, headers: no });
 const keyOf = (req: Request) => { const k = req.headers.get("x-seat-key"); return validKey(k) ? k : undefined; };
@@ -17,8 +19,8 @@ const keyOf = (req: Request) => { const k = req.headers.get("x-seat-key"); retur
 export async function GET(req: Request, { params }: { params: Promise<{ gameId: string }> }) {
   const { gameId } = await params;
   if (!validGameId(gameId)) return err("There's no such game.", 404);
-  const { faction, claimed } = await seatsForRequest(gameId, req);
-  return NextResponse.json({ faction: faction ?? null, claimed }, { headers: no });
+  const { faction, claimed, owner, others } = await seatsForRequest(gameId, req);
+  return NextResponse.json({ faction: faction ?? null, claimed, ...(faction ? { owner, others } : {}) }, { headers: no });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ gameId: string }> }) {
@@ -27,7 +29,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ gameId:
   const body = await req.json().catch(() => undefined);
   if (!body || typeof body.faction !== "string" || body.faction.length > 80) return err("Which seat?", 400);
   if (body.pin !== undefined && !validPin(body.pin)) return err("The PIN is 6 digits.", 400, { taken: true });
-  const r = await claimSeat(gameId, body.faction, { pin: body.pin, key: keyOf(req), newPin: body.newPin === true });
+  const r = await claimSeat(gameId, body.faction, { pin: body.pin, key: keyOf(req), newPin: body.newPin === true, signOutOthers: body.signOutOthers === true });
   if (!r.ok) return err(r.error, r.status, r.taken ? { taken: true } : {});
   return NextResponse.json({ key: r.key, pin: r.pin, joined: r.joined === true }, { headers: no });
 }
