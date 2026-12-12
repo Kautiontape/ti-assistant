@@ -71,7 +71,7 @@ wide screen, so the docked sheet never covers them.
 Kept in localStorage per device, not per game, in the sheet behind the top
 bar's seat button:
 
-- `play-always-actions`: "Always show actions", for a shared iPad or laptop.
+- `play-always-actions`: "Always show actions", a switch, for a shared iPad or laptop.
   The Now tab shows whoever is up's controls, and the log marks those writes
   as from the shared screen (`actor.table`).
 - `kit-dock`: where details open on a wide screen.

@@ -103,7 +103,7 @@ export function Button({ kind = "secondary", size, block, forOther, detail, href
 
 // ---------- open, and pick-to-act ----------
 
-const Chevron = () => (
+export const Chevron = () => (
   <svg className={kit.chev} viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
 const Away = () => (

@@ -54,7 +54,7 @@ import { PlayPopouts } from "./things";
 import { LockedBanner, UnlockSheet } from "./NowLocked";
 import { BaalSheet, SingularitySheet } from "./TacticalExtras";
 import { MapTileSheet } from "./MapTiles";
-import { Button, CardTag, Chip, Choices, cx, DockContext, kit, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Swatch, Tag, TextSizeChoice, rootAttrs, useDevicePrefs, useMedia, WIDE, type Prefs } from "../ui/kit";
+import { Button, CardTag, Chevron, Chip, Choices, cx, DockContext, kit, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Swatch, Switch, Tag, TextSizeChoice, rootAttrs, useDevicePrefs, useMedia, WIDE, type Prefs } from "../ui/kit";
 
 type Tab = "now" | "table" | "map" | "log";
 
@@ -140,9 +140,10 @@ export default function PlayApp() {
             <Tag tone="now">{phase === "STRATEGY" ? "Picking" : "Up"}: {short(active)}</Tag>
           ) : null}
         </div>
-        <button className={styles.seatBtn} onClick={() => setSheet({ kind: "seat" })} aria-label="Change seat">
+        <button className={styles.seatBtn} onClick={() => setSheet({ kind: "seat" })} aria-label="Change seat" aria-haspopup="dialog">
           {seat ? <Swatch faction={seat} color={factions[seat]?.color} small /> : null}
           <span><small>{table ? "All actions" : "You"}</small><b>{seat ? short(seat) : table ? "Shared screen" : "Watching"}</b></span>
+          <Chevron />
         </button>
       </header>
 
@@ -395,8 +396,8 @@ function DeviceSheet({ close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & De
       <p className={kit.sub}>Your seat decides what this phone leads with and whose private notes it can read. It doesn't limit what you can do.</p>
       {ctx.seat ? <SeatPanel seatKey={seatKey} short={short} seat={ctx.seat} /> : null}
       <div className={kit.section}>
-        <Choices label="Show actions" value={prefs.always ? "always" : "seat"} onChange={(v) => setPrefs({ always: v === "always" })}
-          options={[{ value: "seat", label: "For this seat's turn", note: "others tap “Do it for…”" }, { value: "always", label: "Always, for whoever is up", note: "a shared iPad or laptop" }]} />
+        <Switch label="Always show actions" detail="For whoever is up, on a shared iPad or laptop. Off: only this seat's turn; for others, tap “Do it for…”."
+          checked={prefs.always} onChange={(b) => setPrefs({ always: b })} />
       </div>
       <div className={kit.section}>
         <Choices label="Theme" value={theme} onChange={setTheme} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }]} />
