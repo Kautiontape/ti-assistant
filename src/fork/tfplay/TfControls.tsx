@@ -130,13 +130,12 @@ function AeternaFollowers({ active, ctx }: { active: FactionId; ctx: Ctx }) {
           const drew = gainedIn(currentTurn, id).filter((g) => g.type === "PARADIGM");
           return (
             <RowLink key={id} onClick={() => setDrawing(id)} lead={<Swatch faction={id} color={factions[id]?.color} />} title={short(id)}
-              detail={drew.length ? `Drew ${drew.map((g) => name("PARADIGM", g.id)).join(", ")}. Change it` : "Record a paradigm"} />
+              detail={drew.length ? `Drew ${drew.map((g) => name("PARADIGM", g.id)).join(", ")}` : "Record a paradigm"} />
           );
         })}
       </Rows>
       {drawing ? (
         <TfCardsSheet faction={drawing} ctx={ctx} close={() => setDrawing(undefined)} types={["PARADIGM"]} limit={{ PARADIGM: 1 }}
-          discard={gainedIn(currentTurn, drawing).some((g) => g.type === "PARADIGM")}
           title={`${short(drawing)} draws a paradigm`} note="Or they drew a secret objective instead: nothing to record." />
       ) : null}
     </Section>
