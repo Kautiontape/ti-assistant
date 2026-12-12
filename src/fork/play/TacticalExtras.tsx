@@ -1,10 +1,12 @@
 "use client";
 // Faction extras on a tactical action that upstream's TacticalAction.tsx shows:
 // Nekro's Technological Singularity (gain technologies others own) and
-// Muaat's hero, Adjudicator Ba'al (a system becomes a supernova).
+// Muaat's hero, Adjudicator Ba'al (a system becomes a supernova); and Become a
+// Martyr for a player who lost a home planet.
 import { useState } from "react";
-import { useCurrentTurn, useLeaders, useOptions, useSystems, useTechs } from "../../context/dataHooks";
-import { getAdjudicatorBaalSystem, getResearchedTechs } from "../../util/actionLog";
+import { useCurrentTurn, useLeaders, useOptions, usePlanets, useSystems, useTechs } from "../../context/dataHooks";
+import { useObjectives } from "../../context/objectiveDataHooks";
+import { getAdjudicatorBaalSystem, getClaimedPlanets, getResearchedTechs, getScoredObjectives } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { hasTech } from "../../util/api/techs";
 import { getMapString } from "../../util/options";
@@ -122,5 +124,60 @@ export function BaalSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
         </>
       ) : null}
     </KitSheet>
+  );
+}
+
+// Become a Martyr (TacticalAction.tsx's BecomeAMartyr): a player whose planet in a
+// home system (not a space station) the actor took this turn may score it. It's a
+// secret, so once anyone has scored it nobody else can.
+const MARTYR = "Become a Martyr";
+
+function useMartyrs(actor: FactionId, ctx: Ctx) {
+  const currentTurn = useCurrentTurn();
+  const planets = usePlanets();
+  const martyr = useObjectives()[MARTYR];
+  if (!martyr || !ctx.tracks("OBJECTIVES")) return [];
+  const losers = new Set<FactionId>();
+  for (const c of getClaimedPlanets(currentTurn, actor)) {
+    const p = planets[c.planet];
+    if (p?.home && c.prevOwner && c.prevOwner !== actor && !p.attributes.includes("space-station")) losers.add(c.prevOwner);
+  }
+  const taken = (martyr.scorers ?? []).length > 0;
+  return [...losers].map((id) => ({ id, scored: getScoredObjectives(currentTurn, id).includes(MARTYR) }))
+    .filter((m) => m.scored || !taken);
+}
+
+function martyrWrite(id: FactionId, scored: boolean, ctx: Ctx) {
+  const { w, short } = ctx;
+  return scored
+    ? w.write([Events.UnscoreObjectiveEvent(id, MARTYR)], `${short(id)} took back ${MARTYR}`, id)
+    : w.write([Events.ScoreObjectiveEvent(id, MARTYR)], `${short(id)} scored ${MARTYR}`, id);
+}
+
+export function MartyrRows({ actor, ctx }: { actor: FactionId; ctx: Ctx }) {
+  const martyrs = useMartyrs(actor, ctx);
+  return (
+    <>
+      {martyrs.map(({ id, scored }) => (
+        <RowAction key={id} verb={scored ? "Take back" : "Score"} disabled={ctx.w.pending} title={`${ctx.short(id)}: ${MARTYR}`}
+          detail={scored ? "Scored this turn" : "Lost a planet in their home system"} onClick={() => martyrWrite(id, scored, ctx)} />
+      ))}
+    </>
+  );
+}
+
+// The losing player's own screen, while someone else's turn is on it.
+export function MartyrCard({ actor, active, ctx }: { actor: FactionId; active: FactionId; ctx: Ctx }) {
+  const me = useMartyrs(actor, ctx).find((m) => m.id === ctx.seat);
+  if (!me || ctx.controls(active)) return null;
+  return (
+    <section className={kit.card} aria-label={MARTYR}>
+      <p className={kit.eyebrow}><span>{ctx.short(actor)} took a planet in a home system</span></p>
+      <h2 className={kit.title}>{MARTYR}?</h2>
+      <p className={kit.sub}>{me.scored ? "You scored this secret this turn." : "If it's in your hand, score this secret now."}</p>
+      <div className={kit.buttons}>
+        <Button kind={me.scored ? undefined : "primary"} disabled={ctx.w.pending} onClick={() => martyrWrite(me.id, me.scored, ctx)}>{me.scored ? "Take back" : "Score"}</Button>
+      </div>
+    </section>
   );
 }

@@ -176,7 +176,7 @@ function ThroneRow({ giver, ctx }: { giver: FactionId; ctx: Ctx }) {
 // ---------- sheets ----------
 
 export function StatusSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kind: "score" | "give" | "reveal" }>; close: () => void; ctx: Ctx }) {
-  if (sheet.kind === "score") return <ScoreSheet faction={sheet.faction} which={sheet.which} anyPhase={sheet.anyPhase} phase={sheet.phase} close={close} ctx={ctx} />;
+  if (sheet.kind === "score") return <ScoreSheet faction={sheet.faction} which={sheet.which} anyPhase={sheet.anyPhase} phase={sheet.phase} tactical={sheet.tactical} close={close} ctx={ctx} />;
   if (sheet.kind === "give") return <GiveSheet giver={sheet.giver} close={close} ctx={ctx} />;
   return <RevealSheet as={sheet.as} close={close} ctx={ctx} />;
 }
@@ -187,7 +187,7 @@ function Search({ q, setQ, placeholder }: { q: string; setQ: (q: string) => void
 
 const matches = (o: Objective, q: string) => !q || o.name.toLowerCase().includes(q.toLowerCase());
 
-export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", close, ctx }: { faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; close: () => void; ctx: Ctx }) {
+export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactical, close, ctx }: { faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; tactical?: boolean; close: () => void; ctx: Ctx }) {
   const { short, w } = ctx;
   const objectives = useObjectives();
   const currentTurn = useCurrentTurn();
@@ -196,7 +196,7 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", close, 
   const now = scoredThisPhase(currentTurn, objectives, faction);
   const done = which === "public" ? now.publics : now.secrets;
   const list = (which === "public" ? scorablePublics(objectives, faction, anyPhase) : scorableSecrets(objectives, phase))
-    .filter((o) => matches(o, q))
+    .filter((o) => matches(o, q) && !(tactical && (o.id === "Become a Martyr" || o.id === "Prove Endurance")))
     .sort((a, b) => a.points - b.points || a.name.localeCompare(b.name));
   const missing = which === "public" ? missingHomePlanets(planets, faction) : [];
   const score = async (o: Objective) => {
