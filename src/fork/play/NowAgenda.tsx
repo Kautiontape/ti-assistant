@@ -397,6 +397,16 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
   const choices = leaders.length ? leaders
     : getTargets(d.ballot, ctx.factions, d.strategyCards, d.planets, d.agendas, d.objectives, d.options, d.intl).map((t) => t.id).filter((t) => t !== "Abstain");
   const [pick, setPick] = useState<Optional<string>>(leaders.length === 1 ? leaders[0] : undefined);
+  // The sheet follows the live votes: if the leaders change while it is open, the pick
+  // follows them (a clear winner, or the speaker chooses again) and the sheet says so.
+  const leadKey = leaders.join("|");
+  const [seenLead, setSeenLead] = useState(leadKey);
+  const [changed, setChanged] = useState(false);
+  if (seenLead !== leadKey) {
+    setSeenLead(leadKey);
+    setChanged(true);
+    setPick(leaders.length === 1 ? leaders[0] : pick && leaders.includes(pick) ? pick : undefined);
+  }
   // Covert Legislation: the speaker shows the hidden agenda, and it resolves with the vote.
   const [hidden, setHidden] = useState<Optional<AgendaId>>(d.subAgenda);
   const [q, setQ] = useState("");
@@ -425,6 +435,7 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
     ? `${outcomeLabel(d, ctx, pick)} is elected: ${name}?` : pick === "For" ? `${name} passes?` : `${name} is voted down?`;
   return (
     <KitSheet title={`Resolve ${agenda.name}`} close={close}>
+      {changed ? <p className={kit.confirm} role="status">The votes changed while this was open: {!leaders.length ? "nobody has votes now" : leaders.length > 1 ? `now tied between ${leaders.map((t) => outcomeLabel(d, ctx, t)).join(" and ")}` : `${outcomeLabel(d, ctx, leaders[0])} leads with ${tally[leaders[0]!]}`}. Check the outcome before you confirm.</p> : null}
       {tie ? <p className={kit.sub}>{leaders.length ? "The vote is tied." : "Nobody voted."} The speaker chooses the outcome.</p> : null}
       <Choices label="Outcome" hideLabel={!tie} value={pick} onChange={setPick}
         options={choices.map((t) => ({ value: t, label: outcomeLabel(d, ctx, t), note: tally[t] ? `${tally[t]} votes` : undefined }))} />
