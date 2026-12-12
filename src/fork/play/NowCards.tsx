@@ -109,7 +109,7 @@ function PoliticsPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
           Make {short(pick)} the speaker
         </Button>
       ) : null}
-      {!chosen ? <p className={kit.sub}>Politics makes someone other than the current speaker the new speaker.</p> : null}
+      {!chosen ? <p className={kit.sub}>Politics makes someone other than the current speaker the new speaker.</p> : <p className={kit.sub}>At the table: draw 2 action cards, then look at the top 2 agendas and put each on the top or bottom of the deck.</p>}
     </div>
   );
 }
