@@ -180,23 +180,27 @@ export function ComponentSheet({ faction, close, ctx }: { faction: FactionId; cl
   );
 }
 
-export function RelicSheet({ faction, close, ctx }: { faction: FactionId; close: () => void; ctx: Ctx }) {
+// planet: opened after first taking a relic planet (Cocytus, Lethe, Phlegethon, Styx);
+// the gain then names the planet, as upstream's GainRelic does.
+export function RelicSheet({ faction, planet, close, ctx }: { faction: FactionId; planet?: PlanetId; close: () => void; ctx: Ctx }) {
   const { short, w } = ctx;
   const relics = useRelics();
+  const planets = usePlanets();
   const list = Object.values(relics).filter((r): r is Relic => !!r && !r.owner).sort((a, b) => a.name.localeCompare(b.name));
   return (
     <KitSheet title={`${short(faction)} gains a relic`} close={close}>
-      <p className={kit.sub}>Draw the top relic, then find it here.</p>
+      <p className={kit.sub}>{planet ? `${planets[planet]?.name ?? planet} gives a relic the first time it's taken. ` : ""}Draw the top relic, then find it here.</p>
       {list.length ? (
         <Rows>
           {list.map((r) => (
             <RowAction key={r.id} verb="Gain" disabled={w.pending} title={r.name} detail={r.description}
               onClick={async () => {
-                if (await w.write([Events.GainRelicEvent(faction, r.id)], `${short(faction)} gained ${r.name}`, faction)) close();
+                if (await w.write([Events.GainRelicEvent(faction, r.id, planet)], `${short(faction)} gained ${r.name}`, faction)) close();
               }} />
           ))}
         </Rows>
       ) : <p className={kit.sub}>Every relic has an owner.</p>}
+      {planet ? <Button kind="secondary" block onClick={close}>No relic</Button> : null}
     </KitSheet>
   );
 }

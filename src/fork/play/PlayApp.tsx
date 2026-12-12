@@ -3,7 +3,7 @@
 // "Interface design" note in Trilium and prototype/play for the design.
 // Strings are English and live in fork code, so upstream's message files stay untouched.
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { useActionLog, useAgenda, useCurrentTurn, useGameId, useOptions, usePlanets, useStrategyCards } from "../../context/dataHooks";
+import { useActionLog, useAgenda, useCurrentTurn, useGameId, useOptions, usePlanets, useRelics, useStrategyCards } from "../../context/dataHooks";
 import { useFactions, usePassedFactionIds } from "../../context/factionDataHooks";
 import { useActiveFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
@@ -419,6 +419,7 @@ function DeviceSheet({ close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & De
 function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & DeviceProps & { sheet: Sheet; close: () => void }) {
   const { factions, short, w } = ctx;
   const planets = usePlanets();
+  const relics = useRelics();
   const currentTurn = useCurrentTurn();
   const strategyCards = useStrategyCards();
   const order = useOrderedFactionIds("SPEAKER");
@@ -450,7 +451,7 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
     case "component":
       return <ComponentSheet faction={sheet.faction} close={close} ctx={ctx} />;
     case "relic":
-      return <RelicSheet faction={sheet.faction} close={close} ctx={ctx} />;
+      return <RelicSheet faction={sheet.faction} planet={sheet.planet} close={close} ctx={ctx} />;
     case "agenda":
     case "vote":
     case "resolve":
@@ -502,7 +503,11 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
               <RowAction key={p.id} verb="Take" disabled={w.pending} title={p.name} detail={p.owner ? `${short(p.owner)}'s` : undefined}
                 end={<span className={kit.num}>{p.resources}/{p.influence}</span>}
                 onClick={async () => {
-                  if (await w.write([Events.ClaimPlanetEvent(sheet.faction, p.id)], `${short(sheet.faction)} took control of ${p.name}${p.owner ? ` from ${short(p.owner)}` : ""}`, sheet.faction)) close();
+                  if (!(await w.write([Events.ClaimPlanetEvent(sheet.faction, p.id)], `${short(sheet.faction)} took control of ${p.name}${p.owner ? ` from ${short(p.owner)}` : ""}`, sheet.faction))) return;
+                  // First to take a relic planet (Cocytus, Lethe, Phlegethon, Styx) gains a relic, as upstream's ClaimPlanetsSection.
+                  const relicPlanet = !p.owner && (p.attributes ?? []).includes("relic");
+                  if (relicPlanet && ctx.tracks("RELICS") && Object.values(relics).some((r) => r && !r.owner)) ctx.open({ kind: "relic", faction: sheet.faction, planet: p.id });
+                  else close();
                 }} />
             ))}
           </Rows>
