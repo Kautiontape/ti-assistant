@@ -128,8 +128,15 @@ game is created the document keeps only the seats' key hashes, so a phone
 holding a seat that asks for its cards gets 410 "The game has been created."
 while any other phone gets the usual 403. A phone claims a seat with
 `POST {action: "claim", player}` for a key and a 6-digit PIN (a taken seat
-needs its PIN, as /play's seats do; see `seats-and-notes.md`) and sends the key
+needs its PIN) and sends the key
 as `X-Seat-Key` to read that seat's hand and make its secret and home picks.
+The PIN rules are /play's, from the same code (`src/fork/server/seatClaim.ts`;
+see `seats-and-notes.md`): the same wrong-PIN limits per client and per seat,
+the same daily cap (in the seat record's `misses`), and the same owner. Only
+the phone that claimed the seat first may show a new PIN (`newPin`; phones that
+joined stay in) or sign the other phones out (`signOutOthers`, with a new PIN);
+a joined phone gets 403 "Only the phone that set up this seat can do that."
+The "Show a PIN" sheet offers "Sign out other phones" once another phone has joined.
 Public picks and undo stay open to anyone; each undo is noted in the draft's
 `undoLog` with what it took back and, if the phone sent a key, its seat
 (`by`). The TTL doesn't reach that
