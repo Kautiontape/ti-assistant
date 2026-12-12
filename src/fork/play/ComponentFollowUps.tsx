@@ -15,7 +15,7 @@ import { Optional } from "../../util/types/types";
 import { Dannel, PlanetaryRigs, Transpose, Unravel } from "./ComponentMore";
 import ExecutiveOrder from "./ExecutiveOrder";
 import { MapTileFollowUp, MAP_TILE_COMPONENTS } from "./MapTiles";
-import { CardControls } from "./NowCards";
+import { CardControls, PeaceAccords } from "./NowCards";
 import { purgeTargets, visionariaCopies } from "./componentRules";
 import { TfComponentFollowUp, TF_COMPONENTS } from "../tfplay/TfComponents";
 import type { Ctx } from "./ui";
@@ -35,7 +35,7 @@ export const FOLLOW_UPS = new Set([
 // (ComponentAction.tsx's Conditional).
 const NEEDS: Record<string, AppSection> = {
   "Industrial Initiative": "PLANETS", "Mining Initiative": "PLANETS",
-  "Share Knowledge": "TECHS", "Divert Funding": "TECHS", "Visionaria Select": "TECHS", "Vaults of the Heir": "TECHS", "Ta Zern (Deepwrought)": "TECHS",
+  "Share Knowledge": "TECHS", "Divert Funding": "TECHS", "Visionaria Select": "TECHS", "Ta Zern (Deepwrought)": "TECHS",
   "Planetary Rigs": "PLANETS",
   "Stellar Converter": "PLANETS", "Conventions of War Abandoned": "PLANETS", "Nano-Forge": "PLANETS", "Terraform": "PLANETS",
 };
@@ -154,12 +154,15 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
     );
   }
   if (played === "Vaults of the Heir") {
-    // Purge one of your technologies, then gain a relic.
+    // Purge one of your technologies, then gain a relic; with technologies
+    // untracked, only the relic (VaultsOfTheHeir.tsx).
+    const relic = ctx.tracks("RELICS") ? <RowLink onClick={() => open({ kind: "relic", faction: active })} title="Gain a relic" /> : null;
+    if (!ctx.tracks("TECHS")) return relic ? <Rows label="Vaults of the Heir">{relic}</Rows> : null;
     return (
       <Rows label="Vaults of the Heir">
         {purged.length ? <RowAction verb="Take back" disabled={w.pending} title={`Purged ${name(purged[0]!)}`} onClick={() => w.write([Events.UnpurgeTechEvent(purged[0]!, active)], `${short(active)} took back purging ${name(purged[0]!)}`, active)} />
           : all.filter((t) => owns(active, t)).map((t) => <RowAction key={t.id} verb="Purge" disabled={w.pending} title={t.name} onClick={() => w.write([Events.PurgeTechEvent(t.id, active)], `${short(active)} purged ${t.name} (Vaults of the Heir)`, active)} />)}
-        {purged.length ? <RowLink onClick={() => open({ kind: "relic", faction: active })} title="Gain a relic" /> : null}
+        {purged.length ? relic : null}
       </Rows>
     );
   }
@@ -269,7 +272,8 @@ function CardFollowUp({ played, active, ctx }: { played: string; active: Faction
       <Rows><RowAction verb="Change" disabled={w.pending} title={c ? <CardTag card={c} still /> : card} label={`Change from ${card}`} detail={secondary ? c?.secondary : c?.primary}
         onClick={() => w.write([Events.SelectSubComponentEvent("None")], `${short(active)} changed the card (${played})`, active)} /></Rows>
       {!secondary ? <CardControls card={card} active={active} ctx={ctx} />
-        : card === "Technology" && ctx.tracks("TECHS") ? <Rows><RowLink onClick={() => open({ kind: "research", faction: active })} title="Research a technology" /></Rows> : null}
+        : card === "Technology" && ctx.tracks("TECHS") ? <Rows><RowLink onClick={() => open({ kind: "research", faction: active })} title="Research a technology" /></Rows>
+        : card === "Diplomacy" ? <PeaceAccords xxcha={active} ctx={ctx} /> : null}
       {!secondary && card === "Warfare" && options.expansions.includes("THUNDERS EDGE") ? (
         <Rows>
           {ctx.tracks("PLANETS") ? <RowLink onClick={() => open({ kind: "claim", faction: active })} title="Take a planet" /> : null}

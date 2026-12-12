@@ -58,7 +58,7 @@ export function CardControls({ card, active, ctx }: { card: StrategyCardId; acti
 
 // Xxcha's Peace Accords: after resolving Diplomacy's primary or secondary, take
 // control of 1 planet next to one they control (upstream's Diplomacy.tsx).
-function PeaceAccords({ xxcha, ctx }: { xxcha: FactionId; ctx: Ctx }) {
+export function PeaceAccords({ xxcha, ctx }: { xxcha: FactionId; ctx: Ctx }) {
   if (xxcha !== "Xxcha Kingdom" || !ctx.factions[xxcha] || !ctx.tracks("PLANETS")) return null;
   return <Rows><RowLink onClick={() => ctx.open({ kind: "claim", faction: xxcha, peace: true })} title={`${ctx.short(xxcha)}: Peace Accords`} detail="Take control of a planet next to one they control" /></Rows>;
 }
