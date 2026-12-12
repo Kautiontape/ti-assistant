@@ -26,6 +26,9 @@ export function GameCard({ ctx }: { ctx: Ctx }) {
   const url = useJoinUrl(gameId);
   const [qr, setQr] = useState("");
   const [shown, setShown] = useState(false);
+  // The events chosen on New game (Thunder's Edge, Codex), read like rules.
+  const events = useOptions().events ?? [];
+  const baseEvents: Partial<Record<EventId, TIEvent>> = use(DatabaseFnsContext).getBaseValue("events") ?? {};
   useEffect(() => {
     if (!url || !shown) return;
     // Dark modules on light, which every phone camera reads.
@@ -52,6 +55,17 @@ export function GameCard({ ctx }: { ctx: Ctx }) {
         <div style={{ display: "grid", justifyItems: "center", gap: 6 }}>
           {qr ? <img src={qr} width={240} height={240} alt={`QR code for ${url}`} style={{ borderRadius: 12 }} /> : null}
           <span className={kit.sub} style={{ wordBreak: "break-all", textAlign: "center" }}>{url}</span>
+        </div>
+      ) : null}
+      {events.length ? (
+        <div className={kit.section}>
+          <p className={kit.label}>Events</p>
+          {events.map((id) => (
+            <div key={id}>
+              <b>{baseEvents[id]?.name ?? id}</b>
+              {baseEvents[id]?.description ? <p className={kit.sub} style={{ whiteSpace: "pre-line", margin: 0 }}>{baseEvents[id]?.description}</p> : null}
+            </div>
+          ))}
         </div>
       ) : null}
       <Rows><RowLink onClick={() => open({ kind: "gameSettings" })} title="Game settings" detail="Victory points, player names and colours, Discord" /></Rows>
