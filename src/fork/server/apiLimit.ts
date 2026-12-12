@@ -6,7 +6,8 @@ import { NextRequest, NextResponse } from "next/server";
 // any game or password check; nginx's client_max_body_size is what keeps a
 // big one out. This refuses a declared Content-Length over the limit before
 // the route runs, in case a request ever reaches the app another way.
-// A chunked body has no Content-Length, so it still relies on nginx.
+// A chunked body has no Content-Length, so it still relies on nginx. (Next
+// drops a proxy answer's Connection header; the socket is reused safely.)
 // The photo upload (16m) is left out of proxy.ts's matcher: the proxy copies a
 // matched request's body and keeps only its first 10 MB.
 const KB = 1024;
@@ -26,7 +27,7 @@ export function forkApi(request: NextRequest) {
     if (!(Number(length) <= max)) {
       return NextResponse.json(
         { error: "That request is too big." },
-        { status: 413, headers: { "Cache-Control": "no-store", Connection: "close" } },
+        { status: 413, headers: { "Cache-Control": "no-store" } },
       );
     }
   }
