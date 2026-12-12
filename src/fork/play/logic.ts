@@ -56,6 +56,11 @@ export function turnOwners(log: ActionLog, activeplayer: Optional<string>, phase
   return owners;
 }
 
+// Action cards whose target is the player who played them, not someone they hit:
+// upstream's vote tallies read these as the player (VoteBlock.tsx), and its splice
+// records the initiator for Engineer and the thief for Thieve (SpliceModal.tsx).
+export const TARGET_IS_PLAYER = new Set(["Distinguished Councilor", "Council Preserve", "Predictive Intelligence", "Engineer", "Thieve"]);
+
 // One plain sentence per entry, without the subject; null for bookkeeping entries.
 export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => boolean): string | null {
   const ev = ((e.data as { event?: Record<string, unknown> }).event ?? {}) as Record<string, any>;
@@ -115,7 +120,12 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "SELECT_SUB_AGENDA": return ev.subAgenda && ev.subAgenda !== "None" ? `Covert Legislation was ${ev.subAgenda}` : null;
     case "SPEAKER_TIE_BREAK": return ev.tieBreak && ev.tieBreak !== "None" ? `broke the tie: ${who(ev.tieBreak)}` : null;
     case "PLAY_PROMISSORY_NOTE": return `played ${ev.card}`;
-    case "PLAY_ACTION_CARD": return `played ${ev.card}`;
+    case "PLAY_ACTION_CARD": {
+      // "played Sabotage on Sol" when it was aimed at another player.
+      const a = actorOf(e);
+      const on = ev.target && ev.target !== "None" && isFaction(ev.target) && !TARGET_IS_PLAYER.has(ev.card) && ev.target !== (a?.as ?? a?.seat);
+      return on ? `played ${ev.card} on ${name(ev.target)}` : `played ${ev.card}`;
+    }
     case "MANUAL_VP_UPDATE": return `${ev.vps > 0 ? "gained" : "lost"} ${Math.abs(ev.vps)} point${Math.abs(ev.vps) === 1 ? "" : "s"} by hand`;
     case "MANUAL_VOTE_UPDATE": return `${ev.votes > 0 ? "has" : "lost"} ${Math.abs(ev.votes)} ${ev.votes > 0 ? "more " : ""}vote${Math.abs(ev.votes) === 1 ? "" : "s"} available, set by hand`;
     case "END_GAME": return "The game ended";
