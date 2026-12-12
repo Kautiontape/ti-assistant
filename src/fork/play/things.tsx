@@ -34,6 +34,20 @@ export function useThingRender() {
   const factions = useFactions();
   const components = useComponents();
   const upgrades = useUpgrades();
+  // Ssruu has every other player's agent's text (upstream's AllAgentsList in
+  // FactionPanel.tsx): agents of factions in the game, and JR-XS455-O's if owned.
+  const ssruuCopies = () => {
+    const agents = Object.values(leaders).filter((l): l is Leader => !!l && l.type === "AGENT" && l.id !== "Ssruu" && !!l.faction && !!factions[l.faction])
+      .sort((a, b) => (a.faction ?? "").localeCompare(b.faction ?? ""));
+    const jr = relics["JR-XS455-O"];
+    return (
+      <>
+        <p className={kit.eyebrow}><span>Can copy</span></p>
+        {agents.map((a) => <Text key={a.id}><b>{factions[a.faction!]?.shortname ?? a.faction}: {a.name}.</b> {a.description}</Text>)}
+        {jr?.owner ? <Text><b>{jr.name}:</b> {jr.description}</Text> : null}
+      </>
+    );
+  };
   return (t: Thing): Info => {
     switch (t.kind) {
       case "strategyCard": {
@@ -57,7 +71,7 @@ export function useThingRender() {
       case "leader": {
         const x = leaders[t.id as LeaderId];
         if (!x) return;
-        return { kind: cap(x.type), title: x.name, body: <>{x.unlock ? <Facts items={[`Unlock: ${x.unlock}`]} /> : null}<Text>{x.description}</Text></> };
+        return { kind: cap(x.type), title: x.name, body: <>{x.unlock ? <Facts items={[`Unlock: ${x.unlock}`]} /> : null}<Text>{x.description}</Text>{x.id === "Ssruu" ? ssruuCopies() : null}</> };
       }
       case "objective": {
         const x = objectives[t.id as ObjectiveId];

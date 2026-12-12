@@ -2,15 +2,17 @@
 // Component actions: pick the component, then any follow-up the group needs
 // (gain a relic, research a tech); everything else happens on the board.
 // Upstream's picker and follow-ups are in main/phase/action/ComponentAction.tsx.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useActionCards, useComponents, useCurrentTurn, useLeaders, usePlanets, useRelics, useTechs } from "../../context/dataHooks";
-import { getLogEntries } from "../../util/actionLog";
+import { getLogEntries, getSelectedSubComponent } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { hasTech } from "../../util/api/techs";
 import type { Ctx } from "./ui";
 import { FRONTIER_COMPONENTS, FrontierRow } from "./Frontier";
 import { ComponentFollowUp, FOLLOW_UPS } from "./ComponentFollowUps";
-import { Button, kit, RowAction, Rows, Sheet as KitSheet } from "../ui/kit";
+import { ResearchAgreements } from "./NowCards";
+import { Optional } from "../../util/types/types";
+import { Button, Choices, kit, RowAction, Rows, Sheet as KitSheet } from "../ui/kit";
 
 // Upstream normalises names before sending them (ComponentAction.tsx, selectComponent).
 const normalise = (name: string) => name.replace(/\./g, "").replace(/,/g, "").replace(/ Ω/g, "");
@@ -18,6 +20,11 @@ const RESEARCH = new Set(["Plagiarize", "Focused Research", "Enigmatic Device", 
 const RELIC = new Set(["Gain Relic", "Black Market Forgery", "Hesh and Prit", "Fabrication", "Create", "Forge Legend"]);
 
 interface Usable { name: string; description: string; group: string; faded?: boolean }
+
+// The agents Ssruu can copy: other agents that are component actions
+// (upstream's agentsForSsruu in ComponentAction.tsx).
+const isSsruuAgent = (c: Optional<Component>): c is Component =>
+  !!c && c.type === "LEADER" && "leader" in c && c.leader === "AGENT" && c.id !== "Ssruu";
 
 const GROUPS = ["Action cards", "Technology", "Leaders", "Relics and exploration", "Promissory notes", "Abilities and other"];
 
@@ -32,6 +39,7 @@ function useUsableComponents(factionId: FactionId, factions: Ctx["factions"]): U
   const faction = factions[factionId];
   if (!faction) return [];
   const unownedRelics = Object.values(relics).filter((r) => r && !r.owner);
+  const ssruuCanCopy = Object.values(components).some(isSsruuAgent);
   const out: Usable[] = [];
   for (const c of Object.values(components)) {
     if (!c) continue;
@@ -43,6 +51,7 @@ function useUsableComponents(factionId: FactionId, factions: Ctx["factions"]): U
     if (c.type === "RELIC") { const r = relics[c.id as RelicId]; if (!r || r.owner !== factionId) continue; }
     if (c.type === "TECH") { const t = techs[c.id as TechId]; if (!t || !hasTech(faction, t)) continue; }
     if (c.state === "purged") continue;
+    if (c.id === "Ssruu" && !ssruuCanCopy) continue;
     if ("leader" in c && c.leader === "HERO" && leaders[c.id as LeaderId]?.state !== "readied") continue;
     if ("leader" in c && c.leader && leaders[c.id as LeaderId]?.state === "purged") continue;
     if (c.id === "Age of Exploration" && techs["Dark Energy Tap"] && !hasTech(faction, techs["Dark Energy Tap"])) continue;
@@ -75,6 +84,7 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
   const { short, w, open, factions } = ctx;
   const played = usePlayedComponent();
   const usable = useUsableComponents(active, factions);
+  const currentTurn = useCurrentTurn();
   if (!played) {
     return (
       <Button kind="primary" block disabled={w.pending} onClick={() => open({ kind: "component", faction: active })} detail="Ability, tech, leader, relic, promissory note or card">
@@ -83,6 +93,10 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
     );
   }
   const info = usable.find((u) => normalise(u.name) === played);
+  // Ssruu plays as the agent it copies (upstream swaps the name the same way).
+  const selected = played === "Ssruu" ? getSelectedSubComponent(currentTurn) : undefined;
+  const copied = selected && selected !== "None" ? selected : undefined;
+  const effective = played === "Ssruu" ? copied : played;
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <div className={kit.line}>
@@ -91,10 +105,46 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
           onClick={() => w.write([{ action: "UNPLAY_COMPONENT", event: { name: played, factionId: active } } as unknown as GameUpdateData], `${short(active)} took back ${info?.name ?? played}`, active)}>Take it back</Button>
       </div>
       {info?.description ? <p className={kit.sub} style={{ whiteSpace: "pre-line", margin: 0 }}>{info.description}</p> : null}
-      {RESEARCH.has(played) && ctx.tracks("TECHS") ? <Button block disabled={w.pending} onClick={() => open({ kind: "research", faction: active })}>Record the technology</Button> : null}
-      {RELIC.has(played) && ctx.tracks("RELICS") ? <Button block disabled={w.pending} onClick={() => open({ kind: "relic", faction: active })}>Record the relic</Button> : null}
-      {FRONTIER_COMPONENTS.has(played) ? <Rows><FrontierRow active={active} ctx={ctx} /></Rows> : null}
-      {FOLLOW_UPS.has(played) ? <ComponentFollowUp played={played} active={active} ctx={ctx} /> : null}
+      {played === "Ssruu" ? <SsruuAgent active={active} copied={copied} ctx={ctx} /> : null}
+      {effective && RESEARCH.has(effective) && ctx.tracks("TECHS") ? <>
+        <Button block disabled={w.pending} onClick={() => open({ kind: "research", faction: active })}>Record the technology</Button>
+        <ResearchAgreements ctx={ctx} />
+      </> : null}
+      {effective && RELIC.has(effective) && ctx.tracks("RELICS") ? <Button block disabled={w.pending} onClick={() => open({ kind: "relic", faction: active })}>Record the relic</Button> : null}
+      {effective && FRONTIER_COMPONENTS.has(effective) ? <Rows><FrontierRow active={active} ctx={ctx} /></Rows> : null}
+      {effective && FOLLOW_UPS.has(effective) ? <ComponentFollowUp played={effective} active={active} ctx={ctx} /> : null}
+    </div>
+  );
+}
+
+// Ssruu: which agent's ability it uses. Picking only sets the pill; the button
+// records it (upstream's SelectSubComponentEvent, with its normalised name).
+function SsruuAgent({ active, copied, ctx }: { active: FactionId; copied: Optional<string>; ctx: Ctx }) {
+  const { short, w } = ctx;
+  const components = useComponents();
+  const [pick, setPick] = useState<Optional<string>>();
+  // After "Change", start the choice afresh rather than on the old agent.
+  useEffect(() => setPick(undefined), [copied]);
+  const agents = Object.values(components).filter(isSsruuAgent)
+    .map((c) => ({ value: normalise(c.name), name: c.name, faction: c.faction }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (copied) {
+    const agent = agents.find((a) => a.value === copied);
+    return (
+      <div className={kit.line}>
+        <span className={kit.grow}>Using <b>{agent?.name ?? copied}</b>{agent?.faction ? <span className={kit.sub}> ({short(agent.faction)})</span> : null}</span>
+        <Button size="small" disabled={w.pending}
+          onClick={() => w.write([Events.SelectSubComponentEvent("None")], `${short(active)} changed Ssruu's agent`, active)}>Change</Button>
+      </div>
+    );
+  }
+  const chosen = agents.find((a) => a.value === pick);
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      <Choices list={agents.length > 6} label="Using the ability of" value={pick} onChange={setPick}
+        options={agents.map((a) => ({ value: a.value, label: a.name, name: a.faction ? `${a.name} (${short(a.faction)})` : a.name, note: a.faction ? short(a.faction) : undefined }))} />
+      {chosen ? <Button block disabled={w.pending}
+        onClick={() => w.write([Events.SelectSubComponentEvent(chosen.value)], `${short(active)} used Ssruu as ${chosen.name}`, active)}>Use {chosen.name}&apos;s ability</Button> : null}
     </div>
   );
 }
