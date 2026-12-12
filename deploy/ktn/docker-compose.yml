@@ -14,7 +14,7 @@ services:
       GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:?set in /opt/services/ti-assistant/.env}
       # Same heap cap upstream runs with on App Engine; ktn is short on RAM.
       NODE_OPTIONS: --max-old-space-size=256
-      # Board photos and game exports (docs/ktn/storage.md). Unset: both off.
+      # Board photos and game exports (docs/ktn/storage-and-discord.md). Unset: both off.
       FORK_STORAGE_BUCKET: ${FORK_STORAGE_BUCKET:-}
       # The Discord webhook games post to unless they set their own; unset: none.
       FORK_DISCORD_WEBHOOK: ${FORK_DISCORD_WEBHOOK:-}
