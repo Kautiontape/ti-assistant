@@ -82,7 +82,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
       {!allPlayers && !started ? (
         <Section title="Who joins">
           {order.filter((id) => id !== initiator).map((id) => (
-            <Switch key={id} label={short(id)} detail="Followed the secondary (1 strategy token)" checked={s.participants.includes(id)}
+            <Switch key={id} label={short(id)} detail={s.participants.includes(id) ? "Joins: followed the secondary (1 strategy token)" : factions[id]?.secondary === "SKIPPED" ? "Skipped the secondary" : "Switch on if they follow the secondary (1 strategy token)"} checked={s.participants.includes(id)}
               onChange={(on) => w.write([on ? Events.JoinSpliceEvent(id) : Events.LeaveSpliceEvent(id)], on ? `${short(id)} joined the splice` : `${short(id)} left the splice`, id)} />
           ))}
           {type === "ABILITY" ? (
