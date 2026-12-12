@@ -17,10 +17,12 @@
   .phaseName { font-family: var(--display); font-size: calc(var(--fs) * 0.74); letter-spacing: 0.08em; text-transform: uppercase; }
   .round { font-size: calc(var(--fs) * 0.74); color: var(--muted); }
   .turn { flex: 1; min-width: 0; display: flex; justify-content: center; }
+  // Opens "This device": a rectangle with a chevron, the kit's look for opening something (a pill would mean "choose").
   .seatBtn {
-    min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 6px;
-    border-radius: 999px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; text-align: left; line-height: 1.1;
+    min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 8px;
+    border-radius: 12px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; text-align: left; line-height: 1.1;
     small { display: block; font-size: calc(var(--fs) * 0.68); color: var(--muted); }
+    &:hover { background: var(--raise); }
   }
 
   .main {
@@ -32,6 +34,20 @@
   @media (min-width: 760px) {
     .split { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; max-width: 1180px; }
   }
+  // Map: the board, with search beside it; Log: the feed, with its newest change and filter beside it.
+  @media (min-width: 760px) {
+    .mapSplit { grid-template-columns: minmax(0, 672px) minmax(240px, 1fr); align-items: start; max-width: 1180px; }
+    .wideLog { max-width: 1060px; }
+    .log {
+      grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); grid-template-rows: auto auto auto 1fr; column-gap: 24px; align-items: start;
+      > * { grid-column: 2; }
+      > :first-child { grid-column: 1 / -1; }
+      > ul { grid-column: 1; grid-row: 2 / span 3; }
+      > ul + * { grid-column: 1; grid-row: 5; } // "Show earlier rounds" stays under the feed
+    }
+  }
+  // Beside a docked sheet, under 1400px there's no room for the board and a column beside it.
+  @media (max-width: 1399px) { &[data-docked] .mapSplit { grid-template-columns: minmax(0, 1fr); } }
   // A sheet docked beside the screen (kit .dock) takes the right-hand column.
   &[data-docked] .main { max-width: none; margin: 0; padding-right: calc(var(--dock-w) + var(--gutter)); }
   // The expanded map spans both columns; a docked sheet sits over its right edge.
@@ -116,15 +132,9 @@
   .photoFull { display: block; img { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; border-radius: 10px; background: var(--bg); } }
   @media (min-width: 1180px) { .mapButtons > button { flex: none; width: auto; padding-inline: 18px; } }
 
-  // ---------- Draft (src/fork/draft): labelled steppers, slice cards and their tile art ----------
+  // ---------- Draft (src/fork/draft): labelled fields, slice cards and their tile art ----------
   .field {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; border-top: 1px solid var(--line);
-  }
-  .stepper {
-    display: grid; grid-template-columns: 44px 4ch 44px; align-items: center; gap: 6px;
-    button { display: grid; place-items: center; min-height: 44px; padding: 0; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--raise); font-size: calc(var(--fs) * 1.2); font-weight: 700; cursor: pointer; }
-    button:disabled { opacity: 0.4; cursor: not-allowed; }
-    b { text-align: center; }
   }
   .slices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   .slice {
@@ -137,13 +147,5 @@
   .hexHome {
     position: absolute; display: grid; place-items: center; font-size: calc(var(--fs) * 0.62); color: var(--muted);
     clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); background: var(--line);
-  }
-  .item {
-    border-top: 1px solid var(--line);
-    summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-weight: 700; }
-    summary::-webkit-details-marker { display: none; }
-    summary::after { content: "›"; margin-left: auto; color: var(--muted); transition: transform 0.15s; }
-    &[open] summary::after { transform: rotate(90deg); }
-    p { margin: 0 0 10px; }
   }
 }

@@ -8,7 +8,7 @@ import { Events } from "../../util/api/events";
 import { computeVPs } from "../../util/factions";
 import { useCompleteOrderedFactionIds } from "../../context/gameDataHooks";
 import { useFinalPhase, useGameState } from "../../context/stateDataHooks";
-import { combats as combatsOf, fmtDuration, timeByPlayer } from "./logic";
+import { combats as combatsOf, fmtDuration, playClock, timeByPlayer } from "./logic";
 import styles from "./play.module.scss";
 import { endTieBreak, pickWinner, rankSides, reachedGroups, sideTotal, sidesInOrder } from "./rules";
 import { useNow, useRace, type Ctx } from "./ui";
@@ -97,7 +97,8 @@ export default function NowEnd(ctx: Ctx) {
   const rows = useRace(factions);
   const log = useActionLog();
   const timers = useTimers();
-  const { turns, fights } = timeByPlayer(log);
+  // Play time (playClock): pauses out, as every clock in /play counts it.
+  const { turns, fights } = timeByPlayer(log, undefined, timers.game, timers.paused);
   // Secondaries: upstream's <faction>-secondary timers (Clock.tsx's useSecondaryTimers).
   // Puppets of the Blade renames Firmament to Obsidian but leaves the Firmament keys,
   // so Obsidian's time adds them in, as upstream's Timers.tsx does.
@@ -200,8 +201,9 @@ function DmsOpenLine() {
 // player with wins, losses and no-winner results, and the longest combat.
 function CombatSummary({ factions, short, open }: Ctx) {
   const log = useActionLog();
-  const { fights } = timeByPlayer(log);
-  const all = combatsOf(log).filter((c) => c.end !== undefined);
+  const { game: live, paused } = useTimers();
+  const { fights } = timeByPlayer(log, undefined, live, paused);
+  const all = combatsOf(log, playClock(log, live, undefined, paused).at).filter((c) => c.end !== undefined);
   if (!all.length) return null;
   const ids = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id)
     .map((id) => {

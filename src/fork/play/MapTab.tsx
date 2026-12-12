@@ -107,7 +107,7 @@ const SKIPS: Partial<Record<PlanetAttribute, string>> = { "red-skip": "Red skip"
 const WORMHOLES: Record<Wormhole, string> = { ALPHA: "Alpha", BETA: "Beta", GAMMA: "Gamma", DELTA: "Delta", EPSILON: "Epsilon" };
 
 export function SystemSheet({ system, close, ctx }: { system: string; close: () => void; ctx: Ctx }) {
-  const { factions, short, seat, helping, w, open } = ctx;
+  const { factions, short, w, open } = ctx;
   const allPlanets = useAllPlanets();
   const planets = usePlanets();
   const attachments = useAttachments();
@@ -118,8 +118,8 @@ export function SystemSheet({ system, close, ctx }: { system: string; close: () 
   const inSystem = applyAllPlanetAttachments(planetsInSystem(allPlanets, system), attachments).sort((a, b) => a.name.localeCompare(b.name));
   const sys = systems[system as SystemId];
   const wormholes = (sys?.wormholes ?? []).map((x) => `${WORMHOLES[x] ?? x} wormhole`);
-  // During your tactical action the sheet can take a planet, like "Take a planet" on Now.
-  const taker = state.phase === "ACTION" && active && (active === seat || active === helping) && getSelectedActionFromLog(currentTurn) === "Tactical" ? active : undefined;
+  // During your tactical action (or the one this screen shows controls for) the sheet can take a planet, like "Take a planet" on Now.
+  const taker = state.phase === "ACTION" && active && ctx.controls(active) && getSelectedActionFromLog(currentTurn) === "Tactical" ? active : undefined;
   const takeable = taker && ctx.tracks("PLANETS") ? claimablePlanets(planets, taker, currentTurn).map((p) => p.id) : [];
   const title = inSystem.length ? inSystem.map((p) => p.name).join(" · ") : `System ${system}`;
   return (

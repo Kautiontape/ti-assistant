@@ -3,10 +3,10 @@
 // and place, a banner with a clock on every phone while it's open, and an end
 // with a winner or no winner. The events are the fork's own (src/fork/actions).
 import { useState } from "react";
-import { useActionLog, useCurrentTurn, usePlanets } from "../../context/dataHooks";
+import { useActionLog, useCurrentTurn, usePlanets, useTimers } from "../../context/dataHooks";
 import { getClaimedPlanets } from "../../util/actionLog";
 import { Optional } from "../../util/types/types";
-import { fmtDuration, openCombat } from "./logic";
+import { combats, fmtDuration, openCombat, playClock } from "./logic";
 import styles from "./play.module.scss";
 import { useNow, type Ctx } from "./ui";
 import { Button, Chip, Choices, cx, kit, RowLink, Sheet as KitSheet } from "../ui/kit";
@@ -19,10 +19,15 @@ export function CombatBanner({ ctx }: { ctx: Ctx }) {
   const { factions, short, open } = ctx;
   const combat = useOpenCombat();
   const now = useNow();
+  const log = useActionLog();
+  const { game: live, paused } = useTimers();
   if (!combat) return null;
+  // Play time (playClock), so the combat clock stops while the game clock is paused.
+  const clock = now ? playClock(log, live, now, paused) : undefined;
+  const timed = clock ? combats(log, clock.at).at(-1) : undefined;
   return (
     <section className={cx(kit.card, styles.hero)} aria-label="Combat">
-      <p className={kit.eyebrow}><span>⚔ {combat.kind === "space" ? "Space combat" : `Ground combat${combat.planet ? ` on ${combat.planet}` : ""}`}</span><span className={kit.num}>{combat.end ? fmtDuration(combat.end - combat.start) : now ? fmtDuration(now - combat.start) : ""}</span></p>
+      <p className={kit.eyebrow}><span>⚔ {combat.kind === "space" ? "Space combat" : `Ground combat${combat.planet ? ` on ${combat.planet}` : ""}`}</span><span className={kit.num}>{clock && timed ? fmtDuration((timed.end ?? clock.now) - timed.start) : ""}</span></p>
       <div className={kit.line} style={{ flexWrap: "wrap", gap: 8 }}>
         <Chip faction={combat.attacker} factions={factions} short={short} small player={false} />
         <span className={kit.sub}>vs</span>
