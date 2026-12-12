@@ -16,6 +16,7 @@ import { Dannel, PlanetaryRigs, Transpose, Unravel } from "./ComponentMore";
 import ExecutiveOrder from "./ExecutiveOrder";
 import { MapTileFollowUp, MAP_TILE_COMPONENTS } from "./MapTiles";
 import { CardControls } from "./NowCards";
+import { visionariaCopies } from "./componentRules";
 import { TfComponentFollowUp, TF_COMPONENTS } from "../tfplay/TfComponents";
 import type { Ctx } from "./ui";
 import { Button, CardTag, Chip, Choices, kit, RowAction, RowLink, Rows } from "../ui/kit";
@@ -133,7 +134,8 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
     );
   }
   if (played === "Visionaria Select") {
-    // Each other player may take a non-faction technology; Deepwrought gains it too.
+    // Each other player may take a non-faction technology; Deepwrought gains it too
+    // unless it already has it (then Undo would take away its own copy).
     const others = Object.values(factions).filter((x): x is Faction => !!x && x.id !== "Deepwrought Scholarate").map((x) => x.id);
     return (
       <div style={{ display: "grid", gap: 8 }}>
@@ -144,7 +146,7 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
             {others.map((id) => {
               const has = owns(id, techs[tech]!);
               return <RowAction key={id} verb={has ? "Has it" : "Gains it"} disabled={w.pending || has} title={<Chip faction={id} factions={factions} short={short} small />} label={`${short(id)} gains ${name(tech)}`}
-                onClick={() => w.write([Events.AddTechEvent(id, tech, ["Deepwrought Scholarate"])], `${short(id)} gained ${name(tech)} (Visionaria Select)`, active)} />;
+                onClick={() => w.write([Events.AddTechEvent(id, tech, visionariaCopies(factions, techs[tech]))], `${short(id)} gained ${name(tech)} (Visionaria Select)`, active)} />;
             })}
           </Rows>
         ) : null}
