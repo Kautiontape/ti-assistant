@@ -13,13 +13,16 @@ exactly the same. It just has no notes.
 
 ## How a seat is claimed
 
-1. In the "This device" sheet, pick a seat. The phone asks the server to claim it
-   (`POST /api/fork/seat/<gameId>` with `{faction}`).
-2. **Free seat:** the server makes a random secret key and a 6-digit PIN, stores only
-   their SHA-256 hashes, and returns the key and PIN. The key goes in localStorage
-   `play-seat-key-<gameId>`. The PIN is shown once: "Another phone can join this seat
-   with PIN 123456". The seat sheet and the notes sheet both offer "Show a PIN for another
-   phone" (needs the key) if it was missed; that replaces the PIN.
+1. In the "This device" sheet, pick a seat. That only sets the phone's focus; nothing
+   is claimed, so a mis-tap costs nobody their seat.
+2. **Free seat:** the seat panel (in "This device", "Your notes" and "Messages") asks
+   "Keep private notes and messages for X on this phone?". "Set up X on this phone"
+   claims it (`POST /api/fork/seat/<gameId>` with `{faction}`): the server makes a random
+   secret key and a 6-digit PIN, stores only their SHA-256 hashes, and returns the key and
+   PIN. The key goes in localStorage `play-seat-key-<gameId>`. The PIN is shown once:
+   "Another phone can join this seat with PIN 123456". Once the seat is set up, the seat
+   panel offers "Show a PIN for another phone" (needs the key) if it was missed; that
+   replaces the PIN.
 3. **Taken seat:** the phone is asked for the PIN (`{faction, pin}`). If it is right, the
    server returns a *second* key for the same seat (keys are stored as hashes, so the
    first one can't be handed out again). Both phones keep working. A seat holds at most 8
@@ -29,9 +32,17 @@ exactly the same. It just has no notes.
    phone shows a new PIN, which lifts the lockout (so a player guessing someone else's PIN
    can't keep the owner's second phone out).
 5. A phone that changes seat keeps the old one: the old key is set aside on the phone
-   (`play-seat-key-<gameId>-<faction>`) and comes back if it switches back, so a mis-tap
-   never costs the seat or its PIN. Seats aren't freed by switching; `DELETE` on the seat
-   route still frees one that has no notes or messages.
+   (`play-seat-key-<gameId>-<faction>`) and comes back if it switches back (that is not a
+   new claim), so switching never costs the seat or its PIN.
+6. **"Not my seat"** in the seat panel gives the seat up (`DELETE` on the seat route), after
+   a confirm. Only a seat with no notes and no messages can be given up; otherwise the
+   server's refusal is shown and the seat stays. If other phones joined it with the PIN,
+   only this phone's key goes and the seat stays theirs; otherwise the seat is freed. In
+   "This device" the phone then goes back to "Nobody's: just watching".
+
+`GET /api/fork/seat/<gameId>` returns `{ faction, claimed }`: the seat this phone's key
+opens (or `null`) and which seats have been set up on any phone (nothing else about them).
+The phone uses `claimed` to tell a free seat (the confirm) from a taken one (the PIN box).
 
 The server code is `src/fork/server/seats.ts`; state is `forkPrivate/<gameId>.seats`
 (`{ [factionId]: { keyHash, pinHash, claimedAt, moreKeyHashes? } }`). Routes read the key
@@ -75,8 +86,8 @@ talk over the table in public, and only secrets go to a DM.
   while the Messages sheet is open, every 30 s otherwise (the unread count on the Table tab),
   not at all while the page is hidden. What a phone has read is kept in localStorage
   (`play-dm-seen-<gameId>-<seat>`), so the unread count is per phone.
-- **A seat with messages is kept** when its phone gives it up (like a seat with notes), so
-  whoever claims it next can't read them.
+- **A seat with messages is kept**: "Not my seat" is refused for it (like a seat with
+  notes), so whoever claims it next can't read them.
 
 ### When messages open
 

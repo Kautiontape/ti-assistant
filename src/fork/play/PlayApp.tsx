@@ -415,13 +415,13 @@ function DeviceSheet({ close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & De
   const { factions, short } = ctx;
   const order = useOrderedFactionIds("SPEAKER");
   const [theme, setTheme] = useTheme();
-  const seatKey = useSeatKey(ctx.gameId, ctx.seat); // claims the seat on the server; acting never waits for it
+  const seatKey = useSeatKey(ctx.gameId, ctx.seat); // claims nothing: picking a seat only sets focus; the panel's confirm claims
   return (
     <KitSheet title="This device" close={close}>
       <Choices label="Whose phone is this?" value={ctx.seat ?? "watching"} onChange={(v) => setSeat(v === "watching" ? undefined : v as FactionId)}
         options={[...order.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small /> })), { value: "watching", label: "Nobody's: just watching" }]} />
       <p className={kit.sub}>Your seat decides what this phone leads with and whose private notes it can read. It doesn't limit what you can do.</p>
-      {ctx.seat ? <SeatPanel seatKey={seatKey} short={short} seat={ctx.seat} /> : null}
+      {ctx.seat ? <SeatPanel seatKey={seatKey} short={short} seat={ctx.seat} onReleased={() => setSeat(undefined)} /> : null}
       <div className={kit.section}>
         <Choices label="Show actions" value={prefs.always ? "always" : "seat"} onChange={(v) => setPrefs({ always: v === "always" })}
           options={[{ value: "seat", label: "For this seat's turn", note: "others tap “Do it for…”" }, { value: "always", label: "Always, for whoever is up", note: "a shared iPad or laptop" }]} />

@@ -6,6 +6,7 @@ import "server-only";
 import { Timestamp } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { hasKey, hashKey, hashPin, MAX_KEYS_PER_SEAT, newPin, newSeatKey, PinLimiter, type SeatRecord } from "../notes/keys";
+import { noteRef } from "./notes";
 import { privateRef, readPrivate } from "./private";
 
 export const pinLimiter = new PinLimiter();
@@ -67,22 +68,49 @@ export async function claimSeat(gameId: string, faction: string, opts: { pin?: s
   return result;
 }
 
+// The faction whose seat this request's X-Seat-Key opens, if any, and which
+// seats have been set up at all (by any phone; nothing else about them).
+export async function seatsForRequest(gameId: string, req: Request): Promise<{ faction?: string; claimed: string[] }> {
+  const seats = (await readPrivate(gameId)).seats ?? {};
+  const key = req.headers.get("x-seat-key");
+  const faction = key && key.length <= 64 ? Object.keys(seats).find((f) => hasKey(seats[f]!, key)) : undefined;
+  return { faction, claimed: Object.keys(seats) };
+}
+
 // The faction whose seat this request's X-Seat-Key opens, if any.
 export async function seatFromRequest(gameId: string, req: Request): Promise<string | undefined> {
   const key = req.headers.get("x-seat-key");
   if (!key || key.length > 64) return;
-  const seats = (await readPrivate(gameId)).seats ?? {};
-  return Object.keys(seats).find((f) => hasKey(seats[f]!, key));
+  return (await seatsForRequest(gameId, req)).faction;
 }
 
-// Frees a seat (its phone gave it up). The route only allows it when the seat has no notes.
-export async function releaseSeat(gameId: string, faction: string) {
+export type ReleaseResult = { ok: true } | { ok: false; status: number; error: string };
+
+// A phone gives up its seat. Only its own key goes: when other phones joined
+// with the PIN, the seat stays theirs (one of them becomes the first key);
+// otherwise the seat is freed. Refused while the seat has notes or messages,
+// checked in the same transaction so a save landing meanwhile can't be left
+// on a freed seat.
+export async function releaseSeat(gameId: string, faction: string, key: string): Promise<ReleaseResult> {
   const ref = await privateRef(gameId);
+  const notes = await noteRef(gameId, faction);
   const db = await getFirestoreAdmin();
-  await db.runTransaction(async (tx) => {
-    const seats = seatsOf((await tx.get(ref)).data());
-    if (!seats[faction]) return;
-    delete seats[faction];
+  const convos = db.collection("forkMessages").where("gameId", "==", gameId);
+  return db.runTransaction<ReleaseResult>(async (tx) => {
+    const [snap, note, msgs] = await Promise.all([tx.get(ref), tx.get(notes), tx.get(convos)]);
+    const seats = seatsOf(snap.data());
+    const cur = seats[faction];
+    if (!cur || !hasKey(cur, key)) return { ok: false, status: 403, error: "This phone doesn't hold a seat." };
+    const n = note.data() as { text?: string; sketches?: string } | undefined;
+    if ((n?.text ?? "").trim() || (n?.sketches && n.sketches !== "[]")) return { ok: false, status: 409, error: "This seat has notes, so it stays yours." };
+    if (msgs.docs.some((d) => { const m = d.data() as { a?: string; b?: string; msgs?: unknown[] }; return (m.a === faction || m.b === faction) && !!m.msgs?.length; })) {
+      return { ok: false, status: 409, error: "This seat has messages, so it stays yours." };
+    }
+    const h = hashKey(key);
+    const [first, ...more] = [cur.keyHash, ...(cur.moreKeyHashes ?? [])].filter((k) => k !== h);
+    if (!first) delete seats[faction];
+    else seats[faction] = { keyHash: first, pinHash: cur.pinHash, claimedAt: cur.claimedAt, ...(more.length ? { moreKeyHashes: more } : {}) };
     tx.set(ref, { seats }, { mergeFields: ["seats"] });
+    return { ok: true };
   });
 }
