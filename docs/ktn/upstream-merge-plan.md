@@ -33,6 +33,9 @@ What `/play` needed:
 - **#197:** the copy of `buildSetupGameData` in `src/fork/play/results.ts`
   (`setupData`) maps Obsidian to Firmament too. `useReplay` copies the rounds
   keyed Firmament onto Obsidian, since the views read the game's current id.
+  It merges the two turn counts: turns summed, the longer longest turn. The
+  time view and the Table tab's clock add `timers.Firmament` into Obsidian's
+  time, as upstream's `Timers.tsx` does.
 
 ## 2026-10-26
 

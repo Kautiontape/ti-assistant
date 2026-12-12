@@ -38,7 +38,8 @@ export function usePause() {
   const gameId = useGameId();
   const setPause = useSetGlobalPause();
   const timers = useTimers();
-  return { paused: !!timers.paused, game: (timers.game ?? 0) * 1000, faction: (id: string) => (timers[id] ?? 0) * 1000, set: (p: boolean) => setPause(gameId, p) };
+  // Obsidian's time includes its time as Firmament, as in Results.tsx's TimeView.
+  return { paused: !!timers.paused, game: (timers.game ?? 0) * 1000, faction: (id: string) => ((timers[id] ?? 0) + (id === "Obsidian" ? timers.Firmament ?? 0 : 0)) * 1000, set: (p: boolean) => setPause(gameId, p) };
 }
 
 // On Now while the clock is stopped.

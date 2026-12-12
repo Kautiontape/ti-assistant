@@ -64,9 +64,12 @@ constructors and data hooks:
   since that page doesn't export it). The copy includes upstream's mapping that
   starts Obsidian as Firmament (Puppets of the Blade renames it mid-game), so
   the worker keys the rounds before the rename as Firmament; `useReplay` copies
-  those onto Obsidian, which is the id the views read. Turbopack's dev server
-  can't start the worker (upstream's results page fails there too);
-  `next dev --webpack` and production builds can.
+  those onto Obsidian, which is the id the views read, and merges the two turn
+  counts (turns summed, the longer longest turn). As upstream's `Timers.tsx`
+  does, the time view and the Table tab's clock add `timers.Firmament` into
+  Obsidian's time. Turbopack's dev server can't start the worker (upstream's
+  results page fails there too); `next dev --webpack` and production builds
+  can.
 - `DBConnection` and `useUndo`, for undo's check against the server's newest
   entries.
 - `RepealAgendaHandler` (`src/util/model/resolveAgenda.ts`), which the fork

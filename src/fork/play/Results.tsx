@@ -151,14 +151,16 @@ function MapByRound({ replay, ctx }: { replay: Replay; ctx: Ctx }) {
 function TimeView({ replay, ctx }: { replay?: Replay; ctx: Ctx }) {
   const { factions, short } = ctx;
   const timers = useTimers();
-  const ids = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).sort((a, b) => (timers[b] ?? 0) - (timers[a] ?? 0));
-  const max = Math.max(1, ...ids.map((id) => timers[id] ?? 0));
+  // Puppets of the Blade doesn't rename timers; upstream's Timers.tsx adds Firmament's into Obsidian's.
+  const time = (id: FactionId) => (timers[id] ?? 0) + (id === "Obsidian" ? timers.Firmament ?? 0 : 0);
+  const ids = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).sort((a, b) => time(b) - time(a));
+  const max = Math.max(1, ...ids.map(time));
   return (
     <div style={{ display: "grid", gap: 10 }}>
       <p className={kit.sub}>Game clock: <span className={kit.num}>{fmtDuration((timers.game ?? 0) * 1000)}</span>. Each player's time is the time it was their turn.</p>
       <ul className={styles.bars} aria-label="Time per player">
         {ids.map((id) => {
-          const t = timers[id] ?? 0;
+          const t = time(id);
           const d = replay?.timerData[id];
           return (
             <li key={id} style={{ ["--c" as string]: pcolor(factions[id]?.color) }}>
