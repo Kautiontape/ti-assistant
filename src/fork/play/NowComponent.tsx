@@ -211,20 +211,24 @@ export function RelicSheet({ faction, planet, close, ctx }: { faction: FactionId
   // A second relic this turn (Frontier, Vaults, Gain Relic after another): the list stays one tap away.
   const [another, setAnother] = useState(false);
   const list = Object.values(relics).filter((r): r is Relic => !!r && !r.owner).sort((a, b) => a.name.localeCompare(b.name));
-  // The relic gained this turn, as upstream's GainRelic selects it; only when it's this player's.
-  const gainedId = getGainedRelic(currentTurn, planet);
-  const gained = gainedId && relics[gainedId]?.owner === faction ? relics[gainedId] : undefined;
-  const latvinia = gained?.id === "Book of Latvinia" && (ctx.tracks("TECHS") || faction === "Nekro Virus")
+  // The relics gained this turn that are still this player's: with a planet, that
+  // planet's (upstream's GainRelic selects it); otherwise each one this turn, so a
+  // second relic (and its Book of Latvinia techs) shows too.
+  const mine = (id: Optional<RelicId>) => (id && relics[id]?.owner === faction ? relics[id] : undefined);
+  const gainedIds = planet ? [getGainedRelic(currentTurn, planet)]
+    : getLogEntries<GainRelicData>(currentTurn, "GAIN_RELIC").filter((e) => e.data.event.faction === faction).map((e) => e.data.event.relic);
+  const gained = [...new Set(gainedIds)].map(mine).filter((r): r is Relic => !!r);
+  const latvinia = gained.some((r) => r.id === "Book of Latvinia") && (ctx.tracks("TECHS") || faction === "Nekro Virus")
     ? latviniaTechs(researchableTechs(currentTurn, techs, ctx.factions[faction], ctx.factions), getResearchedTechs(currentTurn, faction).map((t) => techs[t]), faction)
     : undefined;
   return (
     <KitSheet title={`${short(faction)} gains a relic`} close={close}>
-      {gained ? (
+      {gained.length ? (
         <>
           <p className={kit.eyebrow}><span>Gained</span></p>
           <Rows label="Gained">
-            <RowAction verb="Take back" disabled={w.pending} title={gained.name} detail={gained.description}
-              onClick={() => w.write([Events.LoseRelicEvent(faction, gained.id)], `${short(faction)} took back ${gained.name}`, faction)} />
+            {gained.map((r) => <RowAction key={r.id} verb="Take back" disabled={w.pending} title={r.name} detail={r.description}
+              onClick={() => w.write([Events.LoseRelicEvent(faction, r.id)], `${short(faction)} took back ${r.name}`, faction)} />)}
           </Rows>
           {!planet && !another ? <Button kind="quiet" onClick={() => setAnother(true)}>Gain another relic</Button> : null}
           {latvinia ? (
@@ -244,7 +248,7 @@ export function RelicSheet({ faction, planet, close, ctx }: { faction: FactionId
           ) : null}
         </>
       ) : null}
-      {!gained || another ? (
+      {!gained.length || another ? (
         <>
           <p className={kit.sub}>{planet ? `${planets[planet]?.name ?? planet} gives a relic the first time it's taken. ` : ""}Draw the top relic, then find it here.</p>
           {list.length ? (
