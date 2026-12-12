@@ -23,6 +23,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
   const { byType, name } = useTfCards();
   const researchGenome = useGenomes()["Research Genome"];
   const [revealing, setRevealing] = useState(false);
+  const [putting, setPutting] = useState(false);
   const [q, setQ] = useState("");
   const s = spliceState(currentTurn, type, initiator, order, !!allPlayers);
   const started = s.revealed.length > 0;
@@ -36,6 +37,9 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
   const current = s.current;
   // Upstream's take button reminds these two Kings of their faction ability (not on the Thieve pick).
   const takeVerb = current === "A Sickening Lurch" && current !== s.thief ? `${short(current)} takes it and captures Infantry` : current === "Avarice Rex" && current !== s.thief ? `${short(current)} takes it and gains or converts commodities` : current ? `${short(current)} takes it` : "";
+  // Face-up cards nobody has taken yet; upstream lets any of them go back (HIDE_TF_CARD deletes its REVEAL_TF_CARD).
+  const untaken = s.revealed.filter((id) => !s.takenBy[id]);
+  const puttingBack = putting && !!current && untaken.length > 0 && !revealing;
   const kingTechs = current ? [getAntimatterForFaction(current), getWavelengthForFaction(current)].filter((id) => !factions[current]?.techs?.[id]) : [];
   // The toast sits behind this sheet, so the newest change in the splice can be undone here.
   const log = useActionLog();
@@ -118,10 +122,23 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
             ) : <RowAction key={id} verb="Not taken" disabled onClick={() => {}} title={byType[type][id]?.name ?? id} />;
           })}
         </Rows>
+        {current && untaken.length && !revealing ? (
+          putting ? (
+            <>
+              <Rows>
+                {untaken.map((id) => (
+                  <RowAction key={id} verb="Put back" disabled={w.pending} title={byType[type][id]?.name ?? id}
+                    onClick={() => w.write([Events.HideTFCardEvent(cardEvent(type, id) as AbilityEvent | GenomeEvent | UpgradeEvent)], `${name(type, id)} went back from the splice`, initiator)} />
+                ))}
+              </Rows>
+              <Button block onClick={() => setPutting(false)}>Done</Button>
+            </>
+          ) : <Button kind="quiet" block onClick={() => setPutting(true)}>Put a card back</Button>
+        ) : null}
         <p className={kit.sub} style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px" }}>
           {s.revealed.map((id) => <Cite key={id} thing={{ kind, id }}>{byType[type][id]?.name ?? id}</Cite>)}
         </p>
-        {toReveal ? (
+        {toReveal && !puttingBack ? (
           revealing ? (
             <>
               <input className={kit.search} type="search" placeholder={`Find the ${one} turned up`} value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Find the ${one} turned up`} autoFocus />
@@ -133,7 +150,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
               </Rows>
               <Button block onClick={() => setRevealing(false)}>Done turning cards up</Button>
             </>
-          ) : <Button kind="primary" block onClick={() => setRevealing(true)}>Record the cards turned up ({toReveal} to go)</Button>
+          ) : <Button kind="primary" block onClick={() => { setPutting(false); setRevealing(true); }}>Record the cards turned up ({toReveal} to go)</Button>
         ) : null}
       </Section>
 
