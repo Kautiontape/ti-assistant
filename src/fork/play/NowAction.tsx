@@ -70,6 +70,13 @@ export default function NowAction(ctx: Ctx) {
     && !currentTurn.some((e) => e.data.action === "MARK_SECONDARY" && (e.data.event as { faction?: string }).faction === seat)
     && (factions[seat]?.secondary ?? "PENDING") === "PENDING";
   const whose = active === seat ? "Your turn" : `${short(active)}'s turn`;
+  // Who's next and who has passed: the watcher's card shows it, and so does a shared screen's turn card.
+  const upNext = (onDeck && onDeck !== active) || passed.length ? (
+    <div className={kit.line} style={{ flexWrap: "wrap", gap: "8px 14px" }}>
+      {onDeck && onDeck !== active ? <span className={kit.line} style={{ gap: 6 }}><span className={kit.sub}>Next</span><Chip faction={onDeck} factions={factions} short={short} small /></span> : null}
+      {passed.length ? <span className={kit.line} style={{ gap: 4 }}><span className={kit.sub}>Passed</span>{passed.map((id) => <Swatch key={id} faction={id} color={factions[id]?.color} small />)}</span> : null}
+    </div>
+  ) : null;
 
   return (
     <>
@@ -78,6 +85,7 @@ export default function NowAction(ctx: Ctx) {
           {helping && helping !== seat ? <HelpBanner who={active} short={short} stop={() => setHelping(undefined)} /> : null}
           <p className={kit.eyebrow}><span>{whose}</span><span className={kit.num}>{elapsed !== undefined ? fmtDuration(elapsed) : ""}</span></p>
           {active !== seat && !helping ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div> : null}
+          {ctx.table ? upNext : null}
           {!selected ? (
             <>
               <h2 className={kit.title}>Choose an action</h2>
@@ -130,10 +138,7 @@ export default function NowAction(ctx: Ctx) {
           <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div>
           <p className={kit.title} style={{ fontWeight: 400 }}>{actionName ?? "Choosing an action"}{steps.length ? ":" : ""}</p>
           {steps.length ? <ul className={styles.list}>{steps.map((s, i) => <li key={i}>{s}</li>)}</ul> : null}
-          <div className={kit.line} style={{ flexWrap: "wrap", gap: "8px 14px" }}>
-            {onDeck && onDeck !== active ? <span className={kit.line} style={{ gap: 6 }}><span className={kit.sub}>Next</span><Chip faction={onDeck} factions={factions} short={short} small /></span> : null}
-            {passed.length ? <span className={kit.line} style={{ gap: 4 }}><span className={kit.sub}>Passed</span>{passed.map((id) => <Swatch key={id} faction={id} color={factions[id]?.color} small />)}</span> : null}
-          </div>
+          {upNext}
           <Button forOther block onClick={() => setHelping(active)}>Do it for {short(active)}</Button>
         </section>
       )}
