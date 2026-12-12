@@ -62,16 +62,28 @@ export function burialSitesTarget(d: AgendaData): Optional<FactionId> {
   return t && t !== "None" ? (t as FactionId) : undefined;
 }
 
-export function available(d: AgendaData, ctx: Ctx, id: FactionId) {
+function upstreamRemaining(d: AgendaData, ctx: Ctx, id: FactionId) {
   const state = { ...d.state, ancientBurialSites: burialSitesTarget(d) };
-  const { influence } = computeRemainingVotes(id, ctx.factions, d.planets, d.attachments, d.agendas, d.options, state,
+  return computeRemainingVotes(id, ctx.factions, d.planets, d.attachments, d.agendas, d.options, state,
     getCurrentPhasePreviousLogEntries(d.actionLog), d.leaders, d.techs);
+}
+
+export function available(d: AgendaData, ctx: Ctx, id: FactionId) {
+  const { influence } = upstreamRemaining(d, ctx, id);
   // Under Representative Government each player has one vote, sent as votes: 1
   // (upstream's tally skips entries with zero votes).
   if (d.repGov) return 1;
   // Maw of Worlds exhausts its owner's planets for the phase (VoteBlock's VotingSection).
   if (d.relics["Maw of Worlds"]?.owner === id && getPlayedRelic(getCurrentPhaseLogEntries(d.actionLog), "Maw of Worlds")) return 0;
   return influence;
+}
+
+// Votes a player could still add (upstream's "Remaining Votes"): planet votes
+// plus the extras upstream counts (Zeal, Xxcha's commander, Predictive
+// Intelligence, Council Preserve). One under Representative Government.
+export function remainingVotes(d: AgendaData, ctx: Ctx, id: FactionId) {
+  if (d.repGov) return 1;
+  return available(d, ctx, id) + upstreamRemaining(d, ctx, id).extraVotes;
 }
 
 // What a vote counts for in upstream's tally: planet votes, extra votes, bonus

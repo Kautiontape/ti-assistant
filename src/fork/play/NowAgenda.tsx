@@ -13,7 +13,8 @@ import { Optional } from "../../util/types/types";
 import { bonusOffered, fmtDuration, VOTE_BONUSES, votingOrder } from "./logic";
 import { useAgendaTimes } from "./Clock";
 import { BeforeVotingRows, DictatePolicyRows, ResolveFollowUps, StartOfAgendaRows } from "./AgendaCards";
-import { available, canVote, outcomeLabel, playedBonuses, useAgendaData, voteTotal, type AgendaData } from "./agendaData";
+import { available, canVote, outcomeLabel, playedBonuses, remainingVotes, useAgendaData, voteTotal, type AgendaData } from "./agendaData";
+import { voteOutlook } from "./agendaRules";
 import styles from "./play.module.scss";
 import type { Ctx, Sheet } from "./ui";
 import { Button, Chip, Choices, cx, kit, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Stepper, Switch, Tag } from "../ui/kit";
@@ -300,13 +301,17 @@ export function ResolveCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order:
   const { short, open, w, seat } = ctx;
   const tally = computeVotes(d.agenda, d.currentTurn, d.numFactions, d.repGov);
   const leaders = leadersOf(tally);
-  const waiting = order.filter((id) => counts(d, ctx, id) && !d.votes.has(id)).length;
+  const toVote = order.filter((id) => counts(d, ctx, id) && !d.votes.has(id));
+  const waiting = toVote.length;
+  // Upstream's "Remaining Votes": could the players still to vote change the result?
+  const left = toVote.reduce((n, id) => n + remainingVotes(d, ctx, id), 0);
+  const outlook = `with ${left} vote${left === 1 ? "" : "s"} left: ${voteOutlook(tally, left).canChange ? "" : "not "}enough to change the result`;
   const status = !leaders.length ? "No votes yet" : leaders.length > 1 ? `Tied: ${leaders.map((t) => outcomeLabel(d, ctx, t)).join(", ")}` : `Leading: ${outcomeLabel(d, ctx, leaders[0])} with ${tally[leaders[0]!]}`;
   return (
     <section className={kit.card} aria-label="Resolve">
       <p className={kit.eyebrow}><span>Result</span></p>
       <h2 className={kit.title}>{status}</h2>
-      <p className={kit.sub}>{waiting ? `${waiting} still to vote. ` : "Everyone has voted. "}{d.speaker === seat ? "Resolving is your job as speaker." : `Resolving is ${short(d.speaker)}'s job as speaker.`}</p>
+      <p className={kit.sub}>{waiting ? `${waiting} still to vote, ${outlook}. ` : "Everyone has voted. "}{d.speaker === seat ? "Resolving is your job as speaker." : `Resolving is ${short(d.speaker)}'s job as speaker.`}</p>
       <Button kind={waiting ? "secondary" : "primary"} block forOther={d.speaker !== seat} disabled={w.pending}
         onClick={() => open({ kind: "resolve", as: d.speaker })}>{d.speaker === seat ? "Resolve the agenda" : `Resolve for ${short(d.speaker)}`}</Button>
     </section>

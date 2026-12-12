@@ -22,3 +22,14 @@ export function resolvedLastAgendaPhase(log: ActionLog, agenda: string, target: 
   }
   return false;
 }
+
+// Whether the votes still to come (`remaining`) could change the result shown by
+// `tally` (outcome -> votes). With no votes yet, or a tie at the top, any vote
+// changes it. Otherwise the others need to catch the leader: reaching a tie is
+// enough, because the speaker then chooses among the tied outcomes. An outcome
+// nobody has voted for yet counts as 0, so a lone leader needs `top` votes.
+export function voteOutlook(tally: Record<string, number>, remaining: number): { canChange: boolean } {
+  const [top = 0, second = 0] = Object.values(tally).sort((a, b) => b - a);
+  if (top === 0 || top === second) return { canChange: remaining > 0 };
+  return { canChange: remaining >= top - second };
+}
