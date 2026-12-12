@@ -16,6 +16,7 @@ import { Dannel, PlanetaryRigs, Transpose, Unravel } from "./ComponentMore";
 import ExecutiveOrder from "./ExecutiveOrder";
 import { MapTileFollowUp, MAP_TILE_COMPONENTS } from "./MapTiles";
 import { CardControls } from "./NowCards";
+import { TfComponentFollowUp, TF_COMPONENTS } from "../tfplay/TfComponents";
 import type { Ctx } from "./ui";
 import { Button, CardTag, Chip, Choices, kit, RowAction, RowLink, Rows } from "../ui/kit";
 
@@ -26,6 +27,7 @@ export const FOLLOW_UPS = new Set([
   "Overrule", "Mathis Mathinus", "Sins of the Father", "Strategize", "The Silver Flame", "Executive Order",
   "Planetary Rigs", "Dannel of the Tenth", "Blessing of the Yin", "Unravel", "Transpose", "Riftwalker Meian", "Changing the Ways",
   ...MAP_TILE_COMPONENTS,
+  ...TF_COMPONENTS,
 ]);
 
 // Follow-ups upstream hides when the game doesn't track their section
@@ -66,6 +68,7 @@ export function ComponentFollowUp({ played, active, ctx }: { played: string; act
     case "Star Chart": case "Azdel's Key": case "Age of Exploration": case "Riftwalker Meian": case "Changing the Ways":
       return <MapTileFollowUp played={played} active={active} ctx={ctx} />;
   }
+  if (TF_COMPONENTS.has(played)) return <TfComponentFollowUp played={played} active={active} ctx={ctx} />;
   return null;
 }
 

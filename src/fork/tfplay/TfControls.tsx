@@ -37,7 +37,9 @@ export function TfCardControls({ card, active, ctx }: { card: string; active: Fa
 
 // Tyrannus: a new speaker, then the benediction token (the tyrant) to someone
 // who is neither the speaker nor the tyrant. Each is a transfer, so it confirms.
-function TyrannusPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
+// Witching Hour (TfComponents.tsx) is the same with allowSpeakerToBeTyrant, as
+// upstream's: only the tyrant is left out, and there's no action card draw.
+export function TyrannusPrimary({ active, ctx, allowSpeakerToBeTyrant }: { active: FactionId; ctx: Ctx; allowSpeakerToBeTyrant?: boolean }) {
   const { factions, short, w } = ctx;
   const currentTurn = useCurrentTurn();
   const speaker = useSpeaker();
@@ -51,7 +53,7 @@ function TyrannusPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   useEffect(() => setNewTyrant(tyrantChange?.newTyrant), [tyrantChange?.newTyrant]);
   const speakerBefore = speakerChange?.prevSpeaker ?? speaker;
   const tyrantBefore = tyrantChange ? tyrantChange.prevTyrant : tyrant;
-  const notTyrant = new Set<FactionId>([speaker, ...(tyrantBefore ? [tyrantBefore] : [])]);
+  const notTyrant = new Set<FactionId>([...(allowSpeakerToBeTyrant ? [] : [speaker]), ...(tyrantBefore ? [tyrantBefore] : [])]);
   const chip = (id: FactionId) => <Chip faction={id} factions={factions} short={short} small player={false} />;
   return (
     <div style={{ display: "grid", gap: 10 }}>
@@ -71,7 +73,7 @@ function TyrannusPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
           <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetTyrantEvent(newTyrant)], `${short(newTyrant)} is the tyrant`, active)}>Make {short(newTyrant)} the tyrant</Button>
         </>
       ) : null}
-      <p className={kit.sub}>Then draw 2 action cards at the table.</p>
+      {allowSpeakerToBeTyrant ? null : <p className={kit.sub}>Then draw 2 action cards at the table.</p>}
     </div>
   );
 }
