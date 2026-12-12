@@ -4,7 +4,7 @@
 // stage I objectives, then the game starts. Each player's starting units and
 // technologies are listed, as upstream's StartingComponents shows them.
 // When the game can start comes from upstream's setupPhaseComplete; the rest of
-// setup happens on the board. Twilight's Fall home systems and starting units stay on the table screen.
+// setup happens on the board. Twilight's Fall home systems and starting units are TfSetupFactions'.
 import { useState } from "react";
 import { setupPhaseComplete } from "../../../app/[locale]/game/[gameId]/main/phase/setup/SetupPhase";
 import { useCurrentTurn, useLogEntries, useOptions, usePlanets, useTechs, useViewOnly } from "../../context/dataHooks";

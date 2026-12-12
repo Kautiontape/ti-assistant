@@ -99,8 +99,11 @@ export default function NowEnd(ctx: Ctx) {
   const timers = useTimers();
   const { turns, fights } = timeByPlayer(log);
   // Secondaries: upstream's <faction>-secondary timers (Clock.tsx's useSecondaryTimers).
+  // Puppets of the Blade renames Firmament to Obsidian but leaves the Firmament keys,
+  // so Obsidian's time adds them in, as upstream's Timers.tsx does.
   const time = (id: FactionId) => {
-    const t = turns[id] ?? 0, s = timers[`${id}-secondary`] ?? 0, c = fights[id] ?? 0;
+    const firm = (m: Record<string, number | undefined>, k: string) => (m[k] ?? 0) + (id === "Obsidian" ? m[k.replace("Obsidian", "Firmament")] ?? 0 : 0);
+    const t = firm(turns, id), s = firm(timers, `${id}-secondary`), c = firm(fights, id);
     if (!t && !s && !c) return "No time recorded";
     return [t ? `${fmtDuration(t * 1000)} on turns and decisions` : "", s ? `${fmtDuration(s * 1000)} on secondaries` : "", c ? `${fmtDuration(c * 1000)} in combat` : ""].filter(Boolean).join(" · ");
   };

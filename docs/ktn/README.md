@@ -66,8 +66,8 @@ constructors and data hooks:
   the worker keys the rounds before the rename as Firmament; `useReplay` copies
   those onto Obsidian, which is the id the views read, and merges the two turn
   counts (turns summed, the longer longest turn). As upstream's `Timers.tsx`
-  does, the time view and the Table tab's clock add `timers.Firmament` into
-  Obsidian's time. Turbopack's dev server can't start the worker (upstream's
+  does, the time view, the Table tab's clock and the game-over times (NowEnd)
+  add Firmament's timers, turns and fights into Obsidian's time. Turbopack's dev server can't start the worker (upstream's
   results page fails there too); `next dev --webpack` and production builds
   can.
 - `DBConnection` and `useUndo`, for undo's check against the server's newest
