@@ -151,7 +151,10 @@ export async function changeTfDraft(id: string, body: Record<string, unknown>, s
     if ((checked.action === "secret" || checked.action === "home") && !seatOpens(secret, seatKey, checked.player)) throw new TfDraftError(403, `Enter ${nameOf(d, checked.player)}'s PIN on this phone to pick for them.`, { needKey: true });
     if (checked.action !== "secret" && body.seen !== d.log.length) throw new TfDraftError(409, "Someone picked since. The draft has been updated; check it and try again.");
     if (checked.action === "undo" && d.creating) throw new TfDraftError(409, "The game is being created.");
-    const by = typeof body.by === "number" ? { by: body.by } : {};
+    // `by`: whose phone made a pick for another player. Kept only when this
+    // request's key opens seat `by`; the phone's word for it isn't enough.
+    const byOk = checked.action !== "undo" && typeof body.by === "number" && body.by !== checked.player && seatOpens(secret, seatKey, body.by);
+    const by = byOk ? { by: body.by as number } : {};
     const a: Action = checked.action === "undo" ? checked : { ...checked, ...by };
     const r = apply(d, secret, a);
     if ("problem" in r) throw new TfDraftError(409, r.problem, r.staged ? { staged: true } : undefined);

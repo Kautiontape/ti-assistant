@@ -130,7 +130,12 @@ export async function changeDraft(id: string, body: Record<string, unknown>) {
         if (!pick || pick.player >= d.players.length) throw new DraftError(400, "No such player.");
         const problem = pickProblem(d, pick);
         if (problem) throw new DraftError(409, problem);
-        const entry: Pick = { player: pick.player, kind: pick.kind, value: pick.value, at: Date.now(), ...(typeof body.by === "number" ? { by: body.by } : {}) };
+        // `by` (whose phone made a pick for another player) is only the phone's
+        // word: a Milty draft has no seat keys to check it against. It is kept
+        // only when it names another player of this draft.
+        const by = body.by;
+        const byOk = typeof by === "number" && Number.isInteger(by) && by >= 0 && by < d.players.length && by !== pick.player;
+        const entry: Pick = { player: pick.player, kind: pick.kind, value: pick.value, at: Date.now(), ...(byOk ? { by } : {}) };
         tx.update(ref, { picks: [...d.picks, entry] });
         return { picks: d.picks.length + 1 };
       }

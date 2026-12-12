@@ -99,7 +99,8 @@ function Live({ d }: { d: TfDraft }) {
   const forThem = me !== undefined && acting !== undefined && me !== acting ? " (you picked for them)" : "";
   async function pick(kind: SnakeKind, value: number | string) {
     if (acting === undefined) return;
-    const ok = await api.act({ action: "pick", seen: d.log.length, player: acting, kind, value, ...by }, `${nameOf(acting)} took ${describe(kind, value)}${forThem}`);
+    // This phone's own key goes with a pick for someone else, so the server keeps `by`.
+    const ok = await api.act({ action: "pick", seen: d.log.length, player: acting, kind, value, ...by }, `${nameOf(acting)} took ${describe(kind, value)}${forThem}`, "by" in by ? by.by : undefined);
     if (ok) setSheet(undefined);
   }
   // `replace`: they've picked already and this pick takes its place.

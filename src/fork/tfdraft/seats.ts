@@ -3,7 +3,8 @@ import "server-only";
 // a phone that claims a seat gets a key (and a PIN another phone can join
 // with). A key never limits who may act; it only lets a phone read that
 // seat's hand and make its hidden picks (secret and home picks act on cards
-// only that seat may see). Stored in forkDrafts/{id}/private/hands.seats,
+// only that seat may see), and be recorded as `by` when it picks for someone
+// else. Stored in forkDrafts/{id}/private/hands.seats,
 // which no browser can read.
 import { getFirestoreAdmin } from "../../util/server";
 import { hasKey, hashKey, hashPin, MAX_KEYS_PER_SEAT, newPin, newSeatKey, PinLimiter, type SeatRecord } from "../notes/keys";
