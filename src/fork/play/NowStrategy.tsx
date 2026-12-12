@@ -1,7 +1,7 @@
 "use client";
 // Now, strategy phase.
 import { useStrategyCards } from "../../context/dataHooks";
-import { useActiveFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
+import { useActiveFactionId, useOnDeckFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
 import { Events } from "../../util/api/events";
 import { sortStrategyCards } from "../../util/strategyCards";
 import styles from "./play.module.scss";
@@ -12,6 +12,9 @@ import { Button, CardTag, Chip, cx, kit, pcolor, RowLink, Rows, Tag } from "../u
 export default function NowStrategy(ctx: Ctx) {
   const { factions, short, seat, helping, setHelping, w, open } = ctx;
   const active = useActiveFactionId();
+  // Who picks after the active player; with 3-4 players they may already hold a card.
+  const onDeck = useOnDeckFactionId();
+  const next = onDeck && onDeck !== active ? onDeck : undefined;
   const order = useOrderedFactionIds("SPEAKER");
   const strategyCards = useStrategyCards();
   const cards = sortStrategyCards(Object.values(strategyCards).filter((c): c is StrategyCard => !!c), true);
@@ -26,6 +29,7 @@ export default function NowStrategy(ctx: Ctx) {
         <section className={kit.card} aria-label="Pick a card">
           {helping && helping !== seat ? <HelpBanner who={active} short={short} stop={() => setHelping(undefined)} /> : null}
           <p className={kit.eyebrow}><span>{active === seat ? "Your pick" : `${short(active)}'s pick`}</span></p>
+          {next ? <p className={kit.sub}>Next: {short(next)}</p> : null}
           {active !== seat && !helping ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div> : null}
           <Rows>
             {cards.map((c) => (
@@ -47,7 +51,7 @@ export default function NowStrategy(ctx: Ctx) {
               <Chip faction={id} factions={factions} short={short} small />
               <span className={kit.grow} />
               {picks(id).map((c) => <CardTag key={c.id} card={c} />)}
-              {id === active ? <Tag tone="now">Picking</Tag> : !picks(id).length ? <span className={kit.sub}>Waiting</span> : null}
+              {id === active ? <Tag tone="now">Picking</Tag> : id === next ? <Tag>Next</Tag> : !picks(id).length ? <span className={kit.sub}>Waiting</span> : null}
             </li>
           ))}
         </ul>
