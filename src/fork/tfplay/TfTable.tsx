@@ -5,24 +5,49 @@
 import { useState } from "react";
 import { useOptions, useTechs } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
-import { useGameState, useTyrant } from "../../context/stateDataHooks";
+import { useGameState, useSpeaker, useTyrant } from "../../context/stateDataHooks";
 import { Events } from "../../util/api/events";
 import { getAntimatterForFaction, getWavelengthForFaction } from "../../util/techs";
 import { Optional } from "../../util/types/types";
 import type { Ctx } from "../play/ui";
-import { Button, Chip, kit, RowAction, RowLink, Rows, Section, Swatch } from "../ui/kit";
+import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Section, Swatch } from "../ui/kit";
 import { ownedBy, TfCardsSheet } from "./TfCards";
 import { INAUGURAL_KEEP, inauguralProgress, isTwilightsFall, TYPE_NAMES, type SpliceType } from "./tf";
 import { useTfCards } from "./TfThings";
 
+// With a tyrant, the token can be handed on at any time, as upstream's footer
+// allows (Footer.tsx): to anyone but the speaker and the tyrant. A transfer, so it confirms.
 export function TyrantCard({ ctx }: { ctx: Ctx }) {
   const options = useOptions();
   const tyrant = useTyrant();
+  const speaker = useSpeaker();
+  const order = useOrderedFactionIds("MAP");
+  const [changing, setChanging] = useState(false);
+  const [pick, setPick] = useState<Optional<FactionId>>();
   if (!isTwilightsFall(options)) return null;
+  const { factions, short, w } = ctx;
+  const stop = () => { setChanging(false); setPick(undefined); };
   return (
     <section className={kit.card} aria-label="Tyrant">
       <p className={kit.eyebrow}><span>Tyrant</span><span>Benediction token</span></p>
-      {tyrant ? <Chip faction={tyrant} factions={ctx.factions} short={ctx.short} /> : <p className={kit.sub}>Nobody holds the benediction token. Tyrannus&apos; primary gives it out.</p>}
+      {tyrant ? (
+        <div className={kit.line}>
+          <span className={kit.grow}><Chip faction={tyrant} factions={factions} short={short} /></span>
+          <Button kind="quiet" disabled={w.pending} aria-label={changing ? "Keep the tyrant" : "Change the tyrant"} onClick={() => changing ? stop() : setChanging(true)}>{changing ? "Cancel" : "Change"}</Button>
+        </div>
+      ) : <p className={kit.sub}>Nobody holds the benediction token. Tyrannus&apos; primary gives it out.</p>}
+      {tyrant && changing ? (
+        <>
+          <Choices label="Who gets the benediction token?" value={pick} onChange={(v) => setPick(v as FactionId)}
+            options={order.map((id) => ({ value: id as string, disabled: id === speaker || id === tyrant, note: id === tyrant ? "tyrant" : id === speaker ? "speaker" : undefined, label: <Chip faction={id} factions={factions} short={short} small player={false} /> }))} />
+          {pick ? (
+            <>
+              <p className={kit.confirm}>{short(tyrant)} gives {short(pick)} the benediction token, making them the tyrant?</p>
+              <Button kind="primary" block disabled={w.pending} onClick={async () => { if (await w.write([Events.SetTyrantEvent(pick)], `${short(pick)} is the tyrant`, tyrant)) stop(); }}>Make {short(pick)} the tyrant</Button>
+            </>
+          ) : null}
+        </>
+      ) : null}
       <p className={kit.sub}>{tyrant ? "The tyrant resolves an edict in the edict phase." : "Without a tyrant, the round skips the edict phase."}</p>
     </section>
   );
