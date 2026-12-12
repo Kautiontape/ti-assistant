@@ -10,8 +10,6 @@ import { noteRef } from "./notes";
 import { privateRef, readPrivate } from "./private";
 import { claimWithPin, isOwner, solo, type ClaimOpts, type ClaimResult } from "./seatClaim";
 
-export type { ClaimResult };
-
 const seatsOf = (data: FirebaseFirestore.DocumentData | undefined) => ((data?.seats ?? {}) as Record<string, SeatRecord>);
 
 // Claims a free seat, joins a taken one with its PIN, or (the owner's key only)
@@ -22,7 +20,7 @@ export async function claimSeat(gameId: string, faction: string, opts: ClaimOpts
   const db = await getFirestoreAdmin();
   const gameRef = db.collection("games").doc(gameId);
   const ref = await privateRef(gameId);
-  return claimWithPin(`${gameId}:${faction}`, opts, (pin) => hashPin(gameId, faction, pin), (decide) => db.runTransaction<ClaimResult>(async (tx) => {
+  return claimWithPin(`play:${gameId}:${faction}`, opts, (pin) => hashPin(gameId, faction, pin), (decide) => db.runTransaction<ClaimResult>(async (tx) => {
     const game = await tx.get(gameRef);
     if (!game.exists || !Object.keys(game.get("factions") ?? {}).includes(faction)) return { ok: false, status: 404, error: "There's no such seat in this game." };
     const snap = await tx.get(ref);

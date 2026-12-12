@@ -11,7 +11,7 @@ import { hasKey, hashKey, MAX_KEYS_PER_SEAT, newPin, newSeatKey, PinLimiter, typ
 // Wrong PINs: 5 per 10 minutes per seat and client, so a guesser locks out
 // only themselves, and 30 per 10 minutes per seat from anyone. The owner's new
 // PIN clears both for that seat. One pair for every caller: their seat scopes
-// never collide (`<gameId>:<faction>` and `tfdraft:<id>:<player>`).
+// never collide (`play:<gameId>:<faction>` and `tfdraft:<id>:<player>`).
 const clientLimiter = new PinLimiter(5);
 const seatLimiter = new PinLimiter(30);
 
@@ -76,20 +76,20 @@ export async function claimWithPin(
     else if (seatLimiter.blocked(scope)) blocked = `Too many wrong PINs for this seat. ${wait(seatLimiter.waitMinutes(scope))}`;
     else held = { seat: seatLimiter.take(scope), client: clientLimiter.take(clientKey) };
   }
-  // The wrong-PIN answer of the latest decision, so only an attempt that ended
-  // on a wrong PIN keeps its count (a retried transaction decides again).
-  let wrongResult: ClaimResult | undefined, lastWrong = false;
+  // Whether the latest decision was a wrong PIN (a retried transaction decides
+  // again). The try keeps its count only if it was, and the answer is that
+  // wrong-PIN 403, not a check of the caller's that came first on a retry.
+  let lastWrong = false;
   const decide = (cur: SeatRecord | undefined): SeatDecision => {
     const d = decideSeat(cur, opts, blocked, pinHashOf);
     lastWrong = !!d.wrong;
-    wrongResult = d.wrong ? d.result : undefined;
     return d;
   };
   let result: ClaimResult | undefined;
   try {
     result = await transact(decide);
   } finally {
-    const wrong = result ? result === wrongResult : lastWrong;
+    const wrong = lastWrong && (!result || (!result.ok && result.status === 403 && !!result.taken));
     if (held && !wrong) { seatLimiter.giveBack(scope, held.seat); clientLimiter.giveBack(clientKey, held.client); }
   }
   if (result.ok && result.joined) { clientLimiter.clear(clientKey); seatLimiter.clear(scope); }

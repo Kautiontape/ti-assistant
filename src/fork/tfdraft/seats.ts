@@ -11,8 +11,6 @@ import { hasKey, hashPin, type SeatRecord } from "../notes/keys";
 import { claimWithPin, type ClaimOpts, type ClaimResult } from "../server/seatClaim";
 import { isTfDraft, type TfSecret } from "./draft";
 
-export type DraftClaimResult = ClaimResult;
-
 // The PIN's salt differs from a game's, so a draft seat and a game seat never share a hash.
 const pinHash = (id: string, player: number, pin: string) => hashPin(`tfdraft:${id}`, String(player), pin);
 
@@ -29,13 +27,13 @@ export const seatOpens = (secret: TfSecret, key: string | undefined, player: num
 // the same owner: only the phone that claimed the seat first may show a new
 // PIN or sign the joined phones out. A phone already holding the seat's key
 // gets "ok" again.
-export async function claimDraftSeat(id: string, player: unknown, opts: ClaimOpts): Promise<DraftClaimResult> {
+export async function claimDraftSeat(id: string, player: unknown, opts: ClaimOpts): Promise<ClaimResult> {
   if (typeof player !== "number" || !Number.isInteger(player)) return { ok: false, status: 400, error: "No such player." };
   const db = await getFirestoreAdmin();
   const ref = db.collection("forkDrafts").doc(id);
   const hands = ref.collection("private").doc("hands");
   const key = opts.key && opts.key.length <= 64 ? opts.key : undefined;
-  return claimWithPin(`tfdraft:${id}:${player}`, { ...opts, key }, (pin) => pinHash(id, player, pin), (decide) => db.runTransaction<DraftClaimResult>(async (tx) => {
+  return claimWithPin(`tfdraft:${id}:${player}`, { ...opts, key }, (pin) => pinHash(id, player, pin), (decide) => db.runTransaction<ClaimResult>(async (tx) => {
     const [snap, handsSnap] = await Promise.all([tx.get(ref), tx.get(hands)]);
     if (!snap.exists || !isTfDraft(snap.data() as { format?: string })) return { ok: false, status: 404, error: "No Twilight's Fall draft with that code." };
     const players = (snap.get("players") ?? []) as string[];
