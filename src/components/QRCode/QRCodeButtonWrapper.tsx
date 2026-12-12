@@ -5,6 +5,7 @@ import { useGameId } from "../../context/dataHooks";
 import QRCodeButton from "./QRCodeButton";
 import { usePathname } from "next/navigation";
 import UndoButton from "../UndoButton/UndoButton";
+import { forkJoinUrl } from "../../fork/play/joinUrl"; // ktn seam S10
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_BASE_URL ||
@@ -15,7 +16,7 @@ const BASE_URL =
 function getQRCode(gameId: string, size: number): Promise<string> {
   return new Promise<string>((resolve) => {
     QRCode.toDataURL(
-      `${BASE_URL}/game/${gameId}`,
+      forkJoinUrl(BASE_URL, gameId), // ktn seam S10: phones join /play
       {
         color: {
           dark: "#cecece",

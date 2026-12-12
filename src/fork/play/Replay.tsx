@@ -9,7 +9,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useMessages } from "../dms/useMessages";
 import { getSeatKey } from "../notes/seatClient";
 import type { Line } from "../dms/model";
-import { actorOf, combats as combatsOf, fmtDuration, sentence, type Combat, type NameOf } from "./logic";
+import { actorOf, combats as combatsOf, fmtDuration, playClock, sentence, type Combat, type NameOf } from "./logic";
 import { actorNote, withImperial } from "./logText";
 import { photoCaption, usePhotos, type Photo } from "./Photos";
 import { PHASE_HEADINGS, replayTimeline, roundHeading, type ReplayItem } from "./replayTimeline";
@@ -72,11 +72,21 @@ export function ReplaySheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
     imperial,
   }), [gameId, factions, imperial]);
 
+  // Combats sit at their wall-clock start but last their play time (playClock: pauses out),
+  // as the game-over card and the Table tab's clock count them. combats() walks the log
+  // the same way for either clock, so the two lists line up.
+  const timed = useMemo(() => {
+    const play = combatsOf(log, playClock(log).at);
+    return combatsOf(log).map((c, i) => {
+      const p = play[i];
+      return c.end !== undefined && p?.end !== undefined ? { ...c, end: c.start + (p.end - p.start) } : c;
+    });
+  }, [log]);
   const timeline = useMemo(() => replayTimeline<Entry>({
-    log, combats: combatsOf(log), photos, dms,
+    log, combats: timed, photos, dms,
     keep: (e) => !!sentence(e, view.short, view.isFaction),
     now: { phase: state.phase, round: state.round, finalPhase: state.finalPhase },
-  }), [log, photos, dms, view, state.phase, state.round, state.finalPhase]);
+  }), [log, timed, photos, dms, view, state.phase, state.round, state.finalPhase]);
 
   // "Combats, photos and messages" hides the log; a round or phase left empty goes too.
   const keyed: Section[] = useMemo(() => timeline.map((r) => ({ round: r.round, groups: r.groups.map((g, j) => ({ ...g, key: `${g.phase}-${j}` })) })), [timeline]);

@@ -182,6 +182,7 @@
   }
   .more[open] > summary { margin-bottom: 6px; border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; }
   .more[open] > summary .chev { transform: rotate(90deg); }
+  .moreBody { display: grid; gap: 10px; min-width: 0; padding-bottom: 6px; }
 
   // ---------- Choose: pills with a radio mark ----------
   // Sets something on this screen; never writes to the game by itself.
