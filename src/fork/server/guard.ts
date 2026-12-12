@@ -54,13 +54,13 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   const ex = (data as { expect?: Expect }).expect;
   if (!ex) return;
   const s = gameData.state;
-  const turn: ActionLogEntry<GameUpdateData>[] = gameData.actionLog ?? [];
+  const turn: ActionLogEntry<GameUpdateData>[] = gameData.actionLog ?? []; // this turn's entries, newest first
   if (ex.phase && s.phase !== ex.phase) throw new ForkConflict(`the game is in ${s.phase}, not ${ex.phase}`);
   if (ex.round !== undefined && s.round !== ex.round) throw new ForkConflict(`the game is in round ${s.round}, not ${ex.round}`);
   if (ex.active && s.activeplayer !== ex.active) throw new ForkConflict(ex.card ? `the turn has moved on: ${s.activeplayer} is up, not ${ex.active} with ${ex.card}` : `${s.activeplayer} is up, not ${ex.active}`);
   if (ex.card !== undefined) {
     // The same player can be up again (everyone else passed): the card must still be this turn's.
-    const card = turn.filter((e) => e.data.action === "SELECT_ACTION").at(-1)?.data as { event?: { action?: string } } | undefined;
+    const card = turn.find((e) => e.data.action === "SELECT_ACTION")?.data as { event?: { action?: string } } | undefined;
     if (card?.event?.action !== ex.card) throw new ForkConflict(`the turn has moved on: ${ex.card} is no longer the card in play`);
   }
   if (ex.noAction && turn.some((e) => e.data.action === "SELECT_ACTION")) throw new ForkConflict("this turn's action is already chosen");
@@ -74,7 +74,7 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     const ev = data.event as { faction?: string; rider?: string };
     const same = (e: ActionLogEntry<GameUpdateData>) => e.data.action === data.action
       && (vote ? (e.data.event as { faction?: string }).faction === ev.faction : (e.data.event as { rider?: string }).rider === ev.rider);
-    const now = turn.filter(same).at(-1);
+    const now = turn.find(same); // the turn is newest first
     const key = now ? eventKey((now.data as { event?: unknown }).event) : null;
     if (key !== ex.prior) throw new ForkConflict(vote ? `${ev.faction}'s vote was changed on another phone just before this` : `the ${ev.rider} was changed on another phone just before this`);
   }

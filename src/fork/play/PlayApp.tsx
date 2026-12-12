@@ -124,7 +124,8 @@ export default function PlayApp() {
   const [sheetPhase, setSheetPhase] = useState(phaseKey);
   if (sheetPhase !== phaseKey) {
     setSheetPhase(phaseKey);
-    if (sheet && !PHASELESS_SHEETS.has(sheet.kind)) {
+    // Not while this phone's own write is saving: its sheet may be what moved the phase on.
+    if (sheet && !w.pending && !PHASELESS_SHEETS.has(sheet.kind)) {
       setSheet(undefined);
       w.setToast({ id: Date.now(), text: "The game moved on to a new phase, so the open sheet was closed." });
     }
@@ -234,7 +235,7 @@ export default function PlayApp() {
 // Sheets about a thing rather than a step: on a wide screen they can open beside it.
 const INFO_SHEETS = new Set<Sheet["kind"]>(["player", "system"]);
 // Sheets that don't belong to a phase: they stay open when it changes.
-const PHASELESS_SHEETS = new Set<Sheet["kind"]>(["seat", "unlock", "notes", "messages", "law", "playerEdit", "techTree", "results", "replay", "objectives", "gameSettings", "photo", "player", "points", "system"]);
+const PHASELESS_SHEETS = new Set<Sheet["kind"]>(["seat", "unlock", "notes", "messages", "law", "playerEdit", "techTree", "results", "replay", "objectives", "gameSettings", "photo", "player", "points", "system", "actionCard"]);
 
 function NotNativeYet({ phase, gameId, seat }: { phase: string; gameId: string; seat: Optional<FactionId> }) {
   return (

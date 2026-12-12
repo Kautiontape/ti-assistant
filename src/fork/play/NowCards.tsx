@@ -284,11 +284,14 @@ export function ResearchList({ faction: factionId, research, ctx }: { faction: F
 
 export function ResearchSheet({ faction: factionId, follow, close, ctx }: { faction: FactionId; follow?: boolean; close: () => void; ctx: Ctx }) {
   const { short, w } = ctx;
+  // A follow says whose turn and card it answers as the sheet showed them when it opened, so a sheet
+  // left open across End turn can't follow the next player's card (src/fork/server/guard.ts).
+  const [opened] = useState(w.seen);
   const research = async (tech: Tech) => {
     const events: GameUpdateData[] = [Events.AddTechEvent(factionId, tech.id)];
     if (follow) events.push(Events.MarkSecondaryEvent(factionId, "DONE"));
     const label = follow ? `${short(factionId)} followed Technology and researched ${tech.name}` : `${short(factionId)} researched ${tech.name}`;
-    if (await w.write(events, label, factionId)) close();
+    if (await w.write(events, label, factionId, follow ? opened : undefined)) close();
   };
   return (
     <KitSheet title={follow ? `${short(factionId)} follows Technology` : `${short(factionId)} researches`} close={close}>
@@ -297,7 +300,7 @@ export function ResearchSheet({ faction: factionId, follow, close, ctx }: { fact
       <ResearchList faction={factionId} research={research} ctx={ctx} />
       {follow ? (
         <Button block disabled={w.pending}
-          onClick={async () => { if (await w.write([Events.MarkSecondaryEvent(factionId, "DONE")], `${short(factionId)} followed Technology`, factionId)) close(); }}>
+          onClick={async () => { if (await w.write([Events.MarkSecondaryEvent(factionId, "DONE")], `${short(factionId)} followed Technology`, factionId, opened)) close(); }}>
           Follow without recording a technology
         </Button>
       ) : null}

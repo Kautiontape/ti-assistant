@@ -92,7 +92,7 @@ export default function NowAgenda(ctx: Ctx) {
         <>
           {who && !d.votes.has(who) && canVote(d, ctx, who) ? (
             <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label={upNext && upNext !== seat ? `Up next: ${short(upNext)} votes` : "Your vote"}>
-              <VoteForm d={d} ctx={ctx} faction={who} />
+              <VoteForm key={who} d={d} ctx={ctx} faction={who} />
             </section>
           ) : null}
           <VotesCard d={d} ctx={ctx} order={order} />
@@ -175,6 +175,8 @@ export function CovertOutcomes({ d, ctx }: { d: AgendaData; ctx: Ctx }) {
 // The vote itself: outcome, then how many, capped at what's available.
 export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx; faction: FactionId; onDone?: () => void }) {
   const { short, w, seat, factions } = ctx;
+  // The vote as the form showed it when it opened: another phone's vote since then refuses this one.
+  const [opened] = useState(w.seen);
   const avail = available(d, ctx, faction);
   // Executive Order votes in the action phase; upstream always asks for the votes each player has there (VotingColumn's manualVotes), and doesn't save them.
   const eo = d.state.phase !== "AGENDA";
@@ -219,7 +221,7 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
     });
     const sum = voteTotal(d, faction, votes, votes ? extraVotes : 0, keep);
     const text = votes ? `${short(faction)} cast ${sum} vote${s(sum)} for ${label(t)}` : `${short(faction)} abstained`;
-    if (await w.write([...plays, Events.CastVotesEvent(faction, votes, votes ? extraVotes : 0, t)], text, faction)) onDone?.();
+    if (await w.write([...plays, Events.CastVotesEvent(faction, votes, votes ? extraVotes : 0, t)], text, faction, opened)) onDone?.();
   };
   return (
     <>
@@ -401,7 +403,7 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
   const [pick, setPick] = useState<Optional<string>>(leaders.length === 1 ? leaders[0] : undefined);
   // The sheet follows the live votes: if the leaders change while it is open, the pick
   // follows them (a clear winner, or the speaker chooses again) and the sheet says so.
-  const leadKey = leaders.join("|");
+  const leadKey = [...leaders].sort().join("|");
   const [seenLead, setSeenLead] = useState(leadKey);
   const [changed, setChanged] = useState(false);
   if (seenLead !== leadKey) {

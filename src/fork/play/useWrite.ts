@@ -157,6 +157,8 @@ function useCheckedUndo() {
   };
 }
 
+export type Seen = { state: GameState; log: ActionLog; agendas: Partial<Record<AgendaId, Agenda>> };
+
 export interface Toast { id: number; text: string; undo?: boolean; tone?: "error" }
 
 // `locked` runs instead of a write while the game is view-only (it has a password
@@ -179,7 +181,11 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const show = (t: Omit<Toast, "id">) => setToast({ ...t, id: Date.now() });
   const refuse = () => (locked ? locked() : show({ text: "This game has a password. Enter it to make changes.", tone: "error" }));
 
-  async function write(events: GameUpdateData[], label: string, as?: FactionId) {
+  // What this phone shows now, for a sheet to keep from when it opened (`seen` in write()): its
+  // writes then say what the phone showed when the sheet opened, not when it was tapped.
+  const seen = (): Seen => ({ state, log, agendas });
+
+  async function write(events: GameUpdateData[], label: string, as?: FactionId, opened?: Seen) {
     if (viewOnly) {
       refuse();
       return false;
@@ -196,7 +202,9 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     partial.current = undefined;
     if (half && half.key === key) {
       try {
-        if (groupKey(newestGroup(await serverNewest())) === half.id) { from = half.done; id = half.id; }
+        const group = newestGroup(await serverNewest());
+        // A step whose answer was lost may have saved anyway: the group's own entries count as saved.
+        if (groupKey(group) === half.id) { from = Math.min(events.length, Math.max(half.done, group.length)); id = half.id; }
       } catch { /* can't check: start again; expect still guards the turn-flow steps */ }
     }
     const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
@@ -204,7 +212,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     let conflict: Optional<string>;
     let done = from;
     for (const event of events.slice(from)) {
-      const expect = expectFor(event, state, log, agendas);
+      const expect = expectFor(event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas);
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
       if (!res.ok) { ok = false; conflict = res.conflict; break; }
       done++;
@@ -221,10 +229,11 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     busy.current = false;
     setPending(false);
     if (!ok && done > 0) {
-      // Part of the tap saved: say which part, and let the same tap finish it.
-      partial.current = { key, done, id: actor.id };
+      // Part of the tap saved: say which part. After a lost connection the same tap finishes it;
+      // after a refusal (the game moved on) it isn't offered: a retry would act on the new state.
+      if (!conflict) partial.current = { key, done, id: actor.id };
       const steps = (list: GameUpdateData[]) => { try { return describe(list.map((e) => ({ timestampMillis: 0, data: withActor(e, actor) })) as ActionLog); } catch { return `${list.length} step${list.length === 1 ? "" : "s"}`; } };
-      show({ text: `Only partly saved: ${label}. Saved: ${steps(events.slice(0, done))}. Not saved: ${steps(events.slice(done))}${conflict ? ` (${conflict})` : ""}. Tap it again to save the rest; the saved part won't be repeated.`, tone: "error" });
+      show({ text: `Only partly saved: ${label}. Saved: ${steps(events.slice(0, done))}. Not saved: ${steps(events.slice(done))}${conflict ? ` (${conflict}). Check the screen; Undo or fix the saved part by hand if it no longer applies.` : ". Tap it again to save the rest; the saved part won't be repeated."}`, tone: "error" });
     } else if (!ok) {
       show({ text: conflict
         ? `Not saved: ${label}. The game changed first (${conflict}). Check the screen, then try again if it still applies.`
@@ -288,5 +297,5 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     }
   }
 
-  return { write, undoNewest, pending, toast, setToast };
+  return { write, undoNewest, pending, toast, setToast, seen };
 }
