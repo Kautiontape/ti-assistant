@@ -39,8 +39,10 @@ export function TfComponentFollowUp({ played, active, ctx }: { played: string; a
   if (gains) return gains.needs && !ctx.tracks(gains.needs) ? null : <Gain played={played} active={active} ctx={ctx} />;
   switch (played) {
     case "Witching Hour":
-      // A new speaker, then the benediction token to anyone but the tyrant
-      // (upstream: <StrategicActions.Tyrannus.Primary allowSpeakerToBeTyrant />).
+      // A new speaker, then the benediction token to anyone but the tyrant and
+      // the new speaker (upstream: <StrategicActions.Tyrannus.Primary allowSpeakerToBeTyrant />).
+      // The card would let the new speaker take both tokens, but upstream's
+      // SET_TYRANT refuses the speaker, so the tyrant choice waits for the speaker.
       return <TyrannusPrimary active={active} ctx={ctx} allowSpeakerToBeTyrant />;
     case "Genophage":
       return <Genophage active={active} ctx={ctx} />;

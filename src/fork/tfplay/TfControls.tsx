@@ -43,11 +43,27 @@ export function TfCardControls({ card, active, ctx }: { card: string; active: Fa
 }
 
 // Tyrannus: a new speaker, then the benediction token (the tyrant) to someone
-// who is neither the speaker nor the tyrant. Each is a transfer, so it confirms.
-// Witching Hour (TfComponents.tsx) is the same with allowSpeakerToBeTyrant,
-// following the card text: the speaker may become the tyrant, only the tyrant
-// is left out, and there's no action card draw. (Upstream's flag of that name
-// does the reverse: it still leaves out the speaker and lets the tyrant stay.)
+// who is neither the speaker nor the tyrant. Each is a transfer, so it confirms,
+// and each tap writes one event. The speaker choice leaves out the speaker before
+// the card because the card needs a new speaker. That is not a validator rule:
+// once a new speaker is recorded, upstream's SET_SPEAKER would take the old one
+// back. It also leaves out the tyrant recorded this turn. The tyrant choice leaves
+// out whoever holds the speaker token now, which upstream's SET_TYRANT refuses,
+// and the tyrant before the card. SET_TYRANT refuses the current holder, and
+// once a new tyrant is recorded, handing the token back is a DELETE.
+// One card-legal case puts both tokens on one player for a while, and we keep it
+// on purpose. With no tyrant recorded this turn, the standing tyrant may be made
+// the speaker. Both cards only rule out the speaker (Tyrannus: "a player other
+// than the speaker"; Witching Hour: "other than the current speaker"), and
+// upstream allows it too. The tyrant step then has to move the token, since the
+// tyrant choice leaves out both the new speaker and the old tyrant.
+// A pick that isn't confirmed stays picked when the other write makes it not
+// allowed, but its confirm shows only while the pick is still allowed.
+// Witching Hour (TfComponents.tsx) passes allowSpeakerToBeTyrant, the name of
+// upstream's flag. Its card would let the new speaker also take the benediction
+// token, but upstream can't record that, so the tyrant choice waits until the
+// new speaker is recorded (the card's order), the sheet says why, and there's no
+// action card draw.
 export function TyrannusPrimary({ active, ctx, allowSpeakerToBeTyrant }: { active: FactionId; ctx: Ctx; allowSpeakerToBeTyrant?: boolean }) {
   const { factions, short, w } = ctx;
   const currentTurn = useCurrentTurn();
@@ -62,27 +78,42 @@ export function TyrannusPrimary({ active, ctx, allowSpeakerToBeTyrant }: { activ
   useEffect(() => setNewTyrant(tyrantChange?.newTyrant), [tyrantChange?.newTyrant]);
   const speakerBefore = speakerChange?.prevSpeaker ?? speaker;
   const tyrantBefore = tyrantChange ? tyrantChange.prevTyrant : tyrant;
-  const notTyrant = new Set<FactionId>([...(allowSpeakerToBeTyrant ? [] : [speaker]), ...(tyrantBefore ? [tyrantBefore] : [])]);
+  const tyrantNow = tyrantChange?.newTyrant;
+  // The recorded new tyrant is never in notTyrant: it differs from tyrantBefore,
+  // SET_TYRANT refused it while it was speaker, and speakerOk keeps it from
+  // becoming speaker afterwards. So its option stays enabled.
+  const notTyrant = new Set<FactionId>([...(speaker ? [speaker] : []), ...(tyrantBefore ? [tyrantBefore] : [])]);
+  const speakerOk = (id: FactionId) => id !== speakerBefore && id !== tyrantNow;
+  const tyrantOk = (id: FactionId) => !notTyrant.has(id);
   const chip = (id: FactionId) => <Chip faction={id} factions={factions} short={short} small player={false} />;
+  const speakerOption = (id: FactionId) => ({ value: id as string, disabled: !speakerOk(id), note: id === speakerBefore ? "speaker" : id === tyrantNow ? "tyrant" : undefined, label: chip(id) });
+  const tyrantOption = (id: FactionId) => ({ value: id as string, disabled: !tyrantOk(id), note: id === tyrantBefore ? "tyrant" : id === speaker ? "speaker" : undefined, label: chip(id) });
+  // A pick to confirm: set, not yet recorded, and still allowed.
+  const speakerPick = newSpeaker && newSpeaker !== speakerChange?.newSpeaker && speakerOk(newSpeaker) ? newSpeaker : undefined;
+  const tyrantPick = newTyrant && newTyrant !== tyrantNow && tyrantOk(newTyrant) ? newTyrant : undefined;
   return (
     <div style={{ display: "grid", gap: 10 }}>
       <Choices label={speakerChange ? `New speaker: ${short(speakerChange.newSpeaker)}` : "Who is the new speaker?"} value={newSpeaker} onChange={(v) => setNewSpeaker(v as FactionId)}
-        options={order.map((id) => ({ value: id as string, disabled: id === speakerBefore, note: id === speakerBefore ? "speaker" : undefined, label: chip(id) }))} />
-      {newSpeaker && newSpeaker !== speakerChange?.newSpeaker ? (
+        options={order.map(speakerOption)} />
+      {speakerPick ? (
         <>
-          <p className={kit.confirm}>{short(speakerBefore)} gives {short(newSpeaker)} the speaker token?</p>
-          <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetSpeakerEvent(newSpeaker)], `${short(newSpeaker)} is the new speaker`, active)}>Make {short(newSpeaker)} the speaker</Button>
+          <p className={kit.confirm}>{short(speakerBefore)} gives {short(speakerPick)} the speaker token?</p>
+          <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetSpeakerEvent(speakerPick)], `${short(speakerPick)} is the new speaker`, active)}>Make {short(speakerPick)} the speaker</Button>
         </>
       ) : null}
-      <Choices label={tyrantChange?.newTyrant ? `New tyrant: ${short(tyrantChange.newTyrant)}` : "Who gets the benediction token (the tyrant)?"} value={newTyrant} onChange={(v) => setNewTyrant(v as FactionId)}
-        options={order.map((id) => ({ value: id as string, disabled: notTyrant.has(id) && id !== tyrantChange?.newTyrant, note: id === tyrantBefore ? "tyrant" : id === speaker ? "speaker" : undefined, label: chip(id) }))} />
-      {newTyrant && newTyrant !== tyrantChange?.newTyrant ? (
+      {allowSpeakerToBeTyrant && !speakerChange ? null : (
         <>
-          <p className={kit.confirm}>{tyrantBefore ? `${short(tyrantBefore)} gives ${short(newTyrant)} the benediction token, making them the tyrant?` : `${short(newTyrant)} takes the benediction token, becoming the tyrant?`}</p>
-          <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetTyrantEvent(newTyrant)], `${short(newTyrant)} is the tyrant`, active)}>Make {short(newTyrant)} the tyrant</Button>
+          <Choices label={tyrantNow ? `New tyrant: ${short(tyrantNow)}` : "Who gets the benediction token (the tyrant)?"} value={newTyrant} onChange={(v) => setNewTyrant(v as FactionId)}
+            options={order.map(tyrantOption)} />
+          {tyrantPick ? (
+            <>
+              <p className={kit.confirm}>{tyrantBefore ? `${short(tyrantBefore)} gives ${short(tyrantPick)} the benediction token, making them the tyrant?` : `${short(tyrantPick)} takes the benediction token, becoming the tyrant?`}</p>
+              <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetTyrantEvent(tyrantPick)], `${short(tyrantPick)} is the tyrant`, active)}>Make {short(tyrantPick)} the tyrant</Button>
+            </>
+          ) : null}
         </>
-      ) : null}
-      {allowSpeakerToBeTyrant ? null : <p className={kit.sub}>Then draw 2 action cards at the table.</p>}
+      )}
+      <p className={kit.sub}>{allowSpeakerToBeTyrant ? "Choose the new speaker first: the app can't record one player as both speaker and tyrant, so the new speaker can't also take the benediction token." : "Then draw 2 action cards at the table."}</p>
     </div>
   );
 }
