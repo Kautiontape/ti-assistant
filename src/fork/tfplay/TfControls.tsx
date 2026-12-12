@@ -53,7 +53,8 @@ export function TfCardControls({ card, active, ctx }: { card: string; active: Fa
 // once a new tyrant is recorded, handing the token back is a DELETE.
 // One card-legal case puts both tokens on one player for a while, and we keep it
 // on purpose. With no tyrant recorded this turn, the standing tyrant may be made
-// the speaker. Both cards say "a player other than the current speaker", and
+// the speaker. Both cards only rule out the speaker (Tyrannus: "a player other
+// than the speaker"; Witching Hour: "other than the current speaker"), and
 // upstream allows it too. The tyrant step then has to move the token, since the
 // tyrant choice leaves out both the new speaker and the old tyrant.
 // A pick that isn't confirmed stays picked when the other write makes it not
