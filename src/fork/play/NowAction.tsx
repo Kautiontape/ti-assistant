@@ -1,13 +1,13 @@
 "use client";
 // Now, action phase.
-import { useActionLog, useCurrentTurn, useOptions, usePlanets, useStrategyCards } from "../../context/dataHooks";
+import { useActionLog, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTimers } from "../../context/dataHooks";
 import { usePassedFactionIds } from "../../context/factionDataHooks";
 import { useActiveFactionId, useOnDeckFactionId } from "../../context/gameDataHooks";
 import { getClaimedPlanets } from "../../util/actionLog";
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
-import { fmtDuration, openCombat, sentence, turnStartedAt } from "./logic";
+import { fmtDuration, openCombat, sentence, turnElapsed } from "./logic";
 import { CardControls, CARDS_WITH_CONTROLS, SecondariesCard } from "./NowCards";
 import { StartCombatButton } from "./Combat";
 import { ComponentControls } from "./NowComponent";
@@ -30,6 +30,7 @@ export default function NowAction(ctx: Ctx) {
   const strategyCards = useStrategyCards();
   const log = useActionLog();
   const now = useNow();
+  const { game: live, paused } = useTimers();
   const combat = openCombat(log);
   const planets = usePlanets();
   const te = useOptions().expansions.includes("THUNDERS EDGE");
@@ -57,7 +58,7 @@ export default function NowAction(ctx: Ctx) {
   const isCard = selected && strategyCards[selected as StrategyCardId];
   // Thunder's Edge's Warfare primary is a tactical action of its own (StrategicActions/Warfare.tsx).
   const tactical = selected === "Tactical" || (selected === "Warfare" && te);
-  const started = turnStartedAt(log);
+  const elapsed = now ? turnElapsed(log, live, now, paused) : undefined; // play time: stops while the clock is paused
   const steps = [...currentTurn].reverse()
     .filter((e) => e.data.action !== "SELECT_ACTION" && !(mine && e.data.action === "PLAY_COMPONENT"))
     .map((e) => sentence(e, short, ctx.isFaction)).filter((s): s is string => !!s);
@@ -75,7 +76,7 @@ export default function NowAction(ctx: Ctx) {
       {mine ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(f?.color) }} aria-label="Your turn">
           {helping && helping !== seat ? <HelpBanner who={active} short={short} stop={() => setHelping(undefined)} /> : null}
-          <p className={kit.eyebrow}><span>{whose}</span><span className={kit.num}>{started && now ? fmtDuration(now - started) : ""}</span></p>
+          <p className={kit.eyebrow}><span>{whose}</span><span className={kit.num}>{elapsed !== undefined ? fmtDuration(elapsed) : ""}</span></p>
           {active !== seat && !helping ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div> : null}
           {!selected ? (
             <>
@@ -125,7 +126,7 @@ export default function NowAction(ctx: Ctx) {
         </section>
       ) : (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(f?.color) }} aria-label="Now playing">
-          <p className={kit.eyebrow}><span>Now playing</span><span className={kit.num}>{started && now ? fmtDuration(now - started) : ""}</span></p>
+          <p className={kit.eyebrow}><span>Now playing</span><span className={kit.num}>{elapsed !== undefined ? fmtDuration(elapsed) : ""}</span></p>
           <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div>
           <p className={kit.title} style={{ fontWeight: 400 }}>{actionName ?? "Choosing an action"}{steps.length ? ":" : ""}</p>
           {steps.length ? <ul className={styles.list}>{steps.map((s, i) => <li key={i}>{s}</li>)}</ul> : null}

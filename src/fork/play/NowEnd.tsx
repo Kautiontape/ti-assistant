@@ -2,12 +2,12 @@
 // The end of the game: a banner when someone reaches the target, and the
 // game-over screen (results, points by source, time per player).
 import { useState } from "react";
-import { useActionLog, useOptions } from "../../context/dataHooks";
+import { useActionLog, useOptions, useTimers } from "../../context/dataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { Events } from "../../util/api/events";
 import { computeVPs } from "../../util/factions";
 import { useCompleteOrderedFactionIds } from "../../context/gameDataHooks";
-import { combats as combatsOf, fmtDuration, timeByPlayer } from "./logic";
+import { combats as combatsOf, fmtDuration, playClock, timeByPlayer } from "./logic";
 import styles from "./play.module.scss";
 import { useRace, type Ctx } from "./ui";
 import { Button, Chip, cx, kit, pcolor, RowLink, Rows } from "../ui/kit";
@@ -68,7 +68,7 @@ export default function NowEnd(ctx: Ctx) {
   const { factions, short, w, open } = ctx;
   const rows = useRace(factions);
   const log = useActionLog();
-  const { turns, fights } = timeByPlayer(log);
+  const { turns, fights } = timeByPlayer(log, undefined, useTimers().game, useTimers().paused);
   const time = (id: FactionId) => {
     const t = turns[id] ?? 0, c = fights[id] ?? 0;
     if (!t && !c) return "No time recorded";
@@ -111,8 +111,9 @@ export default function NowEnd(ctx: Ctx) {
 // player with wins, losses and no-winner results, and the longest combat.
 function CombatSummary({ factions, short, open }: Ctx) {
   const log = useActionLog();
-  const { fights } = timeByPlayer(log);
-  const all = combatsOf(log).filter((c) => c.end !== undefined);
+  const { game: live, paused } = useTimers();
+  const { fights } = timeByPlayer(log, undefined, live, paused);
+  const all = combatsOf(log, playClock(log, live, undefined, paused).at).filter((c) => c.end !== undefined);
   if (!all.length) return null;
   const ids = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id)
     .map((id) => {

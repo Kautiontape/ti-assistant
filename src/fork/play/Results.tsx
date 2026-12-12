@@ -5,13 +5,13 @@
 // picker, opened from the game-over screen or the Table tab.
 import { useState } from "react";
 import GameMap from "../../components/Map/GameMap";
-import { useOptions, useTimers } from "../../context/dataHooks";
+import { useActionLog, useOptions, useTimers } from "../../context/dataHooks";
 import { getWormholeNexusSystemNumber } from "../../util/map";
 import { Optional } from "../../util/types/types";
-import { fmtDuration } from "./logic";
+import { fmtDuration, timeByPlayer } from "./logic";
 import styles from "./play.module.scss";
 import { useReplay, type Replay } from "./results";
-import type { Ctx } from "./ui";
+import { useNow, type Ctx } from "./ui";
 import { Button, Choices, cx, kit, pcolor, Sheet as KitSheet, Swatch } from "../ui/kit";
 
 type View = "points" | "techs" | "map" | "time";
@@ -25,7 +25,7 @@ export function ResultsSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
     <KitSheet title="How the game went" close={close}>
       <Choices label="Show" hideLabel value={view} onChange={setView}
         options={[{ value: "points", label: "Points" }, ...(ctx.tracks("TECHS") ? [{ value: "techs" as View, label: "Technology" }] : []), { value: "map", label: "Map" }, { value: "time", label: "Time" }]} />
-      {view === "time" ? <TimeView replay={replay} ctx={ctx} />
+      {view === "time" ? <TimeView ctx={ctx} />
         : failed ? <p className={kit.sub}>The replay couldn't run in this browser, so the rounds can't be shown.</p>
         : !replay ? <p className={kit.sub} role="status" aria-live="polite">Replaying the game…</p>
         : <>
@@ -146,25 +146,25 @@ function MapByRound({ replay, ctx }: { replay: Replay; ctx: Ctx }) {
   );
 }
 
-// Time per player from upstream's timers (the active player's turns), with the
-// replay's turn count and longest turn once it's in.
-function TimeView({ replay, ctx }: { replay?: Replay; ctx: Ctx }) {
+// Time per player as Shawn counts it (timeByPlayer): turns, picks and votes,
+// with the clock's pauses out; combat apart, for both players in it.
+function TimeView({ ctx }: { ctx: Ctx }) {
   const { factions, short } = ctx;
   const timers = useTimers();
-  const ids = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).sort((a, b) => (timers[b] ?? 0) - (timers[a] ?? 0));
-  const max = Math.max(1, ...ids.map((id) => timers[id] ?? 0));
+  const { turns, fights, count, longest } = timeByPlayer(useActionLog(), useNow(), timers.game, timers.paused);
+  const ids = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).sort((a, b) => (turns[b] ?? 0) - (turns[a] ?? 0));
+  const max = Math.max(1, ...ids.map((id) => turns[id] ?? 0));
   return (
     <div style={{ display: "grid", gap: 10 }}>
-      <p className={kit.sub}>Game clock: <span className={kit.num}>{fmtDuration((timers.game ?? 0) * 1000)}</span>. Each player's time is the time it was their turn.</p>
+      <p className={kit.sub}>Game clock: <span className={kit.num}>{fmtDuration((timers.game ?? 0) * 1000)}</span>. Each player's time is their turns, strategy picks and votes, with the clock's pauses taken out. Combat is counted on its own, for both players in it.</p>
       <ul className={styles.bars} aria-label="Time per player">
         {ids.map((id) => {
-          const t = timers[id] ?? 0;
-          const d = replay?.timerData[id];
+          const t = turns[id] ?? 0, c = fights[id] ?? 0, n = count[id] ?? 0;
           return (
             <li key={id} style={{ ["--c" as string]: pcolor(factions[id]?.color) }}>
               <span className={kit.line} style={{ gap: 8 }}><Swatch faction={id} color={factions[id]?.color} small /><b className={kit.grow}>{short(id)}</b><span className={kit.num}>{fmtDuration(t * 1000)}</span></span>
               <span className={styles.barTrack}><i style={{ width: `${(t / max) * 100}%` }} /></span>
-              {d ? <span className={cx(kit.sub)}>{d.numTurns} turns · longest {fmtDuration(d.longestTurn * 1000)}</span> : null}
+              {n || c ? <span className={cx(kit.sub)}>{[n ? `${n} turn${n === 1 ? "" : "s"} · longest ${fmtDuration((longest[id] ?? 0) * 1000)}` : "", c ? `combat ${fmtDuration(c * 1000)}` : ""].filter(Boolean).join(" · ")}</span> : null}
             </li>
           );
         })}

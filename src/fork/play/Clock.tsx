@@ -13,8 +13,8 @@ import { useActiveFactionId } from "../../context/gameDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { getNthMostRecentAction } from "../../util/api/actionLog";
 import { useSetGlobalPause } from "../../util/api/setPause";
-import { fmtDuration } from "./logic";
-import type { Ctx } from "./ui";
+import { fmtDuration, timeByPlayer } from "./logic";
+import { useNow, type Ctx } from "./ui";
 import { Button, kit } from "../ui/kit";
 
 // Runs the game timer, and the active player's in the strategy and action phases.
@@ -54,16 +54,19 @@ export function PausedBanner({ ctx }: { ctx: Ctx }) {
   );
 }
 
-// The Table tab's clock: game time, each player's time, pause.
+// The Table tab's clock: game time, each player's time on turns and decisions
+// and in combat (timeByPlayer, pauses out), pause.
 export function ClockCard({ ctx }: { ctx: Ctx }) {
   const { factions, short } = ctx;
   const pause = usePause();
   const viewOnly = useViewOnly();
+  const { turns, fights } = timeByPlayer(useActionLog(), useNow(), useTimers().game, pause.paused);
   const ids = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => a.order - b.order).map((f) => f.id);
+  const time = (id: FactionId) => `${short(id)} ${fmtDuration((turns[id] ?? 0) * 1000)}${fights[id] ? `, combat ${fmtDuration(fights[id]! * 1000)}` : ""}`;
   return (
     <section className={kit.card} aria-label="Game clock">
       <p className={kit.eyebrow}><span>Game clock</span><span className={kit.num}>{fmtDuration(pause.game)}{pause.paused ? " · paused" : ""}</span></p>
-      <p className={kit.sub}>{ids.map((id) => `${short(id)} ${fmtDuration(pause.faction(id))}`).join(" · ")}</p>
+      <p className={kit.sub}>{ids.map(time).join(" · ")}</p>
       <Button block disabled={viewOnly} onClick={() => pause.set(!pause.paused)}>{pause.paused ? "Resume the clock" : "Pause the clock"}</Button>
     </section>
   );
