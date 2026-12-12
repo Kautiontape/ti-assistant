@@ -8,7 +8,7 @@ import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
 import type { Ctx } from "../play/ui";
 import { Button, Cite, kit, RowAction, Rows, Section, Sheet } from "../ui/kit";
-import { cardEvent, gainedIn, isTwilightsFall, TYPE_NAMES, type TfType } from "./tf";
+import { cardEvent, gainedIn, isTwilightsFall, replacedUpgrade, TYPE_NAMES, type TfType } from "./tf";
 import { THING_KIND, useTfCards } from "./TfThings";
 
 const ORDER: TfType[] = ["ABILITY", "GENOME", "UNIT_UPGRADE", "PARADIGM"];
@@ -61,8 +61,16 @@ export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, titl
   const mine = ownedBy(byType, faction);
   const pool = Object.values(byType[type]).filter((c): c is NonNullable<typeof c> => !!c && c.owner !== faction && (!from || c.owner === from) && (!q || c.name.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => Number(!!a.owner) - Number(!!b.owner) || a.name.localeCompare(b.name));
+  // A unit upgrade replaces the one they hold for the same unit (upstream keeps one each).
+  const replaces = (id: string) => (type === "UNIT_UPGRADE" ? replacedUpgrade(byType.UNIT_UPGRADE, faction, id) : undefined);
+  const replacing = (id: string) => { const r = replaces(id); return r ? `, replacing ${r.name}` : ""; };
   const gain = (id: string, owner: Optional<FactionId>) => w.write([Events.GainTFCardEvent(faction, cardEvent(type, id))],
-    owner ? `${short(faction)} took ${name(type, id)} from ${short(owner)}` : `${short(faction)} gained ${name(type, id)}`, faction);
+    `${owner ? `${short(faction)} took ${name(type, id)} from ${short(owner)}` : `${short(faction)} gained ${name(type, id)}`}${replacing(id)}`, faction);
+  const detail = (c: { id: string; owner?: FactionId }) => {
+    const r = replaces(c.id);
+    if (c.owner) return `Held by ${short(c.owner)}${r ? ` · replaces ${r.name}` : ""}`;
+    return r ? `Replaces ${r.name} (one ${r.unit} upgrade each)` : undefined;
+  };
   const lose = (t: TfType, id: string) => w.write([Events.LoseTFCardEvent(faction, cardEvent(t, id), true)], `${short(faction)} discarded ${name(t, id)}`, faction);
   return (
     <Sheet title={title ?? `${short(faction)}'s cards`} close={close}>
@@ -84,7 +92,7 @@ export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, titl
       <Section title="Gain a card">
         {taking ? (
           <div style={{ display: "grid", gap: 8 }}>
-            <p className={kit.confirm}>{short(faction)} takes {name(type, taking.id)} from {short(taking.owner)}?</p>
+            <p className={kit.confirm}>{short(faction)} takes {name(type, taking.id)} from {short(taking.owner)}{replacing(taking.id)}?</p>
             <div className={kit.buttons}>
               <Button kind="primary" disabled={w.pending} onClick={async () => { if (await gain(taking.id, taking.owner)) setTaking(undefined); }}>Take it</Button>
               <Button onClick={() => setTaking(undefined)}>Cancel</Button>
@@ -104,7 +112,7 @@ export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, titl
         <Rows>
           {pool.slice(0, 40).map((c) => (
             <RowAction key={c.id} verb={c.owner ? "Take" : "Gain"} disabled={w.pending} onClick={() => (c.owner ? setTaking({ id: c.id, owner: c.owner }) : gain(c.id, undefined))}
-              title={c.name} detail={c.owner ? `Held by ${short(c.owner)}` : undefined} />
+              title={c.name} detail={detail(c)} />
           ))}
         </Rows>
         {pool.length > 40 ? <p className={kit.sub}>{pool.length - 40} more: type part of the name to find one.</p> : null}

@@ -12,7 +12,7 @@ import { getAntimatterForFaction, getWavelengthForFaction } from "../../util/tec
 import { groupKey, newestGroup } from "../play/logic";
 import type { Ctx } from "../play/ui";
 import { Button, Chip, Cite, kit, RowAction, Rows, Section, Sheet, Switch, Tag } from "../ui/kit";
-import { cardEvent, SPLICE_CARDS, spliceState, TYPE_NAMES, type SpliceType } from "./tf";
+import { cardEvent, replacedUpgrade, SPLICE_CARDS, spliceState, TYPE_NAMES, type SpliceType } from "./tf";
 import { THING_KIND, useTfCards } from "./TfThings";
 
 export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type: SpliceType; initiator: FactionId; allPlayers?: boolean; close: () => void; ctx: Ctx }) {
@@ -109,10 +109,13 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
         ) : null}
         <Rows>
           {s.revealed.filter((id) => !s.takenBy[id]).map((id) => {
+            // A unit upgrade replaces the picker's upgrade for the same unit (upstream keeps one each).
+            const r = current && type === "UNIT_UPGRADE" ? replacedUpgrade(byType.UNIT_UPGRADE, current, id) : undefined;
+            const wait = s.revealed.length < s.total ? "Turn the rest face up first" : undefined;
             return current ? (
               <RowAction key={id} verb={`${short(current)} takes it`} disabled={w.pending || s.revealed.length < s.total}
-                onClick={() => w.write([Events.GainTFCardEvent(current, cardEvent(type, id))], `${short(current)} took ${name(type, id)} in the splice`, current)}
-                title={byType[type][id]?.name ?? id} detail={s.revealed.length < s.total ? "Turn the rest face up first" : undefined} />
+                onClick={() => w.write([Events.GainTFCardEvent(current, cardEvent(type, id))], `${short(current)} took ${name(type, id)} in the splice${r ? `, replacing ${r.name}` : ""}`, current)}
+                title={byType[type][id]?.name ?? id} detail={r ? (wait ? `${wait} · replaces ${r.name}` : `Replaces ${r.name} (one ${r.unit} upgrade each)`) : wait} />
             ) : <RowAction key={id} verb="Not taken" disabled onClick={() => {}} title={byType[type][id]?.name ?? id} />;
           })}
         </Rows>
