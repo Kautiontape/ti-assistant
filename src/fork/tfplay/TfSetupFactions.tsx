@@ -86,7 +86,9 @@ function TfSetupFactionSheet({ faction, kind, ctx, close }: { faction: FactionId
   // earlier log entry instead of replacing it, so the new choice gets its own.
   const choose = async (id: FactionId) => {
     const events = [...(current ? [Events.ChooseTFFactionEvent(faction, undefined, kind)] : []), Events.ChooseTFFactionEvent(faction, id, kind)];
-    if (await w.write(events, `${short(faction)} uses the ${name(id)} ${WHAT[kind]}`, faction)) close();
+    // Undo removes only the new choice (the clear already deleted the old one).
+    const text = current ? `${short(faction)} now uses the ${name(id)} ${WHAT[kind]} (Undo clears it)` : `${short(faction)} uses the ${name(id)} ${WHAT[kind]}`;
+    if (await w.write(events, text, faction)) close();
   };
   return (
     <Sheet title={`${short(faction)}'s ${WHAT[kind]}`} close={close}>
