@@ -71,7 +71,9 @@ export default function NowAgenda(ctx: Ctx) {
   }
 
   const order = votingOrder(factions, speaker, getActionCardTargets(d.currentTurn, "Hack Election").length > 0);
-  const who = helping ?? seat;
+  // A shared screen ("Always show actions") leads with whoever votes next, as strategy and action lead with whoever is up.
+  const upNext = ctx.table && !helping ? order.find((id) => !d.votes.has(id) && canVote(d, ctx, id)) : undefined;
+  const who = helping ?? upNext ?? seat;
   return (
     <>
       <AgendaCard d={d} agendaNum={agendaNum} ctx={ctx} />
@@ -89,7 +91,7 @@ export default function NowAgenda(ctx: Ctx) {
       ) : (
         <>
           {who && !d.votes.has(who) && canVote(d, ctx, who) ? (
-            <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label="Your vote">
+            <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label={upNext && upNext !== seat ? `Up next: ${short(upNext)} votes` : "Your vote"}>
               <VoteForm d={d} ctx={ctx} faction={who} />
             </section>
           ) : null}
