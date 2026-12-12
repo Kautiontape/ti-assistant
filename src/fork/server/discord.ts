@@ -431,9 +431,11 @@ export async function changeDiscord(id: string, change: { on?: boolean; events?:
 }
 
 // Each photo post waits in the game's lock and the webhook's queue holding its
-// JPEG (MEDIA-2), so at most 4 wait per game. Past that only the photo's id
-// waits, in forkPrivate, where a restart or another table's burst can't lose
-// it: the post is made later from the bucket, one photo at a time (NEW-SEC-3).
+// JPEG (MEDIA-2), so at most 4 wait per game, and another table's burst can't
+// skip this one's. Past 4, only the photo's id waits for the lock; then it is
+// written to forkPrivate and the post is made from the bucket, then or on a
+// later save, one photo at a time (NEW-SEC-3). A restart before its turn in
+// the lock loses it, as it loses the posts ahead of it.
 const gp = globalThis as typeof globalThis & { __forkDiscordPhotoPostsByGame?: Map<string, number> };
 const photoPosts = (gp.__forkDiscordPhotoPostsByGame ??= new Map());
 export async function postPhoto(id: string, meta: PhotoMeta, jpeg: Buffer) {
@@ -487,9 +489,19 @@ async function sendPhoto(id: string, st: DiscordState, base: string, v: NonNulla
   await save(id, st);
 }
 
+// Failed tries of a waiting photo, by "<game>/<photo>". In memory: a restart
+// only gives a photo a few more tries.
+const gf = globalThis as typeof globalThis & { __forkDiscordPhotoTries?: Map<string, number> };
+const photoTries = (gf.__forkDiscordPhotoTries ??= new Map());
+const PHOTO_TRIES = 5;
+
 // Posts the photos whose post had to wait, reading each back from the bucket
-// (its PhotoMeta is in the object's metadata). One deleted since is dropped.
+// (its PhotoMeta is in the object's metadata). One deleted since is dropped,
+// and so is one that has failed PHOTO_TRIES times, so it can't hold up the rest.
 async function postPending(id: string, st: DiscordState, base: string, v: NonNullable<View>) {
+  if (!st.pendingPhotos?.length) return;
+  // Outside the loop: a refused opener stops posts (st.error) and leaves every photo waiting.
+  await ensureThread(id, st, base, v);
   while (st.pendingPhotos?.length) {
     const photoId = st.pendingPhotos[0]!;
     if (!st.posted?.[`photo:${photoId}`]) {
@@ -499,12 +511,20 @@ async function postPending(id: string, st: DiscordState, base: string, v: NonNul
         const meta = JSON.parse(String(md.metadata?.meta)) as PhotoMeta;
         await sendPhoto(id, st, base, v, meta, (await file.download())[0]);
       } catch (e) {
-        // Anything but "no such photo", "not our photo" or Discord refusing this one post waits for the next try.
-        const dropped = (e as { code?: unknown }).code === 404 || e instanceof SyntaxError || (e instanceof DiscordError && !transient(e) && !gone(e));
-        if (!dropped) throw e;
-        console.log(`discord photo: ${id} dropped ${photoId}`, e);
+        // "No such photo", "not our photo" or Discord refusing this one post: drop it. A gone webhook or
+        // thread is reconcile's to handle. Anything else waits for the next try, up to PHOTO_TRIES.
+        const key = `${id}/${photoId}`;
+        const tries = (photoTries.get(key) ?? 0) + 1;
+        const refused = (e as { code?: unknown }).code === 404 || e instanceof SyntaxError || (e instanceof DiscordError && !transient(e) && !gone(e));
+        if (gone(e) || (!refused && tries < PHOTO_TRIES)) {
+          if (!gone(e)) photoTries.set(key, tries);
+          throw e;
+        }
+        photoTries.delete(key);
+        console.log(`discord photo: ${id} dropped ${photoId}${refused ? "" : ` after ${tries} tries`}`, e);
       }
     }
+    photoTries.delete(`${id}/${photoId}`);
     st.pendingPhotos.shift();
     await save(id, st);
   }
