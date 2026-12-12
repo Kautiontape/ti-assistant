@@ -314,7 +314,8 @@ export function ResolveCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order:
   const leaders = leadersOf(tally);
   const toVote = order.filter((id) => counts(d, ctx, id) && !d.votes.has(id));
   const waiting = toVote.length;
-  // Upstream's "Remaining Votes": could the players still to vote change the result?
+  // Upstream's "Remaining Votes", agenda phase only (Executive Order reuses this card in
+  // the action phase, when planets are exhausted): could the players still to vote change the result?
   const left = toVote.reduce((n, id) => n + remainingVotes(d, ctx, id), 0);
   const outlook = `with ${left} vote${left === 1 ? "" : "s"} left: ${voteOutlook(tally, left).canChange ? "" : "not "}enough to change the result`;
   const status = !leaders.length ? "No votes yet" : leaders.length > 1 ? `Tied: ${leaders.map((t) => outcomeLabel(d, ctx, t)).join(", ")}` : `Leading: ${outcomeLabel(d, ctx, leaders[0])} with ${tally[leaders[0]!]}`;
@@ -322,7 +323,7 @@ export function ResolveCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order:
     <section className={kit.card} aria-label="Resolve">
       <p className={kit.eyebrow}><span>Result</span></p>
       <h2 className={kit.title}>{status}</h2>
-      <p className={kit.sub}>{waiting ? `${waiting} still to vote, ${outlook}. ` : "Everyone has voted. "}{d.speaker === seat ? "Resolving is your job as speaker." : `Resolving is ${short(d.speaker)}'s job as speaker.`}</p>
+      <p className={kit.sub}>{waiting ? `${waiting} still to vote${d.state.phase === "AGENDA" ? `, ${outlook}` : ""}. ` : "Everyone has voted. "}{d.speaker === seat ? "Resolving is your job as speaker." : `Resolving is ${short(d.speaker)}'s job as speaker.`}</p>
       <Button kind={waiting ? "secondary" : "primary"} block forOther={d.speaker !== seat} disabled={w.pending}
         onClick={() => open({ kind: "resolve", as: d.speaker })}>{d.speaker === seat ? "Resolve the agenda" : `Resolve for ${short(d.speaker)}`}</Button>
     </section>
