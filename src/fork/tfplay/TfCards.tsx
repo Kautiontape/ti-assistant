@@ -17,12 +17,13 @@ export function ownedBy(byType: ReturnType<typeof useTfCards>["byType"], faction
   return ORDER.map((type) => ({ type, cards: Object.values(byType[type]).filter((c): c is NonNullable<typeof c> => !!c && c.owner === faction).sort((a, b) => a.name.localeCompare(b.name)) }));
 }
 
-// For the player sheet; nothing outside Twilight's Fall.
+// For the player sheet; nothing outside Twilight's Fall, or when the game
+// hides technologies (upstream's FactionTechSummary returns null first).
 export function TfOwnedCards({ faction, ctx }: { faction: FactionId; ctx: Ctx }) {
   const { byType } = useTfCards();
   const options = useOptions();
   const [editing, setEditing] = useState(false);
-  if (!isTwilightsFall(options)) return null;
+  if (!isTwilightsFall(options) || !ctx.tracks("TECHS")) return null;
   const groups = ownedBy(byType, faction);
   return (
     <>
