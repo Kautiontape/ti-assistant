@@ -70,7 +70,7 @@ function useAddPhoto(ctx: Ctx) {
       const by = helping ?? seat;
       if (by) form.append("by", by);
       let res = await fetch(`/api/fork/photos/${gameId}`, { method: "POST", body: form });
-      // 503: two other uploads are running. Wait as long as the server asks (at most 10 s) and try again, twice at most.
+      // 503: another photo for this game, or two on the server, is still uploading. Wait as long as the server asks (at most 10 s) and try again, twice at most.
       for (let tries = 0; res.status === 503 && tries < 2; tries++) {
         const wait = Math.min(10, Number(res.headers.get("Retry-After")) || 5);
         await new Promise((r) => setTimeout(r, wait * 1000));
