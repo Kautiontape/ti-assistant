@@ -5,101 +5,36 @@ import "server-only";
 // things. See docs/ktn/seats-and-notes.md.
 import { Timestamp } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
-import { hasKey, hashKey, hashPin, MAX_KEYS_PER_SEAT, newPin, newSeatKey, PinLimiter, type SeatRecord } from "../notes/keys";
+import { hasKey, hashKey, hashPin, type SeatRecord } from "../notes/keys";
 import { noteRef } from "./notes";
 import { privateRef, readPrivate } from "./private";
+import { claimWithPin, isOwner, solo, type ClaimOpts, type ClaimResult } from "./seatClaim";
 
-// Wrong PINs: 5 per 10 minutes per game+seat+client, so a guesser locks out
-// only themselves, and 30 per 10 minutes per game+seat from anyone. The owner's
-// new PIN clears both for that seat.
-const clientLimiter = new PinLimiter(5);
-const seatLimiter = new PinLimiter(30);
-
-export type ClaimResult =
-  | { ok: true; key: string; pin?: string; joined?: boolean }
-  | { ok: false; status: number; error: string; taken?: boolean };
+export type { ClaimResult };
 
 const seatsOf = (data: FirebaseFirestore.DocumentData | undefined) => ((data?.seats ?? {}) as Record<string, SeatRecord>);
 
-// The phone that set the seat up (its first key, keyHash) owns it; phones that
-// joined with the PIN (moreKeyHashes) can read it but not run it.
-const isOwner = (seat: SeatRecord, key: string) => seat.keyHash === hashKey(key);
-const OWNER_ONLY = "Only the phone that set up this seat can do that.";
-const solo = (seat: SeatRecord): SeatRecord => { const s = { ...seat }; delete s.moreKeyHashes; return s; };
-// A daily cap of wrong PINs per seat on top of the in-memory limits: those
-// allow hundreds a day and a restart forgets them. Kept in the seat record and
-// counted in the claim transaction (a retried transaction recounts from what
-// it read, so it can't count twice). The owner's new PIN resets it.
-const DAILY_MISSES = 50;
-const today = () => new Date().toISOString().slice(0, 10);
-const missesToday = (seat: SeatRecord) => (seat.misses?.day === today() ? seat.misses.n : 0);
-const unmissed = (seat: SeatRecord): SeatRecord => { const s = { ...seat }; delete s.misses; return s; };
-
-// Claims a free seat (returns a key and a PIN), or joins a taken one with its
-// PIN (returns another key for the new device; both keep working). A device that
-// already holds the seat's key gets "ok" again. Only the owner's key can ask for
-// a fresh PIN (newPin) or sign every joined phone out (signOutOthers, which also
-// sets a new PIN, so the old one can't bring them back).
-export async function claimSeat(gameId: string, faction: string, opts: { pin?: string; key?: string; newPin?: boolean; signOutOthers?: boolean; client?: string }): Promise<ClaimResult> {
+// Claims a free seat, joins a taken one with its PIN, or (the owner's key only)
+// shows a new PIN or signs the joined phones out: seatClaim.ts decides, with
+// its wrong-PIN limits keyed `<gameId>:<faction>`. This adds the game's checks
+// and keeps the seat in forkPrivate/<gameId>, with the game's deleteAt.
+export async function claimSeat(gameId: string, faction: string, opts: ClaimOpts): Promise<ClaimResult> {
   const db = await getFirestoreAdmin();
   const gameRef = db.collection("games").doc(gameId);
   const ref = await privateRef(gameId);
-  const limitKey = `${gameId}:${faction}`, clientKey = `${limitKey}:${opts.client ?? "unknown"}`;
-  // A try with a PIN is checked against both limits and counted in one step,
-  // before the transaction (so neither parallel tries nor a retried
-  // transaction get past or double count). It is given back afterwards unless
-  // the PIN was wrong.
-  let blocked: string | undefined, held: { seat: number; client: number } | undefined;
-  if (opts.pin) {
-    const wait = (n: number) => `Try again in ${n === 1 ? "1 minute" : `${n} minutes`}, or have the seat's phone show a new PIN.`;
-    if (clientLimiter.blocked(clientKey)) blocked = `Too many wrong PINs from here. ${wait(clientLimiter.waitMinutes(clientKey))}`;
-    else if (seatLimiter.blocked(limitKey)) blocked = `Too many wrong PINs for this seat. ${wait(seatLimiter.waitMinutes(limitKey))}`;
-    else held = { seat: seatLimiter.take(limitKey), client: clientLimiter.take(clientKey) };
-  }
-  let wrong = false;
-  const result = await db.runTransaction<ClaimResult>(async (tx) => {
-    wrong = false;
+  return claimWithPin(`${gameId}:${faction}`, opts, (pin) => hashPin(gameId, faction, pin), (decide) => db.runTransaction<ClaimResult>(async (tx) => {
     const game = await tx.get(gameRef);
     if (!game.exists || !Object.keys(game.get("factions") ?? {}).includes(faction)) return { ok: false, status: 404, error: "There's no such seat in this game." };
     const snap = await tx.get(ref);
     const seats = seatsOf(snap.data());
-    const cur = seats[faction];
-    const deleteAt = game.get("deleteAt") as Timestamp | undefined;
-    const save = (next: Record<string, SeatRecord>) => {
-      const fields = { seats: next, ...(deleteAt ? { deleteAt } : {}) };
+    const { result, next } = decide(seats[faction]);
+    if (next) {
+      const deleteAt = game.get("deleteAt") as Timestamp | undefined;
+      const fields = { seats: { ...seats, [faction]: next }, ...(deleteAt ? { deleteAt } : {}) };
       tx.set(ref, fields, { mergeFields: Object.keys(fields) });
-    };
-    if (!cur) {
-      const key = newSeatKey(), pin = newPin();
-      save({ ...seats, [faction]: { keyHash: hashKey(key), pinHash: hashPin(gameId, faction, pin), claimedAt: Date.now() } });
-      return { ok: true, key, pin };
     }
-    if (opts.key && hasKey(cur, opts.key)) {
-      if (!opts.newPin && !opts.signOutOthers) return { ok: true, key: opts.key };
-      if (!isOwner(cur, opts.key)) return { ok: false, status: 403, error: OWNER_ONLY };
-      const pin = newPin();
-      save({ ...seats, [faction]: { ...unmissed(opts.signOutOthers ? solo(cur) : cur), pinHash: hashPin(gameId, faction, pin) } });
-      return { ok: true, key: opts.key, pin };
-    }
-    if (!opts.pin) return { ok: false, status: 409, taken: true, error: "Someone has already taken this seat. Enter its PIN to use it here." };
-    if (blocked) return { ok: false, status: 429, error: blocked };
-    if (missesToday(cur) >= DAILY_MISSES) return { ok: false, status: 429, error: "This seat has had too many wrong PINs today. The phone that set it up can show a new PIN." };
-    if (hashPin(gameId, faction, opts.pin) !== cur.pinHash) {
-      wrong = true;
-      save({ ...seats, [faction]: { ...cur, misses: { day: today(), n: missesToday(cur) + 1 } } });
-      return { ok: false, status: 403, taken: true, error: "That PIN isn't right." };
-    }
-    const key = newSeatKey();
-    const more = [...(cur.moreKeyHashes ?? []), hashKey(key)].slice(-(MAX_KEYS_PER_SEAT - 1));
-    save({ ...seats, [faction]: { ...cur, moreKeyHashes: more } });
-    return { ok: true, key, joined: true };
-  }).finally(() => { if (held && !wrong) { seatLimiter.giveBack(limitKey, held.seat); clientLimiter.giveBack(clientKey, held.client); } });
-  if (result.ok && result.joined) { clientLimiter.clear(clientKey); seatLimiter.clear(limitKey); }
-  // A new PIN from the seat's owner lifts every lockout on the seat, each
-  // client's too: guesses at the old PIN say nothing about the new one, and
-  // phones on one Wi-Fi share a client with whoever was guessing.
-  if (result.ok && result.pin) { seatLimiter.clear(limitKey); clientLimiter.clearPrefix(`${limitKey}:`); }
-  return result;
+    return result;
+  }));
 }
 
 // The faction whose seat this request's X-Seat-Key opens, if any, and which
