@@ -12,6 +12,7 @@ export type Expect = {
   active?: string; // whose turn the phone showed
   noAction?: boolean; // the phone showed no action chosen this turn
   noCombat?: boolean; // the phone showed no combat open this turn
+  openCombat?: boolean; // END_COMBAT: the phone showed a combat still open (maybe left open from an earlier turn)
   newest?: number; // UNDO: the server time of the entry the phone means to undo
 };
 
@@ -29,6 +30,17 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   if (ex.noCombat) {
     const count = (a: string) => turn.filter((e) => e.data.action === a).length;
     if (count("START_COMBAT") > count("END_COMBAT")) throw new ForkConflict("a combat is already open");
+  }
+  if (ex.openCombat) {
+    // Open means the newest START_COMBAT/END_COMBAT is a start (combats() in src/fork/play/logic.ts).
+    // A combat left open across End turn isn't in this turn's log: look further back.
+    const isCombat = (e: ActionLogEntry<GameUpdateData>) => e.data.action === "START_COMBAT" || e.data.action === "END_COMBAT";
+    let last = turn.find(isCombat);
+    if (!last) {
+      const recent = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(50));
+      last = recent.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>).find(isCombat);
+    }
+    if (last?.data.action !== "START_COMBAT") throw new ForkConflict("no combat is open");
   }
   if (ex.newest !== undefined) {
     const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(1));

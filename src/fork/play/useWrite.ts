@@ -68,6 +68,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog) {
       return { phase: state.phase, active: state.activeplayer, ...(turn.some((x) => x.data.action === "SELECT_ACTION") ? {} : { noAction: true }) };
     case "START_COMBAT":
       return { noCombat: true };
+    case "END_COMBAT":
+      return { openCombat: true };
   }
   return undefined;
 }
