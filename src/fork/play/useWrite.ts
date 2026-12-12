@@ -8,7 +8,7 @@ import { collection, getDocsFromServer, limit, orderBy, query } from "firebase/f
 import DBConnection from "../../data/DBConnection";
 import { use, useRef, useState } from "react";
 import { DatabaseFnsContext } from "../../context/contexts";
-import { useActionLog, useGameId, useViewOnly } from "../../context/dataHooks";
+import { useActionLog, useAgendas, useGameId, useViewOnly } from "../../context/dataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, TURN_BOUNDARIES } from "../../util/api/actionLog";
@@ -54,7 +54,7 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 
 // What the phone saw when it was tapped, for the writes two phones tend to make
 // together (the server refuses a write whose game has moved on).
-function expectFor(e: GameUpdateData, state: GameState, log: ActionLog) {
+function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>) {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
   switch (e.action) {
@@ -70,6 +70,10 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog) {
       return { noCombat: true };
     case "END_COMBAT":
       return { openCombat: true };
+    case "RESOLVE_AGENDA":
+      // The agenda number moves on in the agenda phase; an Executive Order's doesn't, so also the
+      // agenda the phone showed unresolved (a law shown already resolved can be resolved again).
+      return { phase: state.phase, agendaNum: state.agendaNum, ...(agendas[e.event.agenda]?.resolved ? {} : { unresolved: e.event.agenda }) };
   }
   return undefined;
 }
@@ -110,6 +114,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const gameId = useGameId();
   const viewOnly = useViewOnly();
   const log = useActionLog();
+  const agendas = useAgendas();
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
@@ -129,7 +134,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id: `${seat ?? "nobody"}:${Date.now()}`, ...(table ? { table: true } : {}) };
     let ok = true;
     for (const event of events) {
-      const expect = expectFor(event, state, log);
+      const expect = expectFor(event, state, log, agendas);
       const res = await dataUpdate(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
       if (res === undefined) { ok = false; break; }
     }
@@ -190,7 +195,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       }
       for (const [i, e] of group.entries()) {
         const instead = undoInstead(e, group, log);
-        const res = instead ? await dataUpdate(instead) : await undo(gameId, times[i]!);
+        // times[i] is the server time of e, the server's newest entry by now (the ones before it are undone).
+        const res = instead ? await dataUpdate({ ...instead, expect: { newest: times[i]! } } as unknown as GameUpdateData) : await undo(gameId, times[i]!);
         if (res === undefined) {
           show({ text: "Not undone: someone may have just undone it, or the connection dropped. Check the log.", tone: "error" });
           return;

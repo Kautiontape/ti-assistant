@@ -13,7 +13,9 @@ export type Expect = {
   noAction?: boolean; // the phone showed no action chosen this turn
   noCombat?: boolean; // the phone showed no combat open this turn
   openCombat?: boolean; // END_COMBAT: the phone showed a combat still open (maybe left open from an earlier turn)
-  newest?: number; // UNDO: the server time of the entry the phone means to undo
+  newest?: number; // UNDO (and /play's own undos of a resolve): the server time of the entry the phone means to undo
+  agendaNum?: number; // RESOLVE_AGENDA: the agenda the phone showed (1 or 2); resolving it in the agenda phase moves on to the next
+  unresolved?: AgendaId; // RESOLVE_AGENDA: the phone showed this agenda not resolved yet (Executive Order doesn't move agendaNum)
 };
 
 export class ForkConflict extends Error {}
@@ -42,6 +44,8 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     }
     if (last?.data.action !== "START_COMBAT") throw new ForkConflict("no combat is open");
   }
+  if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`the game is on agenda ${s.agendaNum}, not ${ex.agendaNum}`);
+  if (ex.unresolved && gameData.agendas?.[ex.unresolved]?.resolved) throw new ForkConflict(`${ex.unresolved} is already resolved`);
   if (ex.newest !== undefined) {
     const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(1));
     const at = newest.docs[0]?.get("timestampMillis");
