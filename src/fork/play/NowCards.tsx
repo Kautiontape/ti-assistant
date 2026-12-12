@@ -225,7 +225,7 @@ export function ResearchList({ faction: factionId, research, ctx }: { faction: F
           </div>
         );
       })}
-      {!list.length ? <p className={kit.sub}>Nothing left to research.</p> : null}
+      {!list.length ? <p className={kit.sub}>{q ? `No technology matches “${q}”.` : "Nothing left to research."}</p> : null}
     </>
   );
 }

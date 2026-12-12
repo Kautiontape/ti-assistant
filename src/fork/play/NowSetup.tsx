@@ -75,7 +75,8 @@ export default function NowSetup(ctx: Ctx) {
   const tf = options.expansions.includes("TWILIGHTS FALL");
   const seatFirst = [...order].sort((a, b) => Number(b === seat) - Number(a === seat));
   const choosers = seatFirst.filter((id) => choiceOf(factions[id]));
-  const rapid = !!options.events?.includes("Rapid Mobilization");
+  // Shown only when the game tracks something the event records: planets or technologies.
+  const rapid = !!options.events?.includes("Rapid Mobilization") && (ctx.tracks("PLANETS") || ctx.tracks("TECHS"));
   const rapidLeft = rapid ? seatFirst.filter((id) => !rapidOf(id).done) : [];
   const choicesLeft = choosers.filter((id) => !choiceOf(factions[id])?.done);
   const ready = setupPhaseComplete(factions, revealed, options);
@@ -296,12 +297,14 @@ export function RapidSheet({ faction: id, close, ctx }: { faction: FactionId; cl
             </Rows>
           ) : null}
           <input className={kit.search} type="search" placeholder="Find a planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a planet" />
-          <Rows label="Can take">
-            {canTake.map((p) => (
-              <RowAction key={p.id} verb="Take" disabled={w.pending} title={p.name} end={<span className={kit.num}>{p.resources}/{p.influence}</span>}
-                onClick={() => w.write([Events.ClaimPlanetEvent(id, p.id)], `${short(id)} took control of ${p.name} (Rapid Mobilization)`, id)} />
-            ))}
-          </Rows>
+          {canTake.length ? (
+            <Rows label="Can take">
+              {canTake.map((p) => (
+                <RowAction key={p.id} verb="Take" disabled={w.pending} title={p.name} end={<span className={kit.num}>{p.resources}/{p.influence}</span>}
+                  onClick={() => w.write([Events.ClaimPlanetEvent(id, p.id)], `${short(id)} took control of ${p.name} (Rapid Mobilization)`, id)} />
+              ))}
+            </Rows>
+          ) : <p className={kit.sub}>{q ? `No planet matches “${q}”.` : "No planets left to take."}</p>}
         </div>
       ) : null}
       {r.trackTechs ? (
