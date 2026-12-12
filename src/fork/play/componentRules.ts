@@ -5,6 +5,21 @@ import { hasTech } from "../../util/api/techs";
 import { applyAllPlanetAttachments } from "../../util/planets";
 import { ActionLog, Optional } from "../../util/types/types";
 
+// Secrets Dannel of the Tenth / Blessing of the Yin can't score (DannelOfTheTenth.tsx):
+// upstream's list, in its order.
+export const DANNEL_EXCLUDED: string[] = [
+  "Betray a Friend",
+  "Become a Martyr",
+  "Prove Endurance",
+  "Darken the Skies",
+  "Demonstrate Your Power",
+  "Destroy Their Greatest Ship",
+  "Fight With Precision",
+  "Make an Example of Their World",
+  "Turn Their Fleets to Dust",
+  "Unveil Flagship",
+];
+
 // Dannel of the Tenth / Blessing of the Yin (DannelOfTheTenth.tsx): any planet
 // that isn't a home planet, locked, already the player's or an ocean, in any
 // system; none once 3 are taken this turn.

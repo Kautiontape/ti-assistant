@@ -9,7 +9,7 @@ import { Events } from "../../util/api/events";
 import { applyPlanetAttachments } from "../../util/planets";
 import { Optional } from "../../util/types/types";
 import { TfCardsSheet } from "../tfplay/TfCards";
-import { dannelPlanets } from "./componentRules";
+import { DANNEL_EXCLUDED, dannelPlanets } from "./componentRules";
 import { gainedIn, tfNames } from "../tfplay/tf";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows } from "../ui/kit";
@@ -113,7 +113,7 @@ export function Dannel({ played = "Dannel of the Tenth", active, ctx }: { played
       {ctx.tracks("PLANETS") && taken.length >= 3 ? <p className={kit.sub}>That&apos;s 3, the most {played} allows.</p> : null}
       {ctx.tracks("OBJECTIVES") ? (
         <Rows>
-          <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true })} title="Scored a secret?" detail="Action-phase secrets" />
+          <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true, exclude: DANNEL_EXCLUDED })} title="Scored a secret?" detail="Action-phase secrets" />
         </Rows>
       ) : null}
     </div>
