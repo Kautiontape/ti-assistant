@@ -10,6 +10,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
 import { actorOf, checksAndBalancesTargets, claimablePlanets, groupKey, newestGroup, roundsOf, sentence, subjectOf, turnOwners } from "./logic";
+import { actorNote } from "./logText";
 import { ActionLog, Optional } from "../../util/types/types";
 import styles from "./play.module.scss";
 import { useWrite } from "./useWrite";
@@ -268,8 +269,7 @@ function FeedRow({ e, factions, short, isFaction, subject }: { e: ActionLogEntry
   const who = subject(e);
   const actor = actorOf(e);
   const capital = /^[A-Z]/.test(s);
-  const by = actor?.as && actor.seat ? `${short(actor.seat)} did this for ${short(actor.as)}${actor.table ? " on the shared screen" : ""}`
-    : actor?.table ? "On the shared screen" : null;
+  const by = actorNote(actor, who, short, s);
   return (
     <li>
       {who ? <Swatch faction={who} color={factions[who]?.color} small /> : <span />}
