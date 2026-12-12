@@ -16,7 +16,7 @@ import { processMapString } from "../../util/map";
 import { Optional } from "../../util/types/types";
 import { startingTechChoices } from "./logic";
 import type { Ctx } from "./ui";
-import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
+import { Button, Chip, Choices, kit, More, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 
 const TECH_TYPE: Record<string, string> = { GREEN: "Biotic", BLUE: "Propulsion", YELLOW: "Cybernetic", RED: "Warfare", UPGRADE: "Unit upgrade" };
 
@@ -60,13 +60,12 @@ export default function NowSetup(ctx: Ctx) {
       <section className={kit.card} aria-label="Setup">
         <p className={kit.eyebrow}><span>Setup</span></p>
         <h2 className={kit.title}>Set up the game</h2>
-        <details>
-          <summary className={kit.sub} style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>On the board (not tracked)</summary>
+        <More title="On the board (not tracked)">
           <p className={kit.sub}>
             Build the galaxy and shuffle the decks. Everyone takes their starting units, planets and technologies.
             Each player draws 2 secret objectives and keeps 1, then the secret deck is reshuffled. Draw 5 stage I and 5 stage II objectives.
           </p>
-        </details>
+        </More>
         <MapString ctx={ctx} />
       </section>
 

@@ -17,7 +17,7 @@ import {
 import styles from "./play.module.scss";
 import { StatusAbilities } from "./StatusAbilities";
 import { HelpBanner, type Ctx, type Sheet } from "./ui";
-import { Button, Chip, Choices, cx, kit, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
+import { Button, Chip, Choices, cx, kit, More, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import { TfStatusFinish } from "../tfplay/TfTable";
 
 // Scoring goes in initiative order: by strategy card, then anyone without one.
@@ -119,8 +119,7 @@ export default function NowStatus(ctx: Ctx) {
             <Button size="small" forOther={speaker !== seat} disabled={w.pending} onClick={() => open({ kind: "reveal", as: speaker })}>{speaker === seat ? "Reveal" : `Reveal for ${short(speaker)}`}</Button>
           </div>
         )}
-        <details>
-          <summary className={kit.sub} style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>The steps of the phase</summary>
+        <More title="The steps of the phase">
           {/* Upstream's numbered steps, in its order; the first two are tracked above, the rest happen on the board. */}
           <ol className={kit.sub} style={{ margin: 0, paddingLeft: 22, display: "grid", gap: 4 }}>
             <li>Score objectives, in initiative order.</li>
@@ -132,7 +131,7 @@ export default function NowStatus(ctx: Ctx) {
             <li>Repair units.</li>
             <li>Return strategy cards.</li>
           </ol>
-        </details>
+        </More>
         <StatusAbilities ctx={ctx} />
       </section>
 
