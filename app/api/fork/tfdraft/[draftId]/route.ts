@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readJson } from "../../../../../src/fork/server/body";
 import { changeTfDraft, handOf, startTfGame, TfDraftError } from "../../../../../src/fork/tfdraft/server";
 import { claimDraftSeat } from "../../../../../src/fork/tfdraft/seats";
 
@@ -30,8 +31,10 @@ export async function GET(req: Request, { params }: RouteContext<"/api/fork/tfdr
 // Claiming a seat, a pick, a secret pick, an undo, or creating the game once the draft is done.
 export async function POST(req: Request, { params }: RouteContext<"/api/fork/tfdraft/[draftId]">) {
   const { draftId } = await params;
+  const read = await readJson(req);
+  if (!read.ok) return read.res;
   try {
-    const body = await req.json();
+    const body = read.body as Record<string, unknown>;
     if (body.action === "start") return NextResponse.json({ gameId: await startTfGame(draftId) });
     if (body.action === "claim") {
       const r = await claimDraftSeat(draftId, body.player, { key: seatKey(req), pin: typeof body.pin === "string" ? body.pin.slice(0, 12) : undefined, newPin: body.newPin === true });

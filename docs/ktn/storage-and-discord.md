@@ -22,6 +22,10 @@ bucket is private, and the app's routes read it back.
   re-encodes it with sharp (which also drops EXIF, location included), makes
   the thumbnail, and refuses anything that isn't an image, or is over 15 MB or
   25 megapixels (`photos.ts`, sharp's `limitInputPixels`). Anyone who can change the game can add or delete a photo.
+  The server takes at most two uploads at once and asks the rest to try
+  again. Listing and deleting photos need the game; once it has expired the
+  files stay in the bucket and only the export points to them. Photo posts to
+  Discord are skipped while 4 are already waiting.
 - **Exports** (`src/fork/server/exportGame.ts`): written after the save that
   ends the game (seam S9), and by the daily cron (`/api/fork/export`, cron
   header only, blocked by nginx) for every game changed since its last export.
@@ -32,8 +36,9 @@ bucket is private, and the app's routes read it back.
 console (Storage, Get started, a US region such as us-east1), then set
 `FORK_STORAGE_BUCKET` in `/opt/services/ti-assistant/.env` to its name
 (`<project-id>.firebasestorage.app`). The service account already has access
-to buckets in its own project. Copy the updated nginx site
-(`client_max_body_size 16m`, the export route blocked) to ktn.
+to buckets in its own project. Copy the updated nginx site to ktn. It takes
+bodies up to 16m on `/api/fork/photos/`, 512k on `/api/fork/notes/` and
+256k everywhere else, and blocks the export route.
 
 ## Discord
 
@@ -52,7 +57,9 @@ and posts those the game asked for:
 | The final result | the winner and the final scoreboard |
 
 Whose turn it is is never posted. A post whose log entry is undone is deleted
-from Discord; deleting a photo deletes its post. Posts never ping anyone.
+from Discord (each save checks the newest 20 posts from the last 12 hours);
+deleting a photo deletes its post. Posts never ping anyone, and player names
+longer than 40 characters are cut short in them.
 
 - **Where:** `FORK_DISCORD_WEBHOOK` is the server's webhook; every game posts
   there unless it turns posts off or sets a webhook of its own (game settings,

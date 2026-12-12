@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { canEditGame } from "../../../../../server/util/fetch";
 import { postPhoto } from "../../../../../src/fork/server/discord";
-import { makePhotos, MAX_UPLOAD_BYTES, newPhotoId, NotAPhoto } from "../../../../../src/fork/server/photos";
+import { makePhotos, MAX_UPLOAD_BYTES, newPhotoId, NotAPhoto, startUpload } from "../../../../../src/fork/server/photos";
 import { listPhotos, MAX_PHOTOS, PhotoMeta, savePhoto, storageReady, validGameId } from "../../../../../src/fork/server/storage";
 import { getFirestoreAdmin } from "../../../../../src/util/server";
 
@@ -11,6 +11,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ gameId:
   const { gameId } = await params;
   if (!storageReady()) return NextResponse.json({ ready: false, photos: [] });
   if (!validGameId(gameId)) return NextResponse.json({ error: "There's no such game." }, { status: 404 });
+  if (!(await (await getFirestoreAdmin()).collection("games").doc(gameId).get()).exists) return NextResponse.json({ error: "There's no such game." }, { status: 404 });
   return NextResponse.json({ ready: true, photos: await listPhotos(gameId) }, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -27,18 +28,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ gameId:
   const db = await getFirestoreAdmin();
   const game = await db.collection("games").doc(gameId).get();
   if (!game.exists) return NextResponse.json({ error: "There's no such game." }, { status: 404 });
+  const release = startUpload();
+  if (!release) return NextResponse.json({ error: "Another photo is still uploading. Try again in a moment." }, { status: 503, headers: { "Retry-After": "5" } });
 
-  let form: FormData;
   try {
-    form = await req.formData();
-  } catch {
-    return NextResponse.json({ error: "No photo came with that." }, { status: 400 });
-  }
-  const file = form.get("photo");
-  if (!(file instanceof Blob) || file.size === 0) return NextResponse.json({ error: "No photo came with that." }, { status: 400 });
-  if (file.size > MAX_UPLOAD_BYTES) return NextResponse.json({ error: "That photo is too big (15 MB at most)." }, { status: 413 });
-  const by = form.get("by");
-  try {
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch {
+      return NextResponse.json({ error: "No photo came with that." }, { status: 400 });
+    }
+    const file = form.get("photo");
+    if (!(file instanceof Blob) || file.size === 0) return NextResponse.json({ error: "No photo came with that." }, { status: 400 });
+    if (file.size > MAX_UPLOAD_BYTES) return NextResponse.json({ error: "That photo is too big (15 MB at most)." }, { status: 413 });
+    const by = form.get("by");
     const { full, thumb, width, height } = await makePhotos(Buffer.from(await file.arrayBuffer()));
     const meta: PhotoMeta = {
       id: newPhotoId(),
@@ -56,5 +59,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ gameId:
   } catch (e) {
     if (e instanceof NotAPhoto) return NextResponse.json({ error: e.message }, { status: 415 });
     throw e;
+  } finally {
+    release();
   }
 }

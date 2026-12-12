@@ -9,7 +9,7 @@ import { getFactions } from "../../../server/data/factions";
 import { getSystems } from "../../../server/data/systems";
 import { getFirestoreAdmin, getIntl } from "../../util/server";
 import { layoutFor, needsPok } from "./layout";
-import { buildMapString, fromStored, holdings, MAX_SLICES, pickProblem, PLAYER_COUNTS, slicesProblems, toStored, type Draft, type DraftSystem, type Pick, type PickKind, type StoredDraft } from "./milty";
+import { buildMapString, DEFAULT_LIMITS, fromStored, holdings, MAX_SLICES, pickProblem, PLAYER_COUNTS, slicesProblems, toStored, type Draft, type DraftLimits, type DraftSystem, type Pick, type PickKind, type StoredDraft } from "./milty";
 
 export const DRAFTS = "forkDrafts";
 
@@ -21,31 +21,49 @@ const ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 const makeId = () => Array.from({ length: 6 }, () => ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]).join("");
 
 function isSlices(x: unknown, players: number): x is string[][] {
-  return Array.isArray(x) && x.length >= players && x.length <= MAX_SLICES && x.every((s) => Array.isArray(s) && s.length === 5 && s.every((t) => typeof t === "string" && /^\d+$/.test(t)));
+  return Array.isArray(x) && x.length >= players && x.length <= MAX_SLICES && x.every((s) => Array.isArray(s) && s.length === 5 && s.every((t) => typeof t === "string" && /^\d{1,4}$/.test(t)));
 }
 function isOrder(x: unknown, players: number): x is number[] {
   return Array.isArray(x) && x.length === players && [...x].sort((a, b) => a - b).every((v, i) => v === i);
 }
 
+// The faction ids upstream knows, for checking the factions a phone sends.
+// Fetched before a transaction: checkSetup runs inside one and stays sync.
+async function knownFactions() {
+  return new Set(Object.keys(getFactions(await getIntl("en"))));
+}
+
+// The slice limits a draft keeps: Milty's keys only, each a number from 0 to
+// 25 or a yes/no as the default has it; anything else gets the default.
+function checkLimits(x: unknown): DraftLimits {
+  const sent = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  const out: Record<string, number | boolean> = { ...DEFAULT_LIMITS };
+  for (const [k, def] of Object.entries(DEFAULT_LIMITS)) {
+    const v = sent[k];
+    if (typeof def === "number" && typeof v === "number" && Number.isFinite(v)) out[k] = Math.min(25, Math.max(0, v));
+    else if (typeof def === "boolean" && typeof v === "boolean") out[k] = v;
+  }
+  return out as unknown as DraftLimits;
+}
+
 // What a phone sends to make or reroll a draft. The phone generates the slices
-// from upstream's base data; the server checks their shape, and checks
-// hand-entered slices against upstream's systems.
-export function checkSetup(body: Record<string, unknown>, expansions: string[]) {
+// from upstream's base data; the server checks their shape and every tile
+// against upstream's systems, and the factions against upstream's.
+export function checkSetup(body: Record<string, unknown>, expansions: string[], factionIds: Set<string>) {
   const players = body.players;
   if (!Array.isArray(players) || !PLAYER_COUNTS.includes(players.length) || !players.every((p) => typeof p === "string" && p.length <= 40)) throw new DraftError(400, "A draft needs 3 to 8 player names (they can be blank).");
   const n = players.length;
   if (needsPok(n) && !expansions.includes("POK")) throw new DraftError(400, `${n} players need Prophecy of Kings: the map uses its hyperlanes.`);
   if (!isSlices(body.slices, n)) throw new DraftError(400, "The slices aren't valid.");
-  if (body.customSlices) {
-    const problems = slicesProblems(body.slices, getSystems() as unknown as Record<string, DraftSystem>, expansions, n);
-    if (problems.length) throw new DraftError(400, problems.slice(0, 3).join(" "));
-  }
+  const problems = slicesProblems(body.slices, getSystems() as unknown as Record<string, DraftSystem>, expansions, n);
+  if (problems.length) throw new DraftError(400, problems.slice(0, 3).join(" "));
   if (!isOrder(body.order, n)) throw new DraftError(400, "The draft order isn't valid.");
+  const known = (f: unknown) => typeof f === "string" && f.length <= 60 && factionIds.has(f);
   const factions = body.factions;
-  if (!Array.isArray(factions) || factions.length < n || factions.length > 60 || !factions.every((f) => typeof f === "string")) throw new DraftError(400, "The factions aren't valid.");
+  if (!Array.isArray(factions) || factions.length < n || factions.length > 60 || !factions.every(known)) throw new DraftError(400, "The factions aren't valid.");
   if (new Set(factions).size !== factions.length || new Set((body.slices as string[][]).flat()).size !== (body.slices as string[][]).flat().length) throw new DraftError(400, "Something is listed twice.");
   const pool = body.factionPool;
-  if (pool !== undefined && !(Array.isArray(pool) && pool.length <= 60 && pool.every((f) => typeof f === "string"))) throw new DraftError(400, "The chosen factions aren't valid.");
+  if (pool !== undefined && !(Array.isArray(pool) && pool.length <= 60 && pool.every(known))) throw new DraftError(400, "The chosen factions aren't valid.");
   // Firestore refuses undefined, so the optional fields are only added when set.
   return {
     players: players as string[], slices: body.slices, order: body.order, factions: factions as string[],
@@ -56,7 +74,7 @@ export function checkSetup(body: Record<string, unknown>, expansions: string[]) 
 
 export async function createDraft(body: Record<string, unknown>) {
   const expansions = (Array.isArray(body.expansions) ? (body.expansions as string[]).filter((e) => (BASE_OPTIONS.expansions as string[]).includes(e)) : BASE_OPTIONS.expansions) as string[];
-  const setup = checkSetup(body, expansions);
+  const setup = checkSetup(body, expansions, await knownFactions());
   const db = await getFirestoreAdmin();
   let id = makeId();
   while ((await db.collection(DRAFTS).doc(id).get()).exists) id = makeId();
@@ -68,7 +86,7 @@ export async function createDraft(body: Record<string, unknown>) {
     createdAt: Date.now(),
     ...setup,
     seed: String(body.seed ?? "").slice(0, 40),
-    limits: body.limits as Draft["limits"],
+    limits: checkLimits(body.limits),
     expansions,
     victoryPoints: body.victoryPoints === 14 ? 14 : 10,
     picks: [],
@@ -82,6 +100,7 @@ export async function createDraft(body: Record<string, unknown>) {
 export async function changeDraft(id: string, body: Record<string, unknown>) {
   const db = await getFirestoreAdmin();
   const ref = db.collection(DRAFTS).doc(id);
+  const factionIds = body.action === "reroll" ? await knownFactions() : new Set<string>();
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new DraftError(404, "No draft with that code.");
@@ -106,7 +125,7 @@ export async function changeDraft(id: string, body: Record<string, unknown>) {
       }
       case "reroll": {
         if (d.picks.length) throw new DraftError(409, "Slices can only change before the first pick.");
-        const setup = checkSetup({ ...body, players: d.players, customSlices: d.customSlices, factionPool: d.factionPool }, d.expansions);
+        const setup = checkSetup({ ...body, players: d.players, customSlices: d.customSlices, factionPool: d.factionPool }, d.expansions, factionIds);
         if (d.customSlices && JSON.stringify(setup.slices) !== JSON.stringify(d.slices)) throw new DraftError(409, "These slices were entered by hand; a reroll keeps them.");
         tx.update(ref, { slices: toStored(setup).slices, factions: setup.factions, order: setup.order, seed: String(body.seed ?? "").slice(0, 40) });
         return { picks: 0 };

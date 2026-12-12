@@ -48,6 +48,23 @@ async function convert(input: Buffer) {
   }
 }
 
+// At most two uploads in the whole process (MEDIA-2): each holds its form body
+// and a copy of it (up to ~30 MB) until it's converted and saved, and the
+// container has 384 MB. On globalThis because route bundles can load this
+// module more than once.
+const gu = globalThis as typeof globalThis & { __forkPhotoUploads?: { n: number } };
+const uploads = (gu.__forkPhotoUploads ??= { n: 0 });
+export function startUpload(): (() => void) | undefined {
+  if (uploads.n >= 2) return undefined;
+  uploads.n++;
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    uploads.n--;
+  };
+}
+
 export function newPhotoId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
