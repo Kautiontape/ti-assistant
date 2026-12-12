@@ -44,11 +44,18 @@ exactly the same. It just has no notes.
    `CF-Connecting-IP`, but still stops at the seat's 30. Over either limit the server
    answers 429 ("Too many wrong PINs from here." or "… for this seat.") until the window
    passes. A guesser locks out only their own client, so the owner's second phone can
-   usually still join. Phones on one Wi-Fi share a client, so the owner showing a new PIN
+   usually still join. A successful join resets that seat's 10-minute count and the joiner's client
+   count. Phones on one Wi-Fi share a client, so the owner showing a new PIN
    (or signing others out) clears every count for the seat, each client's too (assumed:
    guesses at the old PIN say nothing about the new one). Each try is checked and counted
    in one step before the server looks at the seat, so tries sent at once can't get past
    the limit.
+   On top of that, a seat takes at most 50 wrong PINs a day (UTC), counted in the seat
+   record (`misses: { day, n }`, in the claim transaction, so a restart doesn't reset it
+   and a retried transaction doesn't count twice). Past that every client gets 429 "This
+   seat has had too many wrong PINs today. The phone that set it up can show a new PIN.",
+   even with the right PIN, until the next day or until the owner shows a new PIN or signs
+   the other phones out, which resets it. A joined phone can't reset it.
 5. A phone that changes seat keeps the old one: the old key is set aside on the phone
    (`play-seat-key-<gameId>-<faction>`) and comes back if it switches back (that is not a
    new claim), so switching never costs the seat or its PIN.
@@ -70,7 +77,7 @@ this phone opens it) or "set up on another phone", and shows no marks when the s
 be reached.
 
 The server code is `src/fork/server/seats.ts`; state is `forkPrivate/<gameId>.seats`
-(`{ [factionId]: { keyHash, pinHash, claimedAt, moreKeyHashes? } }`; `keyHash` is the owner's key, `moreKeyHashes` the joined phones'). Routes read the key
+(`{ [factionId]: { keyHash, pinHash, claimedAt, moreKeyHashes?, misses? } }`; `keyHash` is the owner's key, `moreKeyHashes` the joined phones', `misses` today's wrong PINs). Routes read the key
 from the `X-Seat-Key` header with `seatFromRequest(gameId, req)`, which returns the faction
 or `undefined`. Features that read private things (notes, DMs) use that and never take a seat from a URL or body.
 

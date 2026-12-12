@@ -11,7 +11,8 @@ export const newPin = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
 export const hashPin = (gameId: string, faction: string, pin: string) => sha256(`pin:${gameId}:${faction}:${pin}`);
 export const hashKey = (key: string) => sha256(`key:${key}`);
 
-export type SeatRecord = { keyHash: string; pinHash: string; claimedAt: number; moreKeyHashes?: string[] };
+// misses: wrong PINs today (UTC day), kept with the seat so a restart doesn't reset them.
+export type SeatRecord = { keyHash: string; pinHash: string; claimedAt: number; moreKeyHashes?: string[]; misses?: { day: string; n: number } };
 export const MAX_KEYS_PER_SEAT = 8;
 
 export const hasKey = (seat: SeatRecord, key: string) => {

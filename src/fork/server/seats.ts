@@ -26,6 +26,14 @@ const seatsOf = (data: FirebaseFirestore.DocumentData | undefined) => ((data?.se
 const isOwner = (seat: SeatRecord, key: string) => seat.keyHash === hashKey(key);
 const OWNER_ONLY = "Only the phone that set up this seat can do that.";
 const solo = (seat: SeatRecord): SeatRecord => { const s = { ...seat }; delete s.moreKeyHashes; return s; };
+// A daily cap of wrong PINs per seat on top of the in-memory limits: those
+// allow hundreds a day and a restart forgets them. Kept in the seat record and
+// counted in the claim transaction (a retried transaction recounts from what
+// it read, so it can't count twice). The owner's new PIN resets it.
+const DAILY_MISSES = 50;
+const today = () => new Date().toISOString().slice(0, 10);
+const missesToday = (seat: SeatRecord) => (seat.misses?.day === today() ? seat.misses.n : 0);
+const unmissed = (seat: SeatRecord): SeatRecord => { const s = { ...seat }; delete s.misses; return s; };
 
 // Claims a free seat (returns a key and a PIN), or joins a taken one with its
 // PIN (returns another key for the new device; both keep working). A device that
@@ -70,13 +78,15 @@ export async function claimSeat(gameId: string, faction: string, opts: { pin?: s
       if (!opts.newPin && !opts.signOutOthers) return { ok: true, key: opts.key };
       if (!isOwner(cur, opts.key)) return { ok: false, status: 403, error: OWNER_ONLY };
       const pin = newPin();
-      save({ ...seats, [faction]: { ...(opts.signOutOthers ? solo(cur) : cur), pinHash: hashPin(gameId, faction, pin) } });
+      save({ ...seats, [faction]: { ...unmissed(opts.signOutOthers ? solo(cur) : cur), pinHash: hashPin(gameId, faction, pin) } });
       return { ok: true, key: opts.key, pin };
     }
     if (!opts.pin) return { ok: false, status: 409, taken: true, error: "Someone has already taken this seat. Enter its PIN to use it here." };
     if (blocked) return { ok: false, status: 429, error: blocked };
+    if (missesToday(cur) >= DAILY_MISSES) return { ok: false, status: 429, error: "This seat has had too many wrong PINs today. The phone that set it up can show a new PIN." };
     if (hashPin(gameId, faction, opts.pin) !== cur.pinHash) {
       wrong = true;
+      save({ ...seats, [faction]: { ...cur, misses: { day: today(), n: missesToday(cur) + 1 } } });
       return { ok: false, status: 403, taken: true, error: "That PIN isn't right." };
     }
     const key = newSeatKey();
