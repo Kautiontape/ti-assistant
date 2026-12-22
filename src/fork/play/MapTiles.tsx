@@ -16,6 +16,7 @@ import { getMapString } from "../../util/options";
 import { ActionLog, Optional } from "../../util/types/types";
 import styles from "./play.module.scss";
 import type { Ctx } from "./ui";
+import { swapTakeBack } from "./componentRules";
 import { Button, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
 
 export const MAP_TILE_COMPONENTS = new Set(["Star Chart", "Azdel's Key", "Age of Exploration"]);
@@ -145,16 +146,25 @@ function AddTileSheet({ component, faction, close, ctx }: { component: string; f
 // ---------- Riftwalker Meian / Changing the Ways: swap two systems ----------
 // Upstream's RiftwalkerMeian.tsx drags one tile onto another in its map builder
 // (hyperlanes stay put) and sends SWAP_MAP_TILES; a second swap in the same turn
-// replaces the first in the log, so sending the same pair again takes it back.
+// replaces the first in the log, so sending what the two positions now hold takes
+// it back. Once Mallice is purged its slot holds 81 (the supernova Muaat's hero
+// leaves), and upstream lets that slot (index -2) be swapped too.
 const RIFTWALKER = new Set(["Riftwalker Meian", "Changing the Ways"]);
 
 function useSwappable(ctx: Ctx, component: string) {
   const t = useTiles(ctx, component);
+  const options = useOptions();
+  const planets = usePlanets();
   if (!t) return undefined;
+  const nexus = getWormholeNexusSystemNumber(options, planets, ctx.factions);
   const home = (tile: string) => { const f = t.ordered.find((x) => getFactionSystemNumber(x) === tile); return f ? `${ctx.short(f.id)}'s home system (${tile})` : undefined; };
-  const label = (tile: string) => (isFactionHomeSystem(tile) ? home(tile) : undefined) ?? t.name(tile);
-  const list = t.tiles.map((tile, index) => ({ tile, index })).filter(({ tile }) => tile && tile !== "-1" && tile !== "0" && t.baseSystems[tile] && t.baseSystems[tile]!.type !== "HYPERLANE");
-  return { ...t, label, list };
+  const label = (tile: string, index?: number) => {
+    const l = tile === "81" ? "81 (supernova)" : (isFactionHomeSystem(tile) ? home(tile) : undefined) ?? t.name(tile);
+    return index === -2 ? `Wormhole nexus (Mallice's slot): ${l}` : l;
+  };
+  const slot = nexus === "PURGED" || nexus === "81" ? [{ tile: "81", index: -2 }] : [];
+  const list = slot.concat(t.tiles.map((tile, index) => ({ tile, index })).filter(({ tile }) => tile && tile !== "-1" && tile !== "0" && t.baseSystems[tile] && t.baseSystems[tile]!.type !== "HYPERLANE"));
+  return { ...t, label, list, nexus };
 }
 
 function RiftwalkerFollowUp({ played, active, ctx }: { played: string; active: FactionId; ctx: Ctx }) {
@@ -165,8 +175,8 @@ function RiftwalkerFollowUp({ played, active, ctx }: { played: string; active: F
   if (done) {
     return (
       <Rows label="Map">
-        <RowAction verb="Take back" disabled={ctx.w.pending} title={`Swapped ${t.label(done.oldItem.systemNumber)} and ${t.label(done.newItem.systemNumber)}`} detail="The Map tab shows it"
-          onClick={() => ctx.w.write([Events.SwapMapTilesEvent(done.oldItem, done.newItem)], `${ctx.short(active)} took back swapping systems`, active)} />
+        <RowAction verb="Take back" disabled={ctx.w.pending} title={`Swapped ${t.label(done.oldItem.systemNumber, done.oldItem.index)} and ${t.label(done.newItem.systemNumber, done.newItem.index)}`} detail="The Map tab shows it"
+          onClick={() => ctx.w.write([Events.SwapMapTilesEvent(...swapTakeBack(done))], `${ctx.short(active)} took back swapping systems`, active)} />
       </Rows>
     );
   }
@@ -184,18 +194,19 @@ function RiftwalkerSheet({ component, faction, close, ctx }: { component: string
   if (!t) return null;
   const pick = (i: Optional<string>) => t.list.find((x) => String(x.index) === i);
   const first = pick(a), second = pick(b);
-  const shown = t.list.filter((x) => String(x.index) !== a && (!q || t.label(x.tile).toLowerCase().includes(q.toLowerCase())));
-  // The map as it would be, for the preview.
-  const preview = first && second ? (() => { const arr = t.tiles.slice(); arr[first.index] = second.tile; arr[second.index] = first.tile; return arr.join(" "); })() : undefined;
+  const shown = t.list.filter((x) => String(x.index) !== a && (!q || t.label(x.tile, x.index).toLowerCase().includes(q.toLowerCase())));
+  // The map as it would be, for the preview; the Mallice slot (-2) is the board's wormhole nexus corner.
+  const preview = first && second ? (() => { const arr = t.tiles.slice(); if (first.index !== -2) arr[first.index] = second.tile; if (second.index !== -2) arr[second.index] = first.tile; return arr.join(" "); })() : undefined;
+  const nexus = first?.index === -2 ? second?.tile : second?.index === -2 ? first?.tile : t.nexus;
   return (
     <KitSheet title={`${component}: swap two systems`} close={close}>
       <input className={kit.search} type="search" placeholder="Find a tile or planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a tile or planet" />
       <Choices label={first ? "Swap it with" : "Which system first?"} list value={first ? b : a} onChange={(v) => (first ? setB(v) : setA(v))}
-        options={shown.slice(0, 60).map((x) => ({ value: String(x.index), label: t.label(x.tile) }))} />
+        options={shown.slice(0, 60).map((x) => ({ value: String(x.index), label: t.label(x.tile, x.index) }))} />
       {first ? (
         <div className={kit.section}>
           <div className={kit.line} style={{ justifyContent: "space-between" }}>
-            <b>{t.label(first.tile)}</b>
+            <b>{t.label(first.tile, first.index)}</b>
             <Button size="small" onClick={() => { setA(undefined); setB(undefined); }}>Change</Button>
           </div>
         </div>
@@ -205,10 +216,10 @@ function RiftwalkerSheet({ component, faction, close, ctx }: { component: string
           <div className={styles.board} style={{ overflow: "visible", contain: "paint" }}>
             <div className={styles.boardInner}>
               <GameMap mapString={preview} mapStyle={options["map-style"] ?? "standard"} factions={t.ordered} hideLegend hideFracture planets={planets}
-                expansions={options.expansions} wormholeNexus={getWormholeNexusSystemNumber(options, planets, ctx.factions)} />
+                expansions={options.expansions} wormholeNexus={nexus} />
             </div>
           </div>
-          <p className={kit.confirm}>Swap {t.label(first!.tile)} and {t.label(second!.tile)}?</p>
+          <p className={kit.confirm}>Swap {t.label(first!.tile, first!.index)} and {t.label(second!.tile, second!.index)}?</p>
           <Button kind="primary" block disabled={w.pending} onClick={async () => {
             if (await w.write([Events.SwapMapTilesEvent({ systemNumber: first!.tile, index: first!.index }, { systemNumber: second!.tile, index: second!.index })],
               `${short(faction)} swapped systems ${first!.tile} and ${second!.tile} (${component})`, faction)) close();

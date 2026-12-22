@@ -1,4 +1,5 @@
 import { RepealAgendaHandler } from "../../util/model/resolveAgenda";
+import { hasTarget } from "./target";
 
 // Undo of a resolved agenda, where upstream's UNDO misses things. Upstream's
 // opposite of RESOLVE_AGENDA is RepealAgendaHandler, which looks in the current
@@ -13,7 +14,7 @@ import { RepealAgendaHandler } from "../../util/model/resolveAgenda";
 export class UnresolveAgendaHandler implements Handler {
   constructor(public gameData: StoredGameData, public data: UnresolveAgendaData) {}
   validate() {
-    return true;
+    return hasTarget(this);
   }
   getUpdates(): Record<string, any> {
     const { agenda, target, prevSpeaker, turn } = this.data.event;
@@ -40,7 +41,7 @@ export class UnresolveAgendaHandler implements Handler {
 export class UnrevealSubAgendaHandler implements Handler {
   constructor(public gameData: StoredGameData, public data: UnrevealSubAgendaData) {}
   validate() {
-    return true;
+    return hasTarget(this);
   }
   getUpdates(): Record<string, any> {
     const { subAgenda, target } = this.data.event;

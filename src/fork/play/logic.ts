@@ -4,6 +4,7 @@ import { getActionCardTargets, getClaimedPlanets, getFactionVotes, getPlayedRide
 import { canResearchTech, getFactionPreReqs } from "../../util/techs";
 import { ActionLog, Optional } from "../../util/types/types";
 import { tfSentence } from "../tfplay/tf";
+import { moreSentence, pointSuffix, type ManualPoints } from "./logText";
 
 export type NameOf = (id: Optional<string>) => string;
 type Entry = ActionLogEntry<GameUpdateData>;
@@ -56,6 +57,12 @@ export function turnOwners(log: ActionLog, activeplayer: Optional<string>, phase
   return owners;
 }
 
+// Action cards whose target is the player who played them, not someone they hit:
+// upstream's vote tallies read these as the player (VoteBlock.tsx), and its splice
+// records the initiator for Engineer and the thief for Thieve (SpliceModal.tsx).
+// Card ids (plays record the id; these ids are also the English names).
+export const TARGET_IS_PLAYER = new Set(["Distinguished Councilor", "Council Preserve", "Predictive Intelligence", "Engineer", "Thieve"]);
+
 // One plain sentence per entry, without the subject; null for bookkeeping entries.
 export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => boolean): string | null {
   const ev = ((e.data as { event?: Record<string, unknown> }).event ?? {}) as Record<string, any>;
@@ -68,11 +75,11 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
       return `played ${ev.action}`;
     case "UNSELECT_ACTION": return `changed their mind about ${ev.action === "Tactical" || ev.action === "Component" ? `a ${String(ev.action).toLowerCase()} action` : ev.action}`;
     // The first to take Mecatol Rex gets the Custodians token's point (upstream's TacticalAction).
-    case "CLAIM_PLANET": return `took control of ${ev.planet}${ev.prevOwner ? ` from ${name(ev.prevOwner)}` : ev.planet === "Mecatol Rex" ? " and the Custodians token (+1 point)" : ""}`;
-    case "UNCLAIM_PLANET": return `lost ${ev.planet}`;
+    case "CLAIM_PLANET": return `took control of ${ev.planet}${ev.prevOwner ? ` from ${name(ev.prevOwner)}` : ev.planet === "Mecatol Rex" ? " and the Custodians token (+1 point)" : ""}${pointSuffix(e.data, name)}`;
+    case "UNCLAIM_PLANET": return `lost ${ev.planet}${pointSuffix(e.data, name)}`;
     case "ADD_ATTACHMENT": return `attached ${ev.attachment} to ${ev.planet}`;
     case "REMOVE_ATTACHMENT": return `removed ${ev.attachment} from ${ev.planet}`;
-    case "ADD_TECH": return `researched ${ev.tech}`;
+    case "ADD_TECH": return ev.researchAgreement ? `gained ${ev.tech} (Research Agreement)` : `researched ${ev.tech}`;
     case "REMOVE_TECH": return `removed ${ev.tech}`;
     case "SCORE_OBJECTIVE":
       return ev.objective === "Support for the Throne" && ev.key ? `received Support for the Throne from ${name(ev.key)}` : `scored ${ev.objective}`;
@@ -88,14 +95,17 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "MARK_SECONDARY": return ev.state === "DONE" ? "followed the secondary" : ev.state === "SKIPPED" ? "skipped the secondary" : null;
     case "SET_SPEAKER": return "became speaker";
     case "PLAY_COMPONENT": return `used ${ev.name}`;
-    case "GAIN_RELIC": return `gained ${ev.relic}`;
+    case "GAIN_RELIC": return `gained ${ev.relic}${pointSuffix(e.data, name)}`;
     case "COMMIT_TO_EXPEDITION": return ev.factionId ? `committed to the ${EXPEDITION_NAMES[ev.expedition] ?? ev.expedition} expedition` : `took back the ${EXPEDITION_NAMES[ev.expedition] ?? ev.expedition} expedition`;
     case "REVEAL_AGENDA": return `Agenda revealed: ${ev.agenda}`;
     case "CAST_VOTES": {
       const n = (ev.votes ?? 0) + (ev.extraVotes ?? 0);
       return ev.votes ? `cast ${n} vote${n === 1 ? "" : "s"} for ${who(ev.target)}` : "abstained";
     }
-    case "RESOLVE_AGENDA": return `${ev.agenda}: ${who(ev.target)}`;
+    case "RESOLVE_AGENDA": {
+      const paid = riderPayoutText((ev as { paid?: RiderPaid[] }).paid, who);
+      return `${ev.agenda}: ${who(ev.target)}${pointSuffix(e.data, name)}${paid ? `; ${paid}` : ""}`;
+    }
     case "REPEAL_AGENDA": return `Law repealed: ${ev.agenda}`;
     case "START_VOTING": return "Voting started";
     case "HIDE_AGENDA": return ev.veto ? `Agenda vetoed: ${ev.agenda}` : null;
@@ -106,7 +116,6 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "SELECT_SUB_COMPONENT": return ev.subComponent && ev.subComponent !== "None" ? `chose ${ev.subComponent}` : null;
     case "SELECT_FACTION": return ev.faction && ev.faction !== "None" ? `chose ${name(ev.faction)}` : null;
     case "PURGE_TECH": return `purged ${ev.techId}`;
-    case "UNPURGE_TECH": return null;
     case "PURGE_SYSTEM": return `purged system ${ev.systemId}`;
     case "UPDATE_PLANET_STATE": return ev.state === "PURGED" ? `purged ${ev.planet}` : null;
     case "GIFT_OF_PRESCIENCE": return ev.faction === "Naalu Collective" ? "Naalu kept the 0 token" : `Naalu gave the 0 token to ${name(ev.faction)}`;
@@ -115,8 +124,13 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "SELECT_SUB_AGENDA": return ev.subAgenda && ev.subAgenda !== "None" ? `Covert Legislation was ${ev.subAgenda}` : null;
     case "SPEAKER_TIE_BREAK": return ev.tieBreak && ev.tieBreak !== "None" ? `broke the tie: ${who(ev.tieBreak)}` : null;
     case "PLAY_PROMISSORY_NOTE": return `played ${ev.card}`;
-    case "PLAY_ACTION_CARD": return `played ${ev.card}`;
-    case "MANUAL_VP_UPDATE": return `${ev.vps > 0 ? "gained" : "lost"} ${Math.abs(ev.vps)} point${Math.abs(ev.vps) === 1 ? "" : "s"} by hand`;
+    case "PLAY_ACTION_CARD": {
+      // "played Sabotage on Sol" when it was aimed at another player.
+      const a = actorOf(e);
+      const on = ev.target && ev.target !== "None" && isFaction(ev.target) && !TARGET_IS_PLAYER.has(ev.card) && ev.target !== (a?.as ?? a?.seat);
+      return on ? `played ${ev.card} on ${name(ev.target)}` : `played ${ev.card}`;
+    }
+    case "MANUAL_VP_UPDATE": return `${ev.vps > 0 ? "gained" : "lost"} ${Math.abs(ev.vps)} point${Math.abs(ev.vps) === 1 ? "" : "s"} by hand${typeof ev.reason === "string" && ev.reason ? `: ${ev.reason}` : ""}`;
     case "MANUAL_VOTE_UPDATE": return `${ev.votes > 0 ? "has" : "lost"} ${Math.abs(ev.votes)} ${ev.votes > 0 ? "more " : ""}vote${Math.abs(ev.votes) === 1 ? "" : "s"} available, set by hand`;
     case "END_GAME": return "The game ended";
     case "START_COMBAT": return `started a ${ev.kind} combat with ${name(ev.defender)}${ev.planet ? ` on ${ev.planet}` : ""}`;
@@ -124,13 +138,16 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
       return ev.winner === "None" ? `ended the combat with ${name(ev.defender)} with no winner`
         : ev.winner === ev.faction ? `won the combat against ${name(ev.defender)}` : `lost the combat to ${name(ev.defender)}`;
     case "CONTINUE_GAME": return "The game continued";
-    default: return tfSentence(e.data, who); // Twilight's Fall (src/fork/tfplay/tf.ts)
+    default: { // logText.ts (with the Shard's point on LOSE_RELIC, PURGE_RELIC, UNPURGE_RELIC); Twilight's Fall (src/fork/tfplay/tf.ts)
+      const more = moreSentence(e.data, who);
+      return more !== null ? more + pointSuffix(e.data, name) : tfSentence(e.data, who);
+    }
   }
 }
 
 // The round each entry falls in (0 for setup). ADVANCE_PHASE records the phase
-// and round it ends; a round ends with the agenda phase, or with the status
-// phase when the agenda phase is skipped.
+// and round it ends; a round ends with the agenda phase (the edict phase in
+// Twilight's Fall), or with the status phase when that phase is skipped.
 export function roundsOf(log: ActionLog): WeakMap<Entry, number> {
   const out = new WeakMap<Entry, number>();
   let round = 0;
@@ -139,7 +156,7 @@ export function roundsOf(log: ActionLog): WeakMap<Entry, number> {
     if (e.data.action !== "ADVANCE_PHASE") continue;
     const ev = (e.data as { event?: { state?: { phase?: string; round?: number }; skipAgenda?: boolean } }).event;
     const phase = ev?.state?.phase, r = ev?.state?.round ?? round;
-    round = phase === "SETUP" ? 1 : phase === "AGENDA" || (phase === "STATUS" && ev?.skipAgenda) ? r + 1 : r;
+    round = phase === "SETUP" ? 1 : phase === "AGENDA" || phase === "EDICT" || (phase === "STATUS" && ev?.skipAgenda) ? r + 1 : r;
   }
   return out;
 }
@@ -170,8 +187,11 @@ export interface PointGroup { label: string; points: number; items: string[] }
 const OTHER_GROUPS: Record<string, string> = { "Imperial Point": "Imperial", "Custodians Token": "Custodians", "Support for the Throne": "Support for the Throne" };
 const GROUP_ORDER = ["Stage I", "Stage II", "Secret", "Imperial", "Custodians", "Support for the Throne", "Other", "Adjustments"];
 
-// Points by source; the same sums as upstream's computeVPs.
-export function pointsBySource(objectives: Partial<Record<ObjectiveId, Objective>>, factionId: FactionId, manual: number) {
+// Points by source; the same sums as upstream's computeVPs. With `rounds`
+// (logText.ts's pointRounds) each item says the round it came, and points by hand their reasons.
+export function pointsBySource(objectives: Partial<Record<ObjectiveId, Objective>>, factionId: FactionId, manual: number,
+  rounds?: { byObjective: Map<string, number[]>; manual: ManualPoints[] }) {
+  const when = (r: Optional<number[]>, n: number) => (r && r.length === n ? ` (round${n > 1 ? "s" : ""} ${r.join(", ")})` : "");
   const groups: Record<string, PointGroup> = {};
   let total = 0;
   for (const o of Object.values(objectives)) {
@@ -182,13 +202,16 @@ export function pointsBySource(objectives: Partial<Record<ObjectiveId, Objective
     const pts = o.points * n;
     const g = (groups[label] ??= { label, points: 0, items: [] });
     g.points += pts;
-    g.items.push(n > 1 ? `${o.name} ×${n}` : o.name);
+    g.items.push(`${n > 1 ? `${o.name} ×${n}` : o.name}${when(rounds?.byObjective.get(o.id), n)}`);
     total += pts;
   }
   if (manual) {
     const g = (groups.Adjustments ??= { label: "Adjustments", points: 0, items: [] });
     g.points += manual;
-    g.items.push(`${manual > 0 ? "+" : ""}${manual} by hand`);
+    const signed = (n: number) => `${n > 0 ? "+" : ""}${n}`;
+    const listed = rounds?.manual.length && rounds.manual.reduce((n, m) => n + m.vps, 0) === manual ? rounds.manual : undefined;
+    if (listed) g.items.push(...listed.map((m) => `${signed(m.vps)} by hand, round ${m.round}${m.reason ? `: ${m.reason}` : ""}`));
+    else g.items.push(`${signed(manual)} by hand`);
     total += manual;
   }
   return { total, groups: GROUP_ORDER.filter((k) => groups[k]).map((k) => groups[k]!) };
@@ -311,17 +334,19 @@ export function throneHolder(objectives: Objectives, giver: FactionId): Optional
 
 // ---------- agenda phase: upstream's rules (agenda/components/VotingColumn.tsx) ----------
 
-// Argent Flight first, then from the player after the speaker round to the speaker.
-// Hack Election reverses the order, still with the Argent Flight first and the
-// speaker last (AgendaPhase.tsx sorts `electionHacked ? b.order - a.order : ...`).
+// Argent Flight first (even as speaker), then from the player after the speaker
+// round to the speaker. Hack Election reverses the others, still with the Argent
+// Flight first and the speaker last unless the speaker is the Argent Flight
+// (AgendaPhase.tsx sorts Argent Flight first, order 1 last, then
+// `electionHacked ? b.order - a.order : ...`).
 export function votingOrder(factions: Partial<Record<FactionId, Faction>>, speaker: FactionId, hacked = false): FactionId[] {
   const speakerOrder = factions[speaker]?.order ?? 1;
   const rank = (f: Faction) => (f.id === "Argent Flight" ? -1 : f.order === speakerOrder ? 1000 : f.order > speakerOrder ? f.order : f.order + 100);
   const order = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => rank(a) - rank(b)).map((f) => f.id);
   if (!hacked) return order;
-  const first = order.filter((id) => id === "Argent Flight" && id !== speaker);
+  const first = order.filter((id) => id === "Argent Flight");
   const middle = order.filter((id) => id !== "Argent Flight" && id !== speaker).reverse();
-  return [...first, ...middle, ...order.filter((id) => id === speaker)];
+  return [...first, ...middle, ...order.filter((id) => id === speaker && id !== "Argent Flight")];
 }
 
 // ---------- agenda phase: riders (copied from VoteBlock.tsx's PredictionSection) ----------
@@ -330,13 +355,14 @@ export const RIDERS = ["Galactic Threat", "Leadership Rider", "Diplomacy Rider",
 
 // The riders `faction` may still play this agenda: each rider once, Keleres Rider
 // only with the Keleres in the game (and not by them), Galactic Threat only by the
-// Nekro Virus, Sanction with Codex I.
-export function ridersFor(faction: FactionId, currentTurn: ActionLog, factions: Partial<Record<FactionId, Faction>>, options: Options) {
+// Nekro Virus and only in the agenda phase (not Executive Order, which runs in the
+// action phase), Sanction with Codex I. `phase` is the game state's phase.
+export function ridersFor(faction: FactionId, currentTurn: ActionLog, factions: Partial<Record<FactionId, Faction>>, options: Options, phase: string) {
   const played = getPlayedRiders(currentTurn);
   const secrets = getPromissoryTargets(currentTurn, "Political Secret");
   return RIDERS.filter((rider) => {
     if (rider === "Keleres Rider" && (faction === "Council Keleres" || !factions["Council Keleres"])) return false;
-    if (rider === "Galactic Threat" && (faction !== "Nekro Virus" || secrets.includes("Nekro Virus"))) return false;
+    if (rider === "Galactic Threat" && (phase !== "AGENDA" || faction !== "Nekro Virus" || secrets.includes("Nekro Virus"))) return false;
     if (rider === "Sanction" && !options.expansions.includes("CODEX ONE")) return false;
     return !played.some((p) => p.rider === rider);
   });
@@ -365,6 +391,24 @@ export function startingTechChoices(faction: Faction, techs: Partial<Record<Tech
     .sort(byTechOrder);
   const required = faction.id === "Deepwrought Scholarate" ? 2 : startswith.choice.select;
   return { chosen, choices, left: Math.min(Math.max(0, required - chosen.length), choices.length) };
+}
+
+// ---------- setup: Rapid Mobilization (Thunder's Edge event) ----------
+// Copied from RapidMobilization.tsx (components/StartingComponents, inline there):
+// the planets a player may take next to their home system. Not locked, not
+// Mecatol Rex, Mirage or Mallice, not an ocean, synthetic, home, owned or relic planet.
+export function rapidMobilizationPlanets(planets: Partial<Record<PlanetId, Planet>>): Planet[] {
+  return Object.values(planets).filter((planet): planet is Planet => {
+    if (!planet || planet.locked) return false;
+    if (planet.id === "Mecatol Rex" || planet.id === "Mirage" || planet.id === "Mallice") return false;
+    if (planet.attributes.includes("ocean") || planet.attributes.includes("synthetic") || planet.home || planet.owner || planet.attributes.includes("relic")) return false;
+    return true;
+  }).sort((a, b) => (a.name > b.name ? 1 : -1));
+}
+
+// How many technologies the event researches: the Nomad research one more.
+export function rapidMobilizationTechs(factionId: FactionId) {
+  return factionId === "Nomad" ? 2 : 1;
 }
 
 // ---------- votes: bonus votes ----------
@@ -411,19 +455,20 @@ export interface Combat { attacker: FactionId; defender: FactionId; kind: "space
 
 // Combats in the order they started. END_COMBAT records the result. For timing,
 // a combat nobody ended stops at the next end of turn or phase change, so a
-// forgotten "End combat" can't keep counting for the rest of the game.
-export function combats(log: ActionLog): Combat[] {
+// forgotten "End combat" can't keep counting for the rest of the game. `at`
+// gives an entry's time: its timestamp, or its play time (playClock).
+export function combats(log: ActionLog, at: (e: ActionLogEntry<GameUpdateData>) => number = (e) => e.timestampMillis): Combat[] {
   const out: Combat[] = [];
   for (const e of [...log].reverse()) {
     const d = e.data as unknown as ForkUpdateData | { action: string; event?: unknown };
     const last = out[out.length - 1];
     if (d.action === "START_COMBAT") {
       const ev = (d as StartCombatData).event;
-      out.push({ attacker: ev.faction, defender: ev.defender, kind: ev.kind, planet: ev.planet, start: e.timestampMillis });
+      out.push({ attacker: ev.faction, defender: ev.defender, kind: ev.kind, planet: ev.planet, start: at(e) });
     } else if (d.action === "END_COMBAT") {
-      if (last && last.winner === undefined) { last.winner = (d as EndCombatData).event.winner; last.end ??= e.timestampMillis; }
+      if (last && last.winner === undefined) { last.winner = (d as EndCombatData).event.winner; last.end ??= at(e); }
     } else if ((d.action === "END_TURN" || d.action === "ADVANCE_PHASE") && last && last.end === undefined) {
-      last.end = e.timestampMillis;
+      last.end = at(e);
       last.endedWithTurn = true;
     }
   }
@@ -436,28 +481,70 @@ export function openCombat(log: ActionLog): Optional<Combat> {
   return last && last.winner === undefined ? last : undefined;
 }
 
+// Play time: how long the game has been played, with the clock's pauses taken
+// out. Pauses aren't in the log, but every entry carries upstream's game clock
+// (gameSeconds), which stops while paused. The log isn't quite in time order
+// (upstream replaces some entries in place with a new time), so each entry is
+// measured from the latest time seen so far: the game clock's step counts when
+// both have one and it fits inside the wall time's step (2 s of slack for
+// phones' clocks); otherwise the wall time's does (replayed games have no game
+// clock). An entry older than that latest time gets the running total. `at`
+// gives an entry's play time in ms, `now` the play time now: after the latest
+// entry the wall clock runs while the game isn't `paused`; while it is, the
+// live game clock (`live`, seconds) less the latest entry's does.
+export function playClock(log: ActionLog, live?: number, wallNow = Date.now(), paused = false) {
+  const times = new Map<ActionLogEntry<GameUpdateData>, number>();
+  let t = 0;
+  let maxWall: Optional<number>;
+  let maxGame = 0;
+  for (const e of [...log].reverse()) {
+    const g = e.gameSeconds ?? 0;
+    if (maxWall !== undefined) {
+      const wall = e.timestampMillis - maxWall;
+      const game = (g - maxGame) * 1000;
+      t += maxGame > 0 && g > 0 && game >= 0 && game <= wall + 2000 ? game : Math.max(0, wall);
+    }
+    times.set(e, t);
+    maxWall = Math.max(maxWall ?? e.timestampMillis, e.timestampMillis);
+    maxGame = Math.max(maxGame, g);
+  }
+  const since = maxWall === undefined ? 0
+    : paused && live !== undefined && maxGame > 0 ? (live - maxGame) * 1000
+    : wallNow - maxWall;
+  return { at: (e: ActionLogEntry<GameUpdateData>) => times.get(e) ?? 0, now: t + Math.max(0, since) };
+}
+
 // Shawn's rule: "time on turns and decisions", with combat a separate block that
 // counts for both players in it. Turns run from the previous boundary to each
 // END_TURN, less combat inside them. Decisions are strategy picks and votes:
 // the time since the previous pick or vote (or since the phase or vote began).
-export function timeByPlayer(log: ActionLog, now = Date.now()) {
+// All in play time (playClock), so the clock's pauses don't count. `live` is the
+// game clock now, in seconds; `paused` whether it is paused.
+export function timeByPlayer(log: ActionLog, now = Date.now(), live?: number, paused?: boolean) {
   const turns: Partial<Record<FactionId, number>> = {};
   const fights: Partial<Record<FactionId, number>> = {};
+  const count: Partial<Record<FactionId, number>> = {};
+  const longest: Partial<Record<FactionId, number>> = {};
   const add = (rec: Partial<Record<FactionId, number>>, f: Optional<string>, ms: number) => {
     if (f && f !== "None" && ms > 0) rec[f as FactionId] = (rec[f as FactionId] ?? 0) + ms / 1000;
   };
-  const blocks = combats(log).map((c) => ({ ...c, end: c.end ?? now }));
+  const clock = playClock(log, live, now, paused);
+  const blocks = combats(log, clock.at).map((c) => ({ ...c, end: c.end ?? clock.now }));
   for (const c of blocks) { add(fights, c.attacker, c.end - c.start); add(fights, c.defender, c.end - c.start); }
   const inCombat = (a: number, b: number) => blocks.reduce((ms, c) => ms + Math.max(0, Math.min(b, c.end) - Math.max(a, c.start)), 0);
   let boundary: Optional<number>;
   let decided: Optional<number>;
   for (const e of [...log].reverse()) {
-    const t = e.timestampMillis;
+    const t = clock.at(e);
     const ev = (e.data as { event?: Record<string, string> }).event ?? {};
     switch (e.data.action) {
       case "ADVANCE_PHASE": boundary = t; decided = t; break;
       case "END_TURN":
-        if (boundary !== undefined) add(turns, ev.prevFaction, t - boundary - inCombat(boundary, t));
+        if (boundary !== undefined) {
+          const ms = t - boundary - inCombat(boundary, t), f = ev.prevFaction as Optional<FactionId>;
+          add(turns, f, ms);
+          if (f) { count[f] = (count[f] ?? 0) + 1; longest[f] = Math.max(longest[f] ?? 0, ms / 1000); }
+        }
         boundary = t;
         break;
       case "ASSIGN_STRATEGY_CARD":
@@ -471,7 +558,7 @@ export function timeByPlayer(log: ActionLog, now = Date.now()) {
         break;
     }
   }
-  return { turns, fights };
+  return { turns, fights, count, longest };
 }
 
 export function fmtDuration(ms: number) {
@@ -480,10 +567,33 @@ export function fmtDuration(ms: number) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-// When the current turn (or phase) started, from the log's own timestamps.
-export function turnStartedAt(log: ActionLog): Optional<number> {
-  for (const e of log) {
-    if (e.data.action === "END_TURN" || e.data.action === "ADVANCE_PHASE") return e.timestampMillis;
-  }
-  return log[log.length - 1]?.timestampMillis;
+// How long the current turn (or phase) has run, in play time (playClock).
+export function turnElapsed(log: ActionLog, live?: number, wallNow = Date.now(), paused?: boolean): Optional<number> {
+  const i = log.findIndex((e) => e.data.action === "END_TURN" || e.data.action === "ADVANCE_PHASE");
+  const since = i < 0 ? log : log.slice(0, i + 1);
+  const start = since[since.length - 1];
+  if (!start) return undefined;
+  const clock = playClock(since, live, wallNow, paused);
+  return clock.now - clock.at(start);
+}
+
+// What a winning rider pays (the rider cards' text). The app adds the Imperial Rider's point and the
+// Politics Rider's speaker itself (upstream's resolveAgenda.ts); the rest the player takes by hand.
+const RIDER_PAYOUTS: Record<string, string> = {
+  "Imperial Rider": "1 victory point (added)",
+  "Politics Rider": "becomes speaker (set) and draws 3 action cards",
+  "Trade Rider": "5 trade goods",
+  "Leadership Rider": "3 command tokens",
+  "Technology Rider": "researches 1 technology",
+  "Construction Rider": "places 1 space dock on a planet they control",
+  "Warfare Rider": "places 1 dreadnought in a system with one of their ships",
+  "Diplomacy Rider": "chooses a system with a planet they control; each other player places a command token there",
+};
+export type RiderPaid = { rider: string; faction: string };
+// The riders on the winning outcome, for the resolve's toast and its log line (RESOLVE_AGENDA's `paid`).
+export function ridersPaid(riders: { rider: string; faction?: string; outcome?: string }[], target: Optional<string>): RiderPaid[] {
+  return riders.filter((r) => r.faction && target && r.outcome === target).map((r) => ({ rider: r.rider, faction: r.faction! }));
+}
+export function riderPayoutText(paid: Optional<RiderPaid[]>, name: (id: string) => string): string {
+  return (paid ?? []).map((p) => `${name(p.faction)}'s ${p.rider} pays: ${RIDER_PAYOUTS[p.rider] ?? "see the card"}`).join("; ");
 }

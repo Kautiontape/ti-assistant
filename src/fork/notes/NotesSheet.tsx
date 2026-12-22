@@ -179,7 +179,6 @@ function SeatNotes({ close, ctx, seat, gameId, short, factions }: { close: () =>
               ) : null}
             </div>
           ) : null}
-          {key.status === "ready" ? <Button block disabled={key.busy} onClick={key.newPin}>Show a PIN for another phone</Button> : null}
         </>
       ) : null}
       <Button kind="primary" block onClick={close}>Done</Button>

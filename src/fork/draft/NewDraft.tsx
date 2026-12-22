@@ -1,13 +1,15 @@
 "use client";
 // /draft: make a Milty draft for 3 to 8 players, or join one by its code. The
 // slices are generated here from upstream's base data (or entered by hand) and
-// sent to the API.
+// sent to the API, with the game's Discord choice if it was changed (kept on
+// the server until the game is made).
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BASE_OPTIONS } from "../../../server/data/options";
 import FactionIcon from "../../components/FactionIcon/FactionIcon";
+import { DiscordChoice, DiscordFields, useDiscordStatus, WEBHOOK } from "../play/DiscordSettings";
 import styles from "../play/play.module.scss";
-import { Button, Choices, cx, kit, Switch, rootAttrs, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, cx, kit, More, Stepper, Switch, rootAttrs, useDevicePrefs } from "../ui/kit";
 import draftStyles from "./draft.module.scss";
 import { layoutFor, needsPok } from "./layout";
 import { DEFAULT_LIMITS, draftOrder, drawFactions, generateSlices, MAX_SLICES, MILTY_SLOTS, newSeed, parseSlices, PLAYER_COUNTS, sliceLimit, sliceStats, slicesProblems, tilePool, type DraftLimits } from "./milty";
@@ -57,6 +59,10 @@ export default function NewDraft() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [code, setCode] = useState("");
+  const [discordStatus] = useDiscordStatus();
+  const [discord, setDiscord] = useState<DiscordChoice>();
+  const discordChoice = discord ?? (discordStatus ? { on: discordStatus.on, events: discordStatus.events } : undefined);
+  const blocker = discord?.on && (discord.webhook?.trim() ? !WEBHOOK.test(discord.webhook.trim()) : !discordStatus?.serverWebhook) ? "Discord needs a webhook address, or turn its posts off." : "";
 
   const expansions = gameExpansions(pok, te);
   const available = draftableFactions(base.factions, expansions);
@@ -107,6 +113,8 @@ export default function NewDraft() {
         body: JSON.stringify({
           name, players: names.slice(0, players).map((n) => n.trim()), slices: made, factions: drawFactions(available, factionPool ?? [], factions, s),
           order: draftOrder(players, s, keepOrder), seed: s, limits: used, expansions, victoryPoints: vp, customSlices: custom || undefined, factionPool,
+          // Only a changed choice, as the new-game page saves only a changed one.
+          discord: discord ? { on: discord.on, events: discord.events, ...(discord.webhook?.trim() ? { webhook: discord.webhook.trim() } : {}) } : undefined,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -122,11 +130,7 @@ export default function NewDraft() {
     <div className={styles.field} role="group" aria-label={label}>
       <span>{label}</span>
       <span className={draftStyles.fieldEnd}>
-        <span className={styles.stepper}>
-          <button type="button" aria-label={`Fewer: ${label}`} disabled={value <= min} onClick={() => set(Math.max(min, +(value - step).toFixed(1)))}>−</button>
-          <b className={styles.num}>{value}</b>
-          <button type="button" aria-label={`More: ${label}`} disabled={value >= max} onClick={() => set(Math.min(max, +(value + step).toFixed(1)))}>+</button>
-        </span>
+        <Stepper value={value} onChange={set} min={min} max={max} step={step} less={`Fewer: ${label}`} more={`More: ${label}`} />
         {extra}
       </span>
     </div>
@@ -175,8 +179,7 @@ export default function NewDraft() {
             : num("Slices", sliceCount, setSlices, players, sliceMax)}
           {num("Factions", factions, setFactionCount, players, factionMax, 1,
             <Button size="small" disabled={factions >= factionMax} onClick={() => setFactionCount(factionMax)} aria-label={`Max: ${factionMax} factions`}>Max</Button>)}
-          <details className={styles.item}>
-            <summary>Advanced options</summary>
+          <More title="Advanced options">
             <div className={draftStyles.advanced}>
             <p className={kit.eyebrow}><span>Slice limits</span></p>
             <p className={kit.sub}>{custom ? "Not used for slices entered by hand. " : ""}Optimal value counts each planet's higher number, or half of each when they're equal, as on milty.shenanigans.be.</p>
@@ -238,9 +241,16 @@ export default function NewDraft() {
               </>
             ) : null}
             </div>
-          </details>
+          </More>
+          {discordStatus && discordChoice ? (
+            <div className={kit.section} role="group" aria-label="Discord">
+              <p className={kit.eyebrow}><span>Discord</span></p>
+              <DiscordFields value={discordChoice} onChange={setDiscord} serverWebhook={discordStatus.serverWebhook} />
+            </div>
+          ) : null}
+          {blocker ? <p className={kit.sub}>{blocker}</p> : null}
           {error ? <p className={kit.banner} role="alert">{error}</p> : null}
-          <Button kind="primary" size="tall" block disabled={pending} onClick={make}>Make the draft</Button>
+          <Button kind="primary" size="tall" block disabled={pending || !!blocker} onClick={make}>Make the draft</Button>
         </section>
       </main>
     </div>

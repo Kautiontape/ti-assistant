@@ -3,16 +3,18 @@
 // "Interface design" note in Trilium and prototype/play for the design.
 // Strings are English and live in fork code, so upstream's message files stay untouched.
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { useActionLog, useAgenda, useCurrentTurn, useGameId, useOptions, usePlanets, useStrategyCards } from "../../context/dataHooks";
+import { useActionLog, useAgenda, useCurrentTurn, useGameId, useOptions, usePlanets, useRelics, useStrategyCards } from "../../context/dataHooks";
 import { useFactions, usePassedFactionIds } from "../../context/factionDataHooks";
 import { useActiveFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { Events } from "../../util/api/events";
 import { getStrategyCardsForFaction } from "../../util/helpers";
-import { actorOf, checksAndBalancesTargets, claimablePlanets, groupKey, newestGroup, roundsOf, sentence, subjectOf, turnOwners } from "./logic";
+import { actorOf, checksAndBalancesTargets, claimablePlanets, fmtDuration, groupKey, newestGroup, roundsOf, sentence, subjectOf, turnOwners } from "./logic";
+import { actorNote, entryKeys, imperialPoints, phaseDurations, placesOf, withImperial } from "./logText";
 import { ActionLog, Optional } from "../../util/types/types";
 import styles from "./play.module.scss";
 import { useWrite } from "./useWrite";
+import { useUndoKey } from "./undoKey";
 import NowEdict from "../tfplay/NowEdict"; // Twilight's Fall (tfall)
 import { TfSetupCard, TyrantCard } from "../tfplay/TfTable";
 import { useRegisterTfNames } from "../tfplay/TfThings";
@@ -32,12 +34,13 @@ import { LawSheet, LawsCard } from "./Laws";
 import { PlayerEditSheet } from "./PlayerEdit";
 import { PassSheet, PuppetsSheet, SkipTurnSheet } from "./TurnControls";
 import { ResultsSheet } from "./Results";
+import { ReplaySheet } from "./Replay";
 import { GameCard, GameSettingsSheet } from "./GameInfo";
 import { PhotoReminder, PhotosCard, PhotoSheet } from "./Photos";
 import { MessagesCard, MessagesSheet } from "../dms/DmSheets";
 import { NotesCard, NotesSheet } from "../notes/NotesSheet";
 import { SeatPanel } from "../notes/SeatPanel";
-import { useSeatKey } from "../notes/seatClient";
+import { seatHeaders, useSeatKey, useSeatMap } from "../notes/seatClient";
 import { TechTreeSheet } from "./TechTreeSheet";
 import { FrontierSheet } from "./Frontier";
 import { OfflineBanner } from "./Offline";
@@ -46,15 +49,16 @@ import { ResearchSheet } from "./NowCards";
 import { ComponentSheet, RelicSheet } from "./NowComponent";
 import NowEnd, { GameEndBanner } from "./NowEnd";
 import { PlayerSheet } from "./PlayerSheet";
+import { RaceTeams, raceTeams } from "./RaceTeams";
 import NowStatus, { StatusSheet } from "./NowStatus";
 import NowStrategy from "./NowStrategy";
-import NowSetup, { SetupChoiceSheet } from "./NowSetup";
+import NowSetup, { RapidSheet, SetupChoiceSheet, StartingSheet } from "./NowSetup";
 import { PHASES, useMounted, useRace, type Sheet, type Ctx } from "./ui";
 import { PlayPopouts } from "./things";
 import { LockedBanner, UnlockSheet } from "./NowLocked";
 import { BaalSheet, SingularitySheet } from "./TacticalExtras";
 import { MapTileSheet } from "./MapTiles";
-import { Button, CardTag, Chip, Choices, cx, DockContext, kit, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Swatch, Tag, TextSizeChoice, rootAttrs, useDevicePrefs, useMedia, WIDE, type Prefs } from "../ui/kit";
+import { Button, CardTag, Chevron, Chip, Choices, cx, DockContext, kit, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Swatch, Switch, Tag, TextSizeChoice, rootAttrs, useDevicePrefs, useMedia, WIDE, type Prefs } from "../ui/kit";
 
 type Tab = "now" | "table" | "map" | "log";
 
@@ -62,8 +66,16 @@ function useSeat(gameId: string) {
   const key = `play-seat-${gameId}`;
   const [seat, setSeatState] = useState<Optional<FactionId>>();
   useEffect(() => {
-    // "play-last" is the start page's "Back to game".
-    try { setSeatState((localStorage.getItem(key) || undefined) as Optional<FactionId>); localStorage.setItem("play-last", gameId); } catch {}
+    // "play-last" is the start page's "Back to game"; "play-games" (newest
+    // first, at most 20) its "Games on this device", seated or only watching.
+    try {
+      setSeatState((localStorage.getItem(key) || undefined) as Optional<FactionId>);
+      localStorage.setItem("play-last", gameId);
+      let seen: unknown = [];
+      try { seen = JSON.parse(localStorage.getItem("play-games") ?? "[]"); } catch { /* bad JSON: start over */ }
+      const ids = Array.isArray(seen) ? seen.filter((g): g is string => typeof g === "string" && g !== gameId) : [];
+      localStorage.setItem("play-games", JSON.stringify([gameId, ...ids].slice(0, 20)));
+    } catch {}
   }, [key, gameId]);
   const setSeat = (id: Optional<FactionId>) => {
     setSeatState(id);
@@ -85,11 +97,20 @@ export default function PlayApp() {
   const short = (id: Optional<string>) => (id ? factions[id as FactionId]?.shortname ?? id : "Someone");
   const isFaction = (id: string) => !!factions[id as FactionId];
   const owners = useMemo(() => turnOwners(log, state.activeplayer, state.phase), [log, state.activeplayer, state.phase]);
-  const subject = (e: ActionLogEntry<GameUpdateData>) => subjectOf(e, owners.get(e));
+  // Where each entry happened, for the Log's headings. Its turn owners match turnOwners
+  // (the same END_TURN rule) and add the last turn of a game that ended in the action phase.
+  const places = useMemo(() => placesOf(log, { phase: state.phase, activeplayer: state.activeplayer, finalPhase: state.finalPhase }),
+    [log, state.phase, state.activeplayer, state.finalPhase]);
+  // A memo, so it changes only with the log and whose turn it is: the memos that read it
+  // (imperial here, the rounds in PlayerSheet, the Log's lines) can list it as a dependency.
+  const subject = useMemo(() => (e: ActionLogEntry<GameUpdateData>) => subjectOf(e, owners.get(e) ?? places.get(e)?.owner), [owners, places]);
+  // Imperial picks that scored a point: upstream gives it without a log line of its own.
+  const imperial = useMemo(() => imperialPoints(log, subject), [log, subject]);
+  const line = (e: ActionLogEntry<GameUpdateData>) => withImperial(sentence(e, short, isFaction), imperial.has(e));
   useRegisterTfNames(); // log and Undo text use card names, not ids (tfall)
   const describe = (entries: ActionLog) => {
     const parts = [...entries].reverse().map((e) => {
-      const s = sentence(e, short, isFaction);
+      const s = line(e);
       const who = subject(e);
       return s ? (who && !/^[A-Z]/.test(s) ? `${short(who)} ${s}` : s) : null;
     }).filter(Boolean);
@@ -98,6 +119,19 @@ export default function PlayApp() {
   const { prefs, setPrefs } = useDevicePrefs();
   const table = prefs.always;
   const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }));
+  // A sheet that acts in one phase (reveal, vote, pass…) closes when the phase or round ends,
+  // so it can't act on a phase that's over; sheets that only show or edit the game stay.
+  const phaseKey = `${state.phase}:${state.round}`;
+  const [sheetPhase, setSheetPhase] = useState(phaseKey);
+  if (sheetPhase !== phaseKey) {
+    setSheetPhase(phaseKey);
+    // Not while this phone's own write is saving: its sheet may be what moved the phase on.
+    if (sheet && !w.pending && !PHASELESS_SHEETS.has(sheet.kind)) {
+      setSheet(undefined);
+      w.setToast({ id: Date.now(), text: "The game moved on to a new phase, so the open sheet was closed." });
+    }
+  }
+  useUndoKey(() => void w.undoNewest(groupKey(newestGroup(log))), log.length > 0); // Ctrl/Cmd+Z, same server check as the Log tab's Undo
   const wide = useMedia(WIDE);
   const dockInfo = wide && prefs.dock === "beside";
   const [mapBig, setMapBig] = useState(false);
@@ -123,7 +157,7 @@ export default function PlayApp() {
   const controls = (id: Optional<FactionId>) => !!id && (id === seat || id === helping || table);
   const hide = useOptions().hide;
   const tracks = (s: AppSection) => !hide?.includes(s);
-  const ctx = { factions, short, isFaction, subject, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks };
+  const ctx = { factions, short, isFaction, subject, imperial, places, line, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks };
   const docked = !!sheet && dockInfo && INFO_SHEETS.has(sheet.kind);
 
   return (
@@ -140,9 +174,10 @@ export default function PlayApp() {
             <Tag tone="now">{phase === "STRATEGY" ? "Picking" : "Up"}: {short(active)}</Tag>
           ) : null}
         </div>
-        <button className={styles.seatBtn} onClick={() => setSheet({ kind: "seat" })} aria-label="Change seat">
+        <button className={styles.seatBtn} onClick={() => setSheet({ kind: "seat" })} aria-label="Change seat" aria-haspopup="dialog">
           {seat ? <Swatch faction={seat} color={factions[seat]?.color} small /> : null}
           <span><small>{table ? "All actions" : "You"}</small><b>{seat ? short(seat) : table ? "Shared screen" : "Watching"}</b></span>
+          <Chevron />
         </button>
       </header>
 
@@ -171,13 +206,13 @@ export default function PlayApp() {
           </div>
         </main>
       ) : null}
-      {tab === "table" ? <main className={styles.main}><TableTab {...ctx} /></main> : null}
+      {tab === "table" ? <main className={cx(styles.main, styles.split)}><TableTab {...ctx} /></main> : null}
       {tab === "map" ? (
-        <main className={cx(styles.main, dockInfo && mapBig && styles.mainFull)}>
+        <main className={cx(styles.main, dockInfo && mapBig ? styles.mainFull : styles.mapSplit)}>
           <MapTab {...ctx} big={dockInfo ? { on: mapBig, set: setMapBig } : undefined} />
         </main>
       ) : null}
-      {tab === "log" ? <main className={styles.main}><LogTab {...ctx} log={log} /></main> : null}
+      {tab === "log" ? <main className={cx(styles.main, styles.wideLog)}><LogTab {...ctx} log={log} /></main> : null}
 
       {w.toast ? (
         <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status">
@@ -200,7 +235,10 @@ export default function PlayApp() {
 }
 
 // Sheets about a thing rather than a step: on a wide screen they can open beside it.
-const INFO_SHEETS = new Set<Sheet["kind"]>(["player", "system"]);
+// Every sheet drawn with `dock` must be here, or its column covers the screen.
+const INFO_SHEETS = new Set<Sheet["kind"]>(["player", "techTree", "system"]);
+// Sheets that don't belong to a phase: they stay open when it changes.
+const PHASELESS_SHEETS = new Set<Sheet["kind"]>(["seat", "unlock", "notes", "messages", "law", "playerEdit", "techTree", "results", "replay", "objectives", "gameSettings", "photo", "player", "points", "system", "actionCard"]);
 
 function NotNativeYet({ phase, gameId, seat }: { phase: string; gameId: string; seat: Optional<FactionId> }) {
   return (
@@ -242,34 +280,35 @@ function CardBoard({ factions, short }: Ctx) {
 
 function Race({ factions, short, open }: Ctx) {
   const rows = useRace(factions);
-  const target = useOptions()["victory-points"] ?? 10;
+  const options = useOptions();
+  const target = options["victory-points"] ?? 10;
+  const row = (r: (typeof rows)[number]) => (
+    <RowLink key={r.id} onClick={() => open({ kind: "player", faction: r.id })} label={`${short(r.id)}: ${r.total} points`}
+      title={<Chip faction={r.id} factions={factions} short={short} small />}
+      detail={<span style={{ display: "grid", gap: 4 }}>
+        <span className={styles.bar} style={{ ["--c" as string]: pcolor(factions[r.id]?.color) }}><i style={{ width: `${Math.min(100, (r.total / target) * 100)}%` }} /></span>
+        <span className={styles.srcs}>{r.groups.map((g, k) => <span key={g.label}>{k ? "· " : ""}{g.label} {g.points}</span>)}</span>
+      </span>}
+      end={<span className={styles.vp}>{r.total}</span>} />
+  );
+  // Alliance games (row 75): partners together, with the team's progress against the alliance rule.
+  const teams = raceTeams(options, rows, factions, short);
   return (
     <section className={kit.card} aria-label="Score race">
       <p className={kit.eyebrow}><span>Race to {target}</span></p>
-      <Rows flush>
-        {rows.map((r) => (
-          <RowLink key={r.id} onClick={() => open({ kind: "player", faction: r.id })} label={`${short(r.id)}: ${r.total} points`}
-            title={<Chip faction={r.id} factions={factions} short={short} small />}
-            detail={<span style={{ display: "grid", gap: 4 }}>
-              <span className={styles.bar} style={{ ["--c" as string]: pcolor(factions[r.id]?.color) }}><i style={{ width: `${Math.min(100, (r.total / target) * 100)}%` }} /></span>
-              <span className={styles.srcs}>{r.groups.map((g, k) => <span key={g.label}>{k ? "· " : ""}{g.label} {g.points}</span>)}</span>
-            </span>}
-            end={<span className={styles.vp}>{r.total}</span>} />
-        ))}
-      </Rows>
+      {teams ? <RaceTeams teams={teams} rows={rows} row={row} short={short} /> : <Rows flush>{rows.map(row)}</Rows>}
     </section>
   );
 }
 
-function FeedRow({ e, factions, short, isFaction, subject }: { e: ActionLogEntry<GameUpdateData> } & Pick<Ctx, "factions" | "short" | "isFaction" | "subject">) {
+function FeedRow({ e, factions, short, subject, line }: { e: ActionLogEntry<GameUpdateData> } & Pick<Ctx, "factions" | "short" | "subject" | "line">) {
   const mounted = useMounted();
-  const s = sentence(e, short, isFaction);
+  const s = line(e);
   if (!s) return null;
   const who = subject(e);
   const actor = actorOf(e);
   const capital = /^[A-Z]/.test(s);
-  const by = actor?.as && actor.seat ? `${short(actor.seat)} did this for ${short(actor.as)}${actor.table ? " on the shared screen" : ""}`
-    : actor?.table ? "On the shared screen" : null;
+  const by = actorNote(actor, who, short, s);
   return (
     <li>
       {who ? <Swatch faction={who} color={factions[who]?.color} small /> : <span />}
@@ -280,12 +319,45 @@ function FeedRow({ e, factions, short, isFaction, subject }: { e: ActionLogEntry
 }
 
 function Recent({ log, onLog, ...ctx }: Ctx & { log: ActionLog; onLog: () => void }) {
-  const items = log.filter((e) => sentence(e, ctx.short, ctx.isFaction)).slice(0, 3);
+  const items: ActionLogEntry<GameUpdateData>[] = [];
+  for (const e of log) {
+    if (items.length === 3) break;
+    if (ctx.line(e)) items.push(e);
+  }
+  const keys = entryKeys(items);
   return (
     <section className={kit.card} aria-label="What just happened">
       <p className={kit.eyebrow}><span>Just happened</span><Button kind="quiet" onClick={onLog}>Full log</Button></p>
-      <ul className={styles.feed}>{items.map((e, i) => <FeedRow key={`${e.timestampMillis}-${i}`} e={e} {...ctx} />)}</ul>
+      <ul className={styles.feed}>{items.map((e) => <FeedRow key={keys.get(e)} e={e} {...ctx} />)}</ul>
     </section>
+  );
+}
+
+// The permanent export (app/api/fork/download/[gameId]), only once the game is over.
+// Fetched rather than linked so the seat key goes along: a phone with a seat gets the messages in it.
+function ExportRow({ gameId }: { gameId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await fetch(`/api/fork/download/${gameId}`, { headers: seatHeaders(gameId), cache: "no-store" });
+      if (!r.ok) throw new Error(`export ${r.status}`);
+      const url = URL.createObjectURL(await r.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: `ti-export-${gameId}.json` });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <RowAction onClick={save} verb="Save" disabled={busy} title="Download the export" detail="The permanent copy: the game, its log, the photo list and, on a phone with a seat, the messages" />
+      {failed ? <p className={kit.sub} role="alert" style={{ padding: "8px 6px" }}>The export isn't ready. Try again in a minute.</p> : null}
+    </>
   );
 }
 
@@ -296,8 +368,9 @@ function TableTab(ctx: Ctx) {
   const passed = usePassedFactionIds();
   const state = useGameState();
   const strategyCards = useStrategyCards();
-  return (
-    <>
+  const alliance = (useOptions()["game-variant"] ?? "normal").startsWith("alliance");
+  const two = useMedia(TWO_COLUMNS);
+  const players = (
     <section className={kit.card} aria-label="Players">
       <p className={kit.eyebrow}><span>Players by points</span></p>
       <Rows flush>
@@ -308,23 +381,42 @@ function TableTab(ctx: Ctx) {
               {r.id === active ? <Tag tone="now">Playing</Tag> : null}
               {passed.includes(r.id) ? <Tag>Passed</Tag> : null}
               {state.speaker === r.id ? <Tag>Speaker</Tag> : null}
+              {alliance && factions[r.id]?.alliancePartner ? <Tag>Allied with {short(factions[r.id]?.alliancePartner)}</Tag> : null}
               {getStrategyCardsForFaction(strategyCards, r.id).map((c) => <CardTag key={c.id} card={c} used={c.used} still />)}
             </span>}
             end={<span className={styles.vp} style={{ color: "var(--ink)" }}>{r.total}</span>} />
         ))}
       </Rows>
     </section>
+  );
+  const soFar = (
+    <section className={kit.card} aria-label="The game so far">
+      <Rows flush>
+        <RowLink onClick={() => open({ kind: "results" })} title="How the game went" detail="Points and technology by round, the map by round, time per player" />
+        <RowLink href={`/api/${ctx.gameId}/download`} download={`ti-game-${ctx.gameId}.json`} title="Download the game" detail="The setup, timers and full log as a JSON file" />
+        {state.phase === "END" ? <ExportRow gameId={ctx.gameId} /> : null}
+      </Rows>
+    </section>
+  );
+  // On a tablet or wider: the game's state on the left; this game's notes, records
+  // and settings on the right. A phone keeps one list in this order.
+  if (two) {
+    return (
+      <>
+        <div className={styles.col}>{players}<TurnOrderCard ctx={ctx} /><ObjectivesCard ctx={ctx} /><LawsCard ctx={ctx} /><ClockCard ctx={ctx} /><ExpeditionCard ctx={ctx} /><TyrantCard ctx={ctx} /></div>
+        <div className={styles.col}><NotesCard ctx={ctx} /><MessagesCard ctx={ctx} /><GameCard ctx={ctx} />{soFar}<PhotosCard ctx={ctx} /></div>
+      </>
+    );
+  }
+  return (
+    <>
+    {players}
     <TurnOrderCard ctx={ctx} />
     <ObjectivesCard ctx={ctx} />
     <NotesCard ctx={ctx} />
     <MessagesCard ctx={ctx} />
     <GameCard ctx={ctx} />
-    <section className={kit.card} aria-label="The game so far">
-      <Rows flush>
-        <RowLink onClick={() => open({ kind: "results" })} title="How the game went" detail="Points and technology by round, the map by round, time per player" />
-        <RowLink href={`/api/${ctx.gameId}/download`} download={`ti-game-${ctx.gameId}.json`} title="Download the game" detail="The setup, timers and full log as a JSON file" />
-      </Rows>
-    </section>
+    {soFar}
     <PhotosCard ctx={ctx} />
     <LawsCard ctx={ctx} />
     <ClockCard ctx={ctx} />
@@ -334,14 +426,51 @@ function TableTab(ctx: Ctx) {
   );
 }
 
+// How many rounds the Log shows at first, and how many more each tap adds.
+const LOG_ROUNDS = 2;
+// Matches .split in play.module.scss.
+const TWO_COLUMNS = "(min-width: 760px)";
+
 function LogTab({ log, ...ctx }: Ctx & { log: ActionLog }) {
   const [who, setWho] = useState<string>("everyone");
+  // The oldest round the reader asked for (0 = the whole game); undefined = the newest
+  // LOG_ROUNDS. A round, not a count back from the newest, so it stays as rounds start.
+  const [shownFrom, setShownFrom] = useState<Optional<number>>();
   const order = useOrderedFactionIds("SPEAKER");
   const group = newestGroup(log);
-  const rows = log.filter((e) => sentence(e, ctx.short, ctx.isFaction) && (who === "everyone" || ctx.subject(e) === who)).slice(0, 300);
+  // Each entry's line and subject once per log change, not on every render.
+  const lines = useMemo(() => {
+    const m = new WeakMap<ActionLogEntry<GameUpdateData>, { line: string | null; subject: Optional<FactionId> }>();
+    for (const e of log) m.set(e, { line: ctx.line(e), subject: ctx.subject(e) });
+    return m;
+  }, [log, ctx.factions, ctx.subject, ctx.imperial]); // what ctx.line and ctx.subject read
+  const lineOf = (e: ActionLogEntry<GameUpdateData>) => lines.get(e)?.line ?? null;
+  const subjectOfRow = (e: ActionLogEntry<GameUpdateData>) => lines.get(e)?.subject;
   const roundOf = useMemo(() => roundsOf(log), [log]);
+  const { places } = ctx;
+  const keys = useMemo(() => entryKeys(log), [log]);
+  // The ADVANCE_PHASE that ended each entry's phase, for its duration; none for the current phase.
+  const phaseEnd = useMemo(() => {
+    const durations = phaseDurations(log);
+    const m = new WeakMap<ActionLogEntry<GameUpdateData>, number>();
+    let ender: Optional<ActionLogEntry<GameUpdateData>>, prev: Optional<string>;
+    for (const e of log) {
+      const phase = places.get(e)?.phase;
+      if (e.data.action === "ADVANCE_PHASE") ender = e;
+      else if (phase !== prev) ender = undefined; // game over and back
+      prev = phase;
+      const d = ender && durations.get(ender);
+      if (d !== undefined) m.set(e, d);
+    }
+    return m;
+  }, [log, places]);
+  const newest = log[0] ? roundOf.get(log[0]) ?? 0 : 0;
+  const oldestShown = Math.min(shownFrom ?? Infinity, Math.max(0, newest - LOG_ROUNDS + 1));
+  const rows = log.filter((e) => (roundOf.get(e) ?? 0) >= oldestShown && lineOf(e) && (who === "everyone" || subjectOfRow(e) === who));
+  const nextFrom = Math.max(0, oldestShown - LOG_ROUNDS), nextTo = oldestShown - 1;
+  const roundName = (r: number) => (r === 0 ? "Setup" : `Round ${r}`);
   return (
-    <section className={kit.card} aria-label="Game log">
+    <section className={cx(kit.card, styles.log)} aria-label="Game log">
       <p className={kit.eyebrow}><span>Game log</span><span>Newest first</span></p>
       {group.length ? (
         <div className={kit.banner}>
@@ -352,15 +481,29 @@ function LogTab({ log, ...ctx }: Ctx & { log: ActionLog }) {
       <Choices label="Show" value={who} onChange={setWho}
         options={[{ value: "everyone", label: "Everyone" }, ...order.map((id) => ({ value: id as string, label: ctx.short(id) }))]} />
       <ul className={styles.feed}>{rows.map((e, i) => {
-        const r = roundOf.get(e);
-        const head = r !== undefined && (i === 0 || roundOf.get(rows[i - 1]!) !== r);
+        const r = roundOf.get(e) ?? 0, place = places.get(e);
+        const before = i > 0 ? rows[i - 1]! : undefined, was = before && places.get(before);
+        const roundHead = !before || roundOf.get(before) !== r;
+        const phaseHead = !!place && !(r === 0 && place.phase === "SETUP") && (roundHead || was?.phase !== place.phase);
+        const turnHead = !!place?.owner && (phaseHead || roundHead || was?.turn !== place.turn);
+        const d = phaseEnd.get(e);
         return (
-          <Fragment key={`${e.timestampMillis}-${i}`}>
-            {head ? <li className={styles.feedHead}><h3>{r === 0 ? "Setup" : `Round ${r}`}</h3></li> : null}
-            <FeedRow e={e} {...ctx} />
+          <Fragment key={keys.get(e)}>
+            {roundHead ? <li className={styles.feedHead}><h3>{roundName(r)}</h3></li> : null}
+            {phaseHead ? <li className={styles.feedSub}><h4>{place.phase === "END" ? PHASES.END : `${PHASES[place.phase] ?? place.phase} phase`}{d !== undefined ? ` · ${fmtDuration(d * 1000)}` : ""}</h4></li> : null}
+            {turnHead ? <li className={styles.feedTurn}><h5>{ctx.short(place.owner)}&rsquo;s turn</h5></li> : null}
+            <FeedRow e={e} {...ctx} line={lineOf} subject={subjectOfRow} />
           </Fragment>
         );
       })}</ul>
+      {oldestShown > 0 ? (
+        <div className={kit.line} style={{ flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+          <Button kind="quiet" onClick={() => setShownFrom(nextFrom)}>
+            {nextFrom === nextTo ? `Show ${nextTo === 0 ? "setup" : `round ${nextTo}`}` : "Show earlier rounds"}
+          </Button>
+          {oldestShown > LOG_ROUNDS ? <Button kind="quiet" onClick={() => setShownFrom(0)}>Show the whole game</Button> : null}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -386,16 +529,19 @@ function DeviceSheet({ close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & De
   const { factions, short } = ctx;
   const order = useOrderedFactionIds("SPEAKER");
   const [theme, setTheme] = useTheme();
-  const seatKey = useSeatKey(ctx.gameId, ctx.seat); // claims the seat on the server; acting never waits for it
+  const seatKey = useSeatKey(ctx.gameId, ctx.seat); // claims nothing: picking a seat only sets focus; the panel's confirm claims
+  // Which seats are set up on this phone or another (asked again after a claim, join or release); nothing when offline.
+  const seatMap = useSeatMap(ctx.gameId, `${ctx.seat ?? ""}|${seatKey.status}`, !seatKey.busy && seatKey.status !== "checking");
+  const setUpOn = (id: string) => (seatMap?.[id] === "this" ? "set up on this phone" : seatMap?.[id] === "other" ? "set up on another phone" : undefined);
   return (
     <KitSheet title="This device" close={close}>
       <Choices label="Whose phone is this?" value={ctx.seat ?? "watching"} onChange={(v) => setSeat(v === "watching" ? undefined : v as FactionId)}
-        options={[...order.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small /> })), { value: "watching", label: "Nobody's: just watching" }]} />
+        options={[...order.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small />, note: setUpOn(id) })), { value: "watching", label: "Nobody's: just watching" }]} />
       <p className={kit.sub}>Your seat decides what this phone leads with and whose private notes it can read. It doesn't limit what you can do.</p>
-      {ctx.seat ? <SeatPanel seatKey={seatKey} short={short} seat={ctx.seat} /> : null}
+      {ctx.seat ? <SeatPanel seatKey={seatKey} short={short} seat={ctx.seat} onReleased={() => setSeat(undefined)} /> : null}
       <div className={kit.section}>
-        <Choices label="Show actions" value={prefs.always ? "always" : "seat"} onChange={(v) => setPrefs({ always: v === "always" })}
-          options={[{ value: "seat", label: "For this seat's turn", note: "others tap “Do it for…”" }, { value: "always", label: "Always, for whoever is up", note: "a shared iPad or laptop" }]} />
+        <Switch label="Always show actions" detail="For whoever is up, on a shared iPad or laptop. Off: only this seat's turn; for others, tap “Do it for…”."
+          checked={prefs.always} onChange={(b) => setPrefs({ always: b })} />
       </div>
       <div className={kit.section}>
         <Choices label="Theme" value={theme} onChange={setTheme} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }]} />
@@ -417,6 +563,7 @@ function DeviceSheet({ close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & De
 function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & DeviceProps & { sheet: Sheet; close: () => void }) {
   const { factions, short, w } = ctx;
   const planets = usePlanets();
+  const relics = useRelics();
   const currentTurn = useCurrentTurn();
   const strategyCards = useStrategyCards();
   const order = useOrderedFactionIds("SPEAKER");
@@ -424,6 +571,7 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
   const phase = useGameState().phase;
   const [q, setQ] = useState("");
   const [to, setTo] = useState<Optional<FactionId>>();
+  const [taking, setTaking] = useState<Optional<Planet>>(); // claim: a planet from another player, by hand, waiting for Confirm
   switch (sheet.kind) {
     case "score":
     case "give":
@@ -448,7 +596,7 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
     case "component":
       return <ComponentSheet faction={sheet.faction} close={close} ctx={ctx} />;
     case "relic":
-      return <RelicSheet faction={sheet.faction} close={close} ctx={ctx} />;
+      return <RelicSheet faction={sheet.faction} planet={sheet.planet} close={close} ctx={ctx} />;
     case "agenda":
     case "vote":
     case "resolve":
@@ -474,9 +622,13 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
     case "statusAbility":
       return <StatusAbilitySheet ability={sheet.ability} close={close} ctx={ctx} />;
     case "agendaCard":
-      return <AgendaCardSheet card={sheet.card} close={close} ctx={ctx} />;
+      return <AgendaCardSheet card={sheet.card} faction={sheet.faction} rider={sheet.rider} close={close} ctx={ctx} />;
     case "setupChoice":
       return <SetupChoiceSheet faction={sheet.faction} close={close} ctx={ctx} />;
+    case "rapid":
+      return <RapidSheet faction={sheet.faction} close={close} ctx={ctx} />;
+    case "starting":
+      return <StartingSheet faction={sheet.faction} close={close} ctx={ctx} />;
     case "unlock":
       return <UnlockSheet close={close} ctx={ctx} />;
     case "notes":
@@ -491,19 +643,37 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
         .filter((p) => !sheet.peace || p.id !== "Mecatol Rex")
         .filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()))
         .sort((a, b) => Number(!!a.owner) - Number(!!b.owner) || a.name.localeCompare(b.name));
+      const take = async (p: Planet) => {
+        if (!(await w.write([Events.ClaimPlanetEvent(sheet.faction, p.id)], `${short(sheet.faction)} took control of ${p.name}${p.owner ? ` from ${short(p.owner)}` : ""}`, sheet.faction))) return;
+        // First to take a relic planet (Cocytus, Lethe, Phlegethon, Styx) gains a relic, as upstream's ClaimPlanetsSection.
+        const relicPlanet = !p.owner && (p.attributes ?? []).includes("relic");
+        if (relicPlanet && ctx.tracks("RELICS") && Object.values(relics).some((r) => r && !r.owner)) ctx.open({ kind: "relic", faction: sheet.faction, planet: p.id });
+        else close();
+      };
       return (
         <KitSheet title={sheet.peace ? `${short(sheet.faction)}: Peace Accords` : `${short(sheet.faction)} takes control of…`} close={close}>
           {sheet.peace ? <p className={kit.sub}>A planet next to one Xxcha controls, other than Mecatol Rex.</p> : null}
-          <input className={kit.search} id="play-planet-search" type="search" placeholder="Find a planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a planet" />
-          <Rows>
-            {list.slice(0, 80).map((p) => (
-              <RowAction key={p.id} verb="Take" disabled={w.pending} title={p.name} detail={p.owner ? `${short(p.owner)}'s` : undefined}
-                end={<span className={kit.num}>{p.resources}/{p.influence}</span>}
-                onClick={async () => {
-                  if (await w.write([Events.ClaimPlanetEvent(sheet.faction, p.id)], `${short(sheet.faction)} took control of ${p.name}${p.owner ? ` from ${short(p.owner)}` : ""}`, sheet.faction)) close();
-                }} />
-            ))}
-          </Rows>
+          {/* A hand edit that moves a planet between players is a transfer: it asks once (docs/ktn/design.md). Combat in a tactical action doesn't. */}
+          {taking ? (
+            <div style={{ display: "grid", gap: 8 }}>
+              <p className={kit.confirm}>{short(sheet.faction)} takes {taking.name} from {short(taking.owner)}?</p>
+              <div className={kit.buttons}>
+                <Button kind="primary" disabled={w.pending} onClick={() => take(taking)}>Confirm</Button>
+                <Button onClick={() => setTaking(undefined)}>Cancel</Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <input className={kit.search} id="play-planet-search" type="search" placeholder="Find a planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a planet" />
+              <Rows>
+                {list.slice(0, 80).map((p) => (
+                  <RowAction key={p.id} verb="Take" disabled={w.pending} title={p.name} detail={p.owner ? `${short(p.owner)}'s` : undefined}
+                    end={<span className={kit.num}>{p.resources}/{p.influence}</span>}
+                    onClick={() => (sheet.free && p.owner ? setTaking(p) : take(p))} />
+                ))}
+              </Rows>
+            </>
+          )}
         </KitSheet>
       );
     }
@@ -515,6 +685,8 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
       return <PhotoSheet id={sheet.id} close={close} ctx={ctx} />;
     case "results":
       return <ResultsSheet close={close} ctx={ctx} />;
+    case "replay":
+      return <ReplaySheet close={close} ctx={ctx} />;
     case "skip":
       return <SkipTurnSheet faction={sheet.faction} close={close} ctx={ctx} />;
     case "puppets":

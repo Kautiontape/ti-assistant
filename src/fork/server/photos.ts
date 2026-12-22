@@ -48,6 +48,32 @@ async function convert(input: Buffer) {
   }
 }
 
+// At most two uploads in the whole process (MEDIA-2): each holds its form body
+// and a copy of it (up to ~30 MB) until it's converted and saved, and the
+// container has 384 MB. And at most one per game (review NEW-SEC-4), so one
+// game's uploads, or one stalled phone, can't hold both slots and refuse
+// photos for every other game. On globalThis because route bundles can load
+// this module more than once.
+const gu = globalThis as typeof globalThis & { __forkPhotoUploads?: { n: number; games?: Set<string> } };
+const uploads = (gu.__forkPhotoUploads ??= { n: 0 });
+const busyGames = (uploads.games ??= new Set());
+export type UploadSlot = { release: () => void } | { busy: "game" | "server" };
+export function startUpload(gameId: string): UploadSlot {
+  if (busyGames.has(gameId)) return { busy: "game" };
+  if (uploads.n >= 2) return { busy: "server" };
+  uploads.n++;
+  busyGames.add(gameId);
+  let done = false;
+  return {
+    release: () => {
+      if (done) return;
+      done = true;
+      uploads.n--;
+      busyGames.delete(gameId);
+    },
+  };
+}
+
 export function newPhotoId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }

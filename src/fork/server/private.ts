@@ -21,6 +21,7 @@ export type DiscordState = {
   fromMillis?: number; // when posts were turned on or the webhook changed: nothing older is posted
   seen?: Record<string, string>; // recent log entries already handled -> digest of their data
   posted?: Record<string, Posted>; // "log:<entry id>" or "photo:<id>" -> message
+  pendingPhotos?: string[]; // photos whose Discord post waits (discord.ts postPhoto), oldest first; at most MAX_PHOTOS
   error?: string; // Discord said the webhook is gone; posts stop until settings change
 };
 
@@ -29,7 +30,9 @@ export type GamePrivate = {
   discord?: DiscordState;
   exportedAt?: number;
   seats?: Record<string, SeatRecord>; // factionId -> who holds the seat (seats.ts); hashes only
-  exportedUpdate?: number; // the game's lastUpdate when it was exported
+  exportedUpdateTime?: number; // the game document's server updateTime (ms) the last export read; -1 after a photo change
+  exportedMessages?: boolean; // the last export holds the direct messages
+  endedAt?: number; // server time the game was first seen over; unset while it isn't (endState in messages.ts)
 };
 
 export async function privateRef(gameId: string) {

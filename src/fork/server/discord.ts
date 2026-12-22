@@ -15,7 +15,7 @@ import { getBaseData } from "../../data/baseData";
 import { computeVPs } from "../../util/factions";
 import { getFirestoreAdmin, getIntl } from "../../util/server";
 import { DISCORD_EVENTS, DiscordEvent, DiscordState, readPrivate, writePrivate } from "./private";
-import type { PhotoMeta } from "./storage";
+import { getBucket, MAX_PHOTOS, PhotoMeta, photoPath } from "./storage";
 
 const API = (process.env.FORK_DISCORD_API ?? "https://discord.com/api").replace(/\/$/, "");
 // Only Discord's own webhook addresses, so a game can't point the server anywhere else.
@@ -139,7 +139,10 @@ async function gameView(gameId: string) {
     const f = gd.factions[id as FactionId];
     if (!f) return id;
     const short = bd.factions[id as FactionId]?.shortname ?? id;
-    return f.playerName ? `${short} (${f.playerName})` : short;
+    if (!f.playerName) return short;
+    // Names are any length: cut them so the opener, which lists them all, stays under Discord's 2000 characters (MEDIA-6).
+    const chars = Array.from(f.playerName);
+    return `${short} (${chars.length > 40 ? chars.slice(0, 39).join("") + "…" : f.playerName})`;
   };
   const vps = (id: FactionId) => computeVPs(gd.factions, id, gd.objectives ?? {});
   const goal = gd.options["victory-points"] ?? 10;
@@ -166,6 +169,9 @@ function opener(gameId: string, v: NonNullable<View>): Message {
     content: `**A new game of Twilight Imperium** · ${v.ids.length} players, first to ${v.goal} points.\n${v.ids.map((id) => `• ${v.name(id)}`).join("\n")}\n${BASE()}/en/play/${gameId}`,
   };
 }
+
+// The actions `describe` can post about: a save with none of them needn't build the game (MEDIA-7).
+const DESCRIBED = new Set(["ADVANCE_PHASE", "SCORE_OBJECTIVE", "REVEAL_OBJECTIVE", "MANUAL_VP_UPDATE", "RESOLVE_AGENDA", "END_COMBAT", "END_GAME"]);
 
 function describe(entry: ActionLogEntry<GameUpdateData>, v: NonNullable<View>, events: Set<DiscordEvent>, newestPhase: boolean): Message | undefined {
   const d = entry.data as GameUpdateData & { event: any };
@@ -249,12 +255,23 @@ const gone = (e: unknown) => e instanceof DiscordError && e.status === 404 && /"
 async function ensureThread(id: string, st: DiscordState, base: string, v: NonNullable<View>) {
   if (st.threadId !== undefined) return;
   try {
-    const m = await send(base, opener(id, v), { threadName: threadName(id, v) });
-    st.threadId = m.channel_id;
+    try {
+      const m = await send(base, opener(id, v), { threadName: threadName(id, v) });
+      st.threadId = m.channel_id;
+    } catch (e) {
+      // Only "can't make threads here" means a text channel.
+      if (!(e instanceof DiscordError) || e.status !== 400 || !/"code":\s*220003\b/.test(e.body)) throw e;
+      await send(base, opener(id, v), {});
+      st.threadId = "";
+    }
   } catch (e) {
-    if (!(e instanceof DiscordError) || e.status !== 400) throw e;
-    await send(base, opener(id, v), {});
-    st.threadId = "";
+    // Any other refusal (a 400 for too long, say) would come back on every
+    // save, each rebuilding the game: stop posts until settings are saved (review NEW-SEC-5).
+    if (!transient(e) && !gone(e)) {
+      st.error = "Discord refused this game's first post. Check the webhook and the player names, then save the Discord settings to try again.";
+      await save(id, st);
+    }
+    throw e;
   }
   await save(id, st);
 }
@@ -276,6 +293,8 @@ async function unpost(base: string, st: DiscordState, key: string) {
 const digest = (data: unknown) => createHash("sha1").update(JSON.stringify(data)).digest("base64").slice(0, 10);
 const OVERLAP = 30 * 1000; // two saves can commit in the other order than their timestamps
 const UNDO_WINDOW = 12 * 3600 * 1000;
+const UNDO_CHECKED = 20; // each save reads the log entries of at most this many posts
+const POSTED_KEPT = 200; // log posts remembered: forkPrivate must stay well under Firestore's 1 MiB per document
 
 export function reconcile(id: string) {
   return withGameLock(id, () => reconcileNow(id));
@@ -296,18 +315,37 @@ async function reconcileNow(id: string) {
   st.seen ??= {};
   // Entries already handled, unless upstream rewrote one since (REPLACE keeps its id).
   const todo = fresh.filter((d) => st.seen![d.id] !== digest(d.get("data")));
-  const recent = Object.entries(st.posted).filter(([k, p]) => k.startsWith("log:") && p.t > now - UNDO_WINDOW);
-  if (!todo.length && !recent.length && st.threadId !== undefined) return;
+  // Every save runs this: only the newest posts are checked for an undo, so its reads stay bounded (MEDIA-7).
+  const recent = Object.entries(st.posted)
+    .filter(([k, p]) => k.startsWith("log:") && p.t > now - UNDO_WINDOW)
+    .sort(([, a], [, b]) => b.t - a.t)
+    .slice(0, UNDO_CHECKED);
+  const pending = st.events.includes("photos") && !!st.pendingPhotos?.length;
+  if (!todo.length && !recent.length && st.threadId !== undefined && !pending) return;
 
-  const v = await gameView(id);
-  if (!v) return;
+  // Building the game is the costly part: only when there's a thread to start or something that could post.
+  const needsView =
+    st.threadId === undefined ||
+    pending ||
+    todo.some((d) => {
+      const p = st.posted![`log:${d.id}`];
+      return DESCRIBED.has(d.get("data.action")) || (p && p.h !== digest(d.get("data")));
+    });
+  const v = needsView ? await gameView(id) : undefined;
+  if (needsView && !v) return;
+  let removed = 0;
+  let failed = false;
   try {
-    await ensureThread(id, st, base, v);
+    if (v) await ensureThread(id, st, base, v);
 
     // Undone: the entry a post was about is gone from the log.
     if (recent.length) {
       const docs = await db.getAll(...recent.map(([k]) => logRef.doc(k.slice(4))));
-      for (const doc of docs) if (!doc.exists && (await unpost(base, st, `log:${doc.id}`))) await save(id, st);
+      for (const doc of docs)
+        if (!doc.exists && (await unpost(base, st, `log:${doc.id}`))) {
+          removed++;
+          await save(id, st);
+        }
     }
 
     const events = new Set(st.events);
@@ -320,7 +358,7 @@ async function reconcileNow(id: string) {
       if (st.posted[key] && st.posted[key].h !== hash && !(await unpost(base, st, key))) break;
       if (!st.posted[key]) {
         try {
-          const msg = describe(entry, v, events, i === lastPhase);
+          const msg = v && describe(entry, v, events, i === lastPhase);
           if (msg) st.posted[key] = { m: (await send(base, msg, { threadId: st.threadId })).id, t: entry.timestampMillis, h: hash };
         } catch (e) {
           if (transient(e) || gone(e)) throw e;
@@ -332,7 +370,9 @@ async function reconcileNow(id: string) {
       st.seenMillis = Math.max(st.seenMillis ?? 0, entry.timestampMillis);
       await save(id, st);
     }
+    if (v && pending) await postPending(id, st, base, v);
   } catch (e) {
+    failed = true;
     if (gone(e)) {
       // A deleted thread gets a new one; a deleted webhook stops posts until settings change.
       if (st.threadId && /"code":\s*10003\b/.test((e as DiscordError).body)) delete st.threadId;
@@ -340,9 +380,13 @@ async function reconcileNow(id: string) {
     }
     console.log(`discord: ${id}`, e);
   }
+  // Nothing new and nothing deleted: no write (saves come often).
+  if (!todo.length && !removed && !failed && st.seenMillis !== undefined) return;
   st.seenMillis ??= now;
-  // Forget what's too old to be undone or rewritten, so the document stays small.
+  // Forget what's too old to be undone or rewritten, and all but the newest log posts, so the document stays small.
   for (const [k, p] of Object.entries(st.posted)) if (k.startsWith("log:") && p.t < now - 2 * 24 * 3600 * 1000) delete st.posted[k];
+  const logPosts = Object.entries(st.posted).filter(([k]) => k.startsWith("log:")).sort(([, a], [, b]) => b.t - a.t);
+  for (const [k] of logPosts.slice(POSTED_KEPT)) delete st.posted[k];
   const keep = new Set(fresh.map((d) => d.id));
   for (const k of Object.keys(st.seen)) if (!keep.has(k)) delete st.seen[k];
   await save(id, st);
@@ -372,31 +416,120 @@ export async function changeDiscord(id: string, change: { on?: boolean; events?:
         delete st.error;
         st.posted = Object.fromEntries(Object.entries(st.posted ?? {}).filter(([k]) => !k.startsWith("log:")));
         st.seenMillis = st.fromMillis = Date.now();
+        delete st.pendingPhotos;
       }
     }
     if (change.on !== undefined) st.on = change.on;
     if (change.on) delete st.error;
     // Turning posts on doesn't replay the game so far.
-    if (st.on && !wasOn) st.seenMillis = st.fromMillis = Date.now();
+    if (st.on && !wasOn) {
+      st.seenMillis = st.fromMillis = Date.now();
+      delete st.pendingPhotos;
+    }
+    // Nor does turning photo posts back on post the photos that waited before.
+    if (!st.events.includes("photos")) delete st.pendingPhotos;
     await save(id, st);
   });
 }
 
+// Each photo post waits in the game's lock and the webhook's queue holding its
+// JPEG (MEDIA-2), so at most 4 wait per game, and another table's burst can't
+// skip this one's. Past 4, only the photo's id waits for the lock; then it is
+// written to forkPrivate and the post is made from the bucket, then or on a
+// later save, one photo at a time (NEW-SEC-3). A restart before its turn in
+// the lock loses it, as it loses the posts ahead of it.
+const gp = globalThis as typeof globalThis & { __forkDiscordPhotoPostsByGame?: Map<string, number> };
+const photoPosts = (gp.__forkDiscordPhotoPostsByGame ??= new Map());
 export async function postPhoto(id: string, meta: PhotoMeta, jpeg: Buffer) {
+  const n = photoPosts.get(id) ?? 0;
+  if (n >= 4) return postLater(id, meta.id);
+  photoPosts.set(id, n + 1);
+  try {
+    return await postPhotoNow(id, meta, jpeg);
+  } finally {
+    const left = (photoPosts.get(id) ?? 1) - 1;
+    if (left > 0) photoPosts.set(id, left);
+    else photoPosts.delete(id);
+  }
+}
+
+// The game's settings, when they post photos.
+async function photoTarget(id: string) {
+  const st = discordState((await readPrivate(id)).discord);
+  const base = webhookUrl(st);
+  if (!st.on || !base || !st.events.includes("photos") || st.error) return undefined;
+  return { st, base };
+}
+
+function postPhotoNow(id: string, meta: PhotoMeta, jpeg: Buffer) {
   return withGameLock(id, async () => {
-    const st = discordState((await readPrivate(id)).discord);
-    const base = webhookUrl(st);
-    if (!st.on || !base || !st.events.includes("photos")) return;
-    if (st.error) return;
-    const v = await gameView(id);
-    if (!v) return;
-    await ensureThread(id, st, base, v);
-    const phase = PHASES[meta.phase] ?? meta.phase;
-    const m = await send(base, { content: `Board photo · round ${meta.round}, ${phase.toLowerCase()}${meta.by ? ` · from ${v.name(meta.by)}` : ""}`, file: { name: `board-${meta.id}.jpg`, data: jpeg, type: "image/jpeg" } }, { threadId: st.threadId });
-    st.posted ??= {};
-    st.posted[`photo:${meta.id}`] = { m: m.id, t: Date.now() };
-    await save(id, st);
+    const t = await photoTarget(id);
+    const v = t && (await gameView(id));
+    if (!t || !v) return;
+    await sendPhoto(id, t.st, t.base, v, meta, jpeg);
+    await postPending(id, t.st, t.base, v);
   });
+}
+
+function postLater(id: string, photoId: string) {
+  return withGameLock(id, async () => {
+    const t = await photoTarget(id);
+    const v = t && (await gameView(id));
+    if (!t || !v) return;
+    t.st.pendingPhotos = [...(t.st.pendingPhotos ?? []), photoId].slice(-MAX_PHOTOS);
+    await save(id, t.st);
+    await postPending(id, t.st, t.base, v);
+  });
+}
+
+async function sendPhoto(id: string, st: DiscordState, base: string, v: NonNullable<View>, meta: PhotoMeta, jpeg: Buffer) {
+  await ensureThread(id, st, base, v);
+  const phase = PHASES[meta.phase] ?? meta.phase;
+  const m = await send(base, { content: `Board photo · round ${meta.round}, ${phase.toLowerCase()}${meta.by ? ` · from ${v.name(meta.by)}` : ""}`, file: { name: `board-${meta.id}.jpg`, data: jpeg, type: "image/jpeg" } }, { threadId: st.threadId });
+  st.posted ??= {};
+  st.posted[`photo:${meta.id}`] = { m: m.id, t: Date.now() };
+  await save(id, st);
+}
+
+// Failed tries of a waiting photo, by "<game>/<photo>". In memory: a restart
+// only gives a photo a few more tries.
+const gf = globalThis as typeof globalThis & { __forkDiscordPhotoTries?: Map<string, number> };
+const photoTries = (gf.__forkDiscordPhotoTries ??= new Map());
+const PHOTO_TRIES = 5;
+
+// Posts the photos whose post had to wait, reading each back from the bucket
+// (its PhotoMeta is in the object's metadata). One deleted since is dropped,
+// and so is one that has failed PHOTO_TRIES times, so it can't hold up the rest.
+async function postPending(id: string, st: DiscordState, base: string, v: NonNullable<View>) {
+  if (!st.pendingPhotos?.length) return;
+  // Outside the loop: a refused opener stops posts (st.error) and leaves every photo waiting.
+  await ensureThread(id, st, base, v);
+  while (st.pendingPhotos?.length) {
+    const photoId = st.pendingPhotos[0]!;
+    if (!st.posted?.[`photo:${photoId}`]) {
+      const file = getBucket().file(photoPath(id, photoId));
+      try {
+        const [md] = await file.getMetadata();
+        const meta = JSON.parse(String(md.metadata?.meta)) as PhotoMeta;
+        await sendPhoto(id, st, base, v, meta, (await file.download())[0]);
+      } catch (e) {
+        // "No such photo", "not our photo" or Discord refusing this one post: drop it. A gone webhook or
+        // thread is reconcile's to handle. Anything else waits for the next try, up to PHOTO_TRIES.
+        const key = `${id}/${photoId}`;
+        const tries = (photoTries.get(key) ?? 0) + 1;
+        const refused = (e as { code?: unknown }).code === 404 || e instanceof SyntaxError || (e instanceof DiscordError && !transient(e) && !gone(e));
+        if (gone(e) || (!refused && tries < PHOTO_TRIES)) {
+          if (!gone(e)) photoTries.set(key, tries);
+          throw e;
+        }
+        photoTries.delete(key);
+        console.log(`discord photo: ${id} dropped ${photoId}${refused ? "" : ` after ${tries} tries`}`, e);
+      }
+    }
+    photoTries.delete(`${id}/${photoId}`);
+    st.pendingPhotos.shift();
+    await save(id, st);
+  }
 }
 
 export async function unpostPhoto(id: string, photoId: string) {

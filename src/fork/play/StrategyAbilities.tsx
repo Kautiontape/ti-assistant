@@ -4,13 +4,14 @@
 // of Prescience, Quantum Datahub Node, Imperial Arbiter). Swaps hand cards between
 // players, so each asks to confirm in a sentence.
 import { useState } from "react";
-import { useAbilities, useAgenda, useStrategyCards } from "../../context/dataHooks";
+import { useAbilities, useActionLog, useAgenda, useStrategyCards } from "../../context/dataHooks";
 import { useFactionHasTech } from "../../context/factionDataHooks";
 import { useRound } from "../../context/stateDataHooks";
 import { Events } from "../../util/api/events";
 import { sortStrategyCards } from "../../util/strategyCards";
 import { Optional } from "../../util/types/types";
 import type { Ctx } from "./ui";
+import { resolvedLastAgendaPhase } from "./agendaRules";
 import { Button, CardTag, Chip, Choices, kit, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
 
 export type StrategySwap = { by: FactionId; arbiter?: boolean };
@@ -19,12 +20,14 @@ export type StrategySwap = { by: FactionId; arbiter?: boolean };
 export function StartOfStrategy({ ctx }: { ctx: Ctx }) {
   const { factions, short } = ctx;
   const round = useRound();
+  const log = useActionLog();
   const aiRevolution = useAgenda("Anti-Intellectual Revolution");
   const armsReduction = useAgenda("Arms Reduction");
   const newConstitution = useAgenda("New Constitution");
   const repGov = useAgenda("Representative Government");
   const items: { who?: FactionId; name: string; text: string }[] = [];
-  const thisRound = (a: Optional<Agenda>, target: string) => !!a?.resolved && a.target === target && a.activeRound === round;
+  // Upstream doesn't set activeRound for New Constitution (misspelt path) or Representative Government, so the log decides too.
+  const thisRound = (a: Optional<Agenda>, target: string) => !!a?.resolved && a.target === target && (a.activeRound === round || resolvedLastAgendaPhase(log, a.id, target));
   if (thisRound(aiRevolution, "Against")) items.push({ name: `${aiRevolution!.name} (against)`, text: aiRevolution!.failedText ?? aiRevolution!.description });
   if (thisRound(armsReduction, "Against")) items.push({ name: `${armsReduction!.name} (against)`, text: armsReduction!.failedText ?? armsReduction!.description });
   if (thisRound(newConstitution, "For")) items.push({ name: `${newConstitution!.name} (for)`, text: newConstitution!.passedText ?? newConstitution!.description });

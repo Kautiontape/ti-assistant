@@ -1,0 +1,78 @@
+// Replay the game (Replay.tsx): one column of rounds, each with a sticky
+// heading, and phases inside them with their own. Colours come from the kit's
+// tokens, so both themes work. Nested under .replay so upstream's site.css
+// (`button`/`a` reset with `all: unset`, `button:hover`) can't win.
+.replay {
+  // The kit Sheet's own header is sticky at top: -10px and covers the scroll
+  // box down to 50px; the headings here stick just below it.
+  --head-top: 50px;
+  --round-h: 48px;
+  display: grid; gap: 12px; min-width: 0;
+
+  // Jump to and Back to rounds scroll these to just under the sheet's header.
+  // Sticky offsets and scroll-margin both count from the scroll box's edge, not
+  // its padding, so they share --head-top.
+  .controls { display: grid; gap: 12px; scroll-margin-top: var(--head-top); }
+  .controls:focus, .roundHead h3:focus { outline: none; }
+  .controls:focus-visible, .roundHead h3:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  .rounds, .items { margin: 0; padding: 0; list-style: none; }
+  .rounds { display: grid; gap: 8px; min-width: 0; }
+  // Its own stacking layer, under the sheet's header (z-index 1), so the
+  // round heading can sit above its phase headings.
+  .round { isolation: isolate; min-width: 0; scroll-margin-top: var(--head-top); }
+  .roundHead {
+    position: sticky; top: var(--head-top); z-index: 2;
+    display: flex; align-items: center; gap: 8px; height: var(--round-h); min-height: 44px;
+    background: var(--panel); border-bottom: 1px solid var(--line-strong);
+    h3 { flex: 1; min-width: 0; margin: 0; font-family: var(--display); font-size: calc(var(--fs) * 1); letter-spacing: 0.04em; }
+  }
+  .phaseHead {
+    position: sticky; top: calc(var(--head-top) + var(--round-h)); z-index: 1;
+    padding: 12px 0 4px; background: var(--panel);
+    h4 { margin: 0; font-family: var(--display); font-size: calc(var(--fs) * 0.8); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+  }
+
+  // Entries, as the log's feed (play.module.scss .feed).
+  .items > li { padding: 9px 0; border-top: 1px solid var(--line); min-width: 0; }
+  // Whatever focus brings into view (a photo button, its link) clears both sticky headings.
+  .items button, .items a { scroll-margin-top: calc(var(--head-top) + var(--round-h) + 40px); }
+  .items > li:first-child { border-top: 0; }
+  .log { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+  .by { display: block; font-size: calc(var(--fs) * 0.76); color: var(--accent); }
+  .time { font-size: calc(var(--fs) * 0.74); color: var(--faint); font-family: var(--mono); white-space: nowrap; }
+
+  // Combats, photos and messages.
+  .extra { display: grid; gap: 6px; }
+  .extraHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .kind { font-family: var(--display); font-size: calc(var(--fs) * 0.62); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+  .who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .joint { color: var(--muted); font-size: calc(var(--fs) * 0.9); }
+  .detail { margin: 0; color: var(--muted); font-size: calc(var(--fs) * 0.9); }
+  .combat {
+    display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--line-strong);
+    border-radius: 12px; background: var(--bg);
+  }
+
+  // The thumbnail has its height before it loads, so the list doesn't jump.
+  .photo {
+    display: block; width: fit-content; max-width: 100%; min-height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 10px;
+    overflow: hidden; background: var(--bg); cursor: pointer;
+    img { display: block; height: 160px; width: auto; max-width: 100%; object-fit: contain; }
+    &:hover, &:focus-visible { border-color: var(--accent); background: var(--bg); }
+  }
+  .photo[aria-expanded="true"] {
+    width: 100%;
+    img { width: 100%; height: auto; max-height: 70vh; object-fit: contain; }
+  }
+  .open {
+    display: inline-flex; align-items: center; min-height: 44px; justify-self: start;
+    color: var(--accent); font-weight: 700; text-decoration: none; cursor: pointer;
+  }
+
+  // A message, as a bubble in the Messages sheet (dms.module.scss .msg).
+  .bubble {
+    justify-self: start; max-width: 100%; margin: 0; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.35;
+  }
+}

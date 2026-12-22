@@ -16,8 +16,9 @@ import {
 } from "./logic";
 import styles from "./play.module.scss";
 import { StatusAbilities } from "./StatusAbilities";
+import { TurnClock } from "./turnClock";
 import { HelpBanner, type Ctx, type Sheet } from "./ui";
-import { Button, Chip, Choices, cx, kit, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
+import { Button, Chip, Choices, cx, kit, More, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import { TfStatusFinish } from "../tfplay/TfTable";
 
 // Scoring goes in initiative order: by strategy card, then anyone without one.
@@ -47,7 +48,7 @@ export default function NowStatus(ctx: Ctx) {
   const order = useScoringOrder();
   const who = helping ?? seat;
   const revealed = revealedThisPhase(currentTurn);
-  const hideObjectives = !!options.hide?.includes("OBJECTIVES");
+  const hideObjectives = !ctx.tracks("OBJECTIVES");
   const [skipReveal, setSkipReveal] = useState(false);
   const locked = !revealed.length && !hideObjectives && !skipReveal;
   const scored = (id: FactionId) => scoredThisPhase(currentTurn, objectives, id);
@@ -57,7 +58,7 @@ export default function NowStatus(ctx: Ctx) {
 
   return (
     <>
-      {who ? (
+      {hideObjectives ? null : who ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label="Scoring">
           {helping && helping !== seat ? <HelpBanner who={helping} short={short} stop={() => setHelping(undefined)} /> : null}
           <p className={kit.eyebrow}><span>{who === seat ? "Your scoring" : `${short(who)}'s scoring`}</span></p>
@@ -87,6 +88,7 @@ export default function NowStatus(ctx: Ctx) {
         </section>
       )}
 
+      {hideObjectives ? null : (
       <section className={kit.card} aria-label="Scoring this round">
         <p className={kit.eyebrow}><span>This round</span><span>Choose one to score for them</span></p>
         <Choices list hideLabel label="Whose scoring to show" value={who} onChange={(id) => setHelping(id === seat ? undefined : id as FactionId)}
@@ -103,9 +105,10 @@ export default function NowStatus(ctx: Ctx) {
             };
           })} />
       </section>
+      )}
 
       <section className={kit.card} aria-label="Table steps">
-        <p className={kit.eyebrow}><span>Table steps</span></p>
+        <p className={kit.eyebrow}><span>Table steps</span><TurnClock prefix="Phase " /></p>
         {hideObjectives ? null : revealed.length ? (
           <Rows>
             {revealed.map((id) => (
@@ -119,8 +122,7 @@ export default function NowStatus(ctx: Ctx) {
             <Button size="small" forOther={speaker !== seat} disabled={w.pending} onClick={() => open({ kind: "reveal", as: speaker })}>{speaker === seat ? "Reveal" : `Reveal for ${short(speaker)}`}</Button>
           </div>
         )}
-        <details>
-          <summary className={kit.sub} style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>The steps of the phase</summary>
+        <More title="The steps of the phase">
           {/* Upstream's numbered steps, in its order; the first two are tracked above, the rest happen on the board. */}
           <ol className={kit.sub} style={{ margin: 0, paddingLeft: 22, display: "grid", gap: 4 }}>
             <li>Score objectives, in initiative order.</li>
@@ -132,7 +134,7 @@ export default function NowStatus(ctx: Ctx) {
             <li>Repair units.</li>
             <li>Return strategy cards.</li>
           </ol>
-        </details>
+        </More>
         <StatusAbilities ctx={ctx} />
       </section>
 
@@ -145,7 +147,7 @@ export default function NowStatus(ctx: Ctx) {
           </div>
         ) : null}
         {options.expansions.includes("TWILIGHTS FALL") ? (
-          <TfStatusFinish ctx={ctx} />
+          <TfStatusFinish ctx={ctx} locked={locked} />
         ) : agendaUnlocked ? (
           <Button kind="primary" size="tall" block disabled={w.pending || locked}
             onClick={() => w.write([Events.AdvancePhaseEvent()], "The agenda phase started")}>Start the agenda phase</Button>
@@ -176,7 +178,7 @@ function ThroneRow({ giver, ctx }: { giver: FactionId; ctx: Ctx }) {
 // ---------- sheets ----------
 
 export function StatusSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kind: "score" | "give" | "reveal" }>; close: () => void; ctx: Ctx }) {
-  if (sheet.kind === "score") return <ScoreSheet faction={sheet.faction} which={sheet.which} anyPhase={sheet.anyPhase} phase={sheet.phase} close={close} ctx={ctx} />;
+  if (sheet.kind === "score") return <ScoreSheet faction={sheet.faction} which={sheet.which} anyPhase={sheet.anyPhase} phase={sheet.phase} tactical={sheet.tactical} exclude={sheet.exclude} close={close} ctx={ctx} />;
   if (sheet.kind === "give") return <GiveSheet giver={sheet.giver} close={close} ctx={ctx} />;
   return <RevealSheet as={sheet.as} close={close} ctx={ctx} />;
 }
@@ -187,7 +189,7 @@ function Search({ q, setQ, placeholder }: { q: string; setQ: (q: string) => void
 
 const matches = (o: Objective, q: string) => !q || o.name.toLowerCase().includes(q.toLowerCase());
 
-export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", close, ctx }: { faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; close: () => void; ctx: Ctx }) {
+export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactical, exclude, close, ctx }: { faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; tactical?: boolean; exclude?: string[]; close: () => void; ctx: Ctx }) {
   const { short, w } = ctx;
   const objectives = useObjectives();
   const currentTurn = useCurrentTurn();
@@ -196,7 +198,7 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", close, 
   const now = scoredThisPhase(currentTurn, objectives, faction);
   const done = which === "public" ? now.publics : now.secrets;
   const list = (which === "public" ? scorablePublics(objectives, faction, anyPhase) : scorableSecrets(objectives, phase))
-    .filter((o) => matches(o, q))
+    .filter((o) => matches(o, q) && !(tactical && (o.id === "Become a Martyr" || o.id === "Prove Endurance")) && !exclude?.includes(o.id))
     .sort((a, b) => a.points - b.points || a.name.localeCompare(b.name));
   const missing = which === "public" ? missingHomePlanets(planets, faction) : [];
   const score = async (o: Objective) => {

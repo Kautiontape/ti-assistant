@@ -13,8 +13,9 @@ import { DatabaseFnsContext } from "../../context/contexts";
 import { extractFactionIds, processMapString } from "../../util/map";
 import { Optional } from "../../util/types/types";
 import styles from "../play/play.module.scss";
-import { Button, Choices, cx, kit, pcolor, RowLink, Rows, rootAttrs, Sheet, Stepper, Swatch, Switch, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, Cite, cx, kit, pcolor, RowLink, Rows, rootAttrs, Sheet, Stepper, Swatch, Switch, useDevicePrefs } from "../ui/kit";
 import { DiscordChoice, DiscordFields, saveDiscord, useDiscordStatus, WEBHOOK } from "../play/DiscordSettings";
+import { EXPANSION_NAMES, FactionPopouts } from "./FactionInfo";
 
 type Seat = { id?: FactionId; color?: FactionColor; playerName?: string; alliancePartner?: number };
 type Hidden = "TECHS" | "PLANETS" | "OBJECTIVES" | "RELICS";
@@ -33,7 +34,6 @@ const TRACK: [Hidden, string, string][] = [
 const MAP_STYLES: Record<number, MapStyle[]> = { 3: ["standard"], 4: ["standard", "warp", "skinny"], 5: ["standard", "warp", "skinny"], 6: ["standard", "large"], 7: ["standard", "warp"], 8: ["standard", "warp"] };
 const STYLE_NAMES: Record<MapStyle, string> = { standard: "Standard", warp: "Warp", skinny: "Skinny", large: "Large" };
 const VARIANTS: [GameVariant, string, number][] = [["normal", "Normal", 10], ["alliance-separate", "Alliance, separate points", 14], ["alliance-combined", "Alliance, combined points", 22]];
-const EXPANSION_NAMES: Partial<Record<Expansion, string>> = { POK: "Prophecy of Kings", "CODEX ONE": "Codex I", "CODEX TWO": "Codex II", "CODEX THREE": "Codex III", "CODEX FOUR": "Codex IV", "THUNDERS EDGE": "Thunder's Edge", "TWILIGHTS FALL": "Twilight's Fall", "DISCORDANT STARS": "Discordant Stars" };
 const MAP_STRING = /^((([0-9]{1,4}((A|B)[0-5]?)?)|(P[1-8])|(-1))(\s+|$))+$/;
 
 export default function NewGame() {
@@ -61,6 +61,8 @@ export default function NewGame() {
   const [pending, setPending] = useState(false);
   const [discordStatus] = useDiscordStatus();
   const [discord, setDiscord] = useState<DiscordChoice>();
+  // A game made whose Discord choice didn't save: the page says so instead of moving on.
+  const [made, setMade] = useState<string>();
   const discordChoice = discord ?? (discordStatus ? { on: discordStatus.on, events: discordStatus.events } : undefined);
 
   const has = (e: Expansion) => expansions.has(e);
@@ -187,8 +189,9 @@ export default function NewGame() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.gameid) { setError("The game wasn't made. Check the connection and try again."); setPending(false); return; }
-      // The game exists either way; if this doesn't save, game settings can change it.
-      if (discord) await saveDiscord(json.gameid, discord).catch(() => {});
+      // The game exists either way; if this doesn't save, say so: game settings can change it.
+      const saved = !discord || (await saveDiscord(json.gameid, discord).then((r) => r.ok, () => false));
+      if (!saved) { setMade(json.gameid); setPending(false); return; }
       router.push(`/play/${json.gameid}`);
     } catch {
       setError("The game wasn't made. Check the connection and try again.");
@@ -199,6 +202,7 @@ export default function NewGame() {
   const seat = typeof sheet === "number" ? sheet : undefined;
   return (
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}>
+    <FactionPopouts expansions={[...expansions]}>
       <header className={styles.top}>
         <div className={styles.phase}><span className={styles.phaseName}>New game</span><span className={styles.round}>TI Assistant</span></div>
         <span className={styles.turn} />
@@ -243,12 +247,15 @@ export default function NewGame() {
               options={variants.map(([id, label]) => ({ value: id, label }))} />
           ) : null}
           <div className={kit.section}>
-            <p className={kit.label}>{variant === "alliance-separate" ? "Points to win, for the alliance" : "Points to win"}</p>
+            {/* Upstream's Header ends an alliance game when one partner reaches the
+                target and the other the secondary target (separate), or when the
+                partners' points add up to the target (combined). */}
+            <p className={kit.label}>{variant === "alliance-separate" ? "One player reaches" : variant === "alliance-combined" ? "Partners' points together reach" : "Points to win"}</p>
             <Stepper value={vp} min={1} max={40} less="One point fewer" more="One point more" onChange={setVp} />
           </div>
           {variant === "alliance-separate" ? (
             <div className={kit.section}>
-              <p className={kit.label}>And for each player</p>
+              <p className={kit.label}>And their partner at least</p>
               <Stepper value={vp2} min={1} max={20} less="One player point fewer" more="One player point more" onChange={setVp2} />
             </div>
           ) : null}
@@ -304,10 +311,19 @@ export default function NewGame() {
         </section>
 
         <section className={kit.card} aria-label="Start">
-          {blocker ? <p className={kit.sub}>{blocker}</p> : null}
-          {error ? <p className={kit.sub} role="alert">{error}</p> : null}
-          <Button kind="primary" size="tall" block disabled={!!blocker || pending} onClick={start}>{pending ? "Making the game…" : "Start the game"}</Button>
-          <Button kind="quiet" block onClick={reset}>Start over</Button>
+          {made ? (
+            <>
+              <p className={kit.sub} role="alert">The game was made, but its Discord settings didn&apos;t save. Change them in the game&apos;s settings.</p>
+              <Button kind="primary" size="tall" block onClick={() => router.push(`/play/${made}`)}>Open the game</Button>
+            </>
+          ) : (
+            <>
+              {blocker ? <p className={kit.sub}>{blocker}</p> : null}
+              {error ? <p className={kit.sub} role="alert">{error}</p> : null}
+              <Button kind="primary" size="tall" block disabled={!!blocker || pending} onClick={start}>{pending ? "Making the game…" : "Start the game"}</Button>
+              <Button kind="quiet" block onClick={reset}>Start over</Button>
+            </>
+          )}
         </section>
       </main>
 
@@ -326,6 +342,7 @@ export default function NewGame() {
           <Button block onClick={() => setSheet(undefined)}>Done</Button>
         </Sheet>
       ) : null}
+    </FactionPopouts>
     </div>
   );
 }
@@ -346,7 +363,7 @@ function SeatSheet({ i, seats, count, alliance, factions, colours, seatName, clo
         <p className={kit.label}>Faction</p>
         {s.id && !changing ? (
           <>
-            <div className={kit.line}><Swatch faction={s.id} color={s.color} /><b>{factions.find((f) => f.id === s.id)?.name ?? s.id}</b></div>
+            <div className={kit.line}><Swatch faction={s.id} color={s.color} /><Cite thing={{ kind: "faction", id: s.id }}>{factions.find((f) => f.id === s.id)?.name ?? s.id}</Cite></div>
             <div className={kit.buttons}>
               <Button onClick={() => setChanging(true)}>Change</Button>
               <Button onClick={() => { clearFaction(); setChanging(true); }}>No faction</Button>

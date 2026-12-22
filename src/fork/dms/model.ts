@@ -7,6 +7,13 @@ export const DM_LIMITS = {
   chars: 120_000, // text in one conversation, worst case ~480 KB in UTF-8
 };
 
+// Messages open to every seat only once the game has stayed over this long, so
+// ending it and going straight back reads nothing (assumed; Shawn may change it).
+export const DM_OPEN_GRACE_MS = 10 * 60 * 1000;
+// endedAt: when the server first saw the game over (forkPrivate), unset while it isn't.
+export const dmsOpen = (ended: boolean, endedAt: number | undefined, now = Date.now()) =>
+  ended && typeof endedAt === "number" && now - endedAt >= DM_OPEN_GRACE_MS;
+
 export type Msg = { f: string; t: string; at: number }; // as stored: from, text, sent at (ms)
 export type Line = { from: string; to: string; text: string; at: number }; // as the API returns it
 

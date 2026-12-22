@@ -8,7 +8,7 @@ import { useAttachments, useCurrentTurn, useOptions, usePlanets, useRelics, useT
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useSpeaker } from "../../context/stateDataHooks";
-import { getResearchedTechs } from "../../util/actionLog";
+import { getResearchAgreementFaction, getResearchedTechs, getSpliceParticipants } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { hasTech } from "../../util/api/techs";
 import { applyAllPlanetAttachments } from "../../util/planets";
@@ -28,7 +28,7 @@ const TECH_GROUPS: [TechType | "OTHER", string][] = [
 // Upstream's getResearchableTechs (components/TechResearchSection), which isn't
 // exported: not owned, not purged, not another faction's, not already researched
 // this turn, and generic upgrades give way to the faction's own.
-function researchableTechs(currentTurn: ActionLog, techs: Partial<Record<TechId, Tech>>, faction: Optional<Faction>, factions: Ctx["factions"]) {
+export function researchableTechs(currentTurn: ActionLog, techs: Partial<Record<TechId, Tech>>, faction: Optional<Faction>, factions: Ctx["factions"]) {
   if (!faction) return [];
   const replaces: TechId[] = [];
   const researched = getResearchedTechs(currentTurn, faction.id);
@@ -58,7 +58,7 @@ export function CardControls({ card, active, ctx }: { card: StrategyCardId; acti
 
 // Xxcha's Peace Accords: after resolving Diplomacy's primary or secondary, take
 // control of 1 planet next to one they control (upstream's Diplomacy.tsx).
-function PeaceAccords({ xxcha, ctx }: { xxcha: FactionId; ctx: Ctx }) {
+export function PeaceAccords({ xxcha, ctx }: { xxcha: FactionId; ctx: Ctx }) {
   if (xxcha !== "Xxcha Kingdom" || !ctx.factions[xxcha] || !ctx.tracks("PLANETS")) return null;
   return <Rows><RowLink onClick={() => ctx.open({ kind: "claim", faction: xxcha, peace: true })} title={`${ctx.short(xxcha)}: Peace Accords`} detail="Take control of a planet next to one they control" /></Rows>;
 }
@@ -75,7 +75,7 @@ function TechnologyPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
       {researched.map((id) => (
         <div key={id} className={kit.line}>
           <span className={kit.grow}><Cite thing={{ kind: "tech", id }}>{techs[id]?.name ?? id}</Cite> <span className={kit.sub}>researched</span></span>
-          <Button size="small" disabled={w.pending}
+          <Button size="small" disabled={w.pending} aria-label={`Take it back: ${techs[id]?.name ?? id}`}
             onClick={() => w.write([Events.RemoveTechEvent(active, id)], `${short(active)} took back ${techs[id]?.name ?? id}`, active)}>Take it back</Button>
         </div>
       ))}
@@ -85,7 +85,58 @@ function TechnologyPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
           {researched.length ? "Research a second technology" : "Research a technology"}
         </Button>
       ) : null}
+      {active === BRILLIANT ? <ResearchAgreements ctx={ctx} /> : null}
     </div>
+  );
+}
+
+// Jol-Nar's Research Agreement (promissory): after Jol-Nar researches a
+// non-faction technology, whoever holds the note gains it too. Upstream's
+// ResearchAgreement in TechRow.tsx: AddTechEvent with researchAgreement, so it
+// isn't counted as the holder's own research; taking it back removes it.
+export function ResearchAgreements({ ctx }: { ctx: Ctx }) {
+  const currentTurn = useCurrentTurn();
+  const techs = useTechs();
+  const order = useOrderedFactionIds("MAP");
+  if (!ctx.factions[BRILLIANT] || !ctx.tracks("TECHS")) return null;
+  const ids = getResearchedTechs(currentTurn, BRILLIANT).filter((id) => !(techs[id] as Optional<{ faction?: FactionId }>)?.faction);
+  // Only rows with something to show: a holder, or someone who could still gain it.
+  const rows = ids.map((id) => ({ id, holder: getResearchAgreementFaction(currentTurn, id), candidates: order.filter((f) => f !== BRILLIANT && !hasTech(ctx.factions[f], techs[id])) }))
+    .filter((r) => r.holder || r.candidates.length);
+  if (!rows.length) return null;
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      {rows.map((r) => <ResearchAgreement key={r.id} id={r.id} holder={r.holder} candidates={r.candidates} tech={techs[r.id]} ctx={ctx} />)}
+      <p className={kit.sub}>Only if they hold Jol-Nar's Research Agreement.</p>
+    </div>
+  );
+}
+
+function ResearchAgreement({ id, holder, candidates, tech, ctx }: { id: TechId; holder: Optional<FactionId>; candidates: FactionId[]; tech: Optional<Tech>; ctx: Ctx }) {
+  const { factions, short, w } = ctx;
+  const name = tech?.name ?? id;
+  const [pick, setPick] = useState<Optional<FactionId>>();
+  useEffect(() => setPick(undefined), [holder]);
+  if (holder) {
+    return (
+      <div className={kit.line}>
+        <span className={kit.grow}>{short(holder)} gained <Cite thing={{ kind: "tech", id }}>{name}</Cite> <span className={kit.sub}>(Research Agreement)</span></span>
+        <Button size="small" disabled={w.pending} aria-label={`${short(holder)} gives back ${name}`}
+          onClick={() => w.write([Events.RemoveTechEvent(holder, id)], `${short(holder)} gave back ${name} (Research Agreement)`, holder)}>Take it back</Button>
+      </div>
+    );
+  }
+  return (
+    <>
+      <Choices label={`Research Agreement: who gains ${name}?`} value={pick} onChange={(v) => setPick(v as FactionId)}
+        options={candidates.map((f) => ({ value: f as string, name: short(f), label: <Chip faction={f} factions={factions} short={short} small player={false} /> }))} />
+      {pick ? (
+        <Button kind="primary" block disabled={w.pending}
+          onClick={() => w.write([Events.AddTechEvent(pick, id, undefined, true)], `${short(pick)} gained ${name} (Research Agreement)`, pick)}>
+          {short(pick)} gains {name}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -109,7 +160,7 @@ function PoliticsPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
           Make {short(pick)} the speaker
         </Button>
       ) : null}
-      {!chosen ? <p className={kit.sub}>Politics makes someone other than the current speaker the new speaker.</p> : null}
+      {!chosen ? <p className={kit.sub}>Politics makes someone other than the current speaker the new speaker.</p> : <p className={kit.sub}>At the table: draw 2 action cards, then look at the top 2 agendas and put each on the top or bottom of the deck.</p>}
     </div>
   );
 }
@@ -130,7 +181,7 @@ function ImperialPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
         </Button>
       ) : null}
       <p className={kit.sub}>
-        {mecatol ? `${short(active)} controls Mecatol Rex, so the Imperial point was added when Imperial was chosen.` : `${short(active)} doesn't control Mecatol Rex, so they draw a secret objective instead of the Imperial point.`}
+        {mecatol ? `${short(active)} controls Mecatol Rex, so the Imperial point was added when they played Imperial.` : `${short(active)} doesn't control Mecatol Rex, so they draw a secret objective instead of the Imperial point.`}
       </p>
     </div>
   );
@@ -147,7 +198,7 @@ export function SecondariesCard({ card, active, ctx }: { card: StrategyCard; act
   const currentTurn = useCurrentTurn();
   const order = useOrderedFactionIds("SPEAKER").filter((id) => id !== active);
   // Following a Twilight's Fall splice card also joins the splice (followEvents).
-  const mark = (id: FactionId, state: "DONE" | "SKIPPED" | "PENDING") => w.write(state === "DONE" ? followEvents(card.id, id) : state === "PENDING" ? reopenEvents(card.id, id, factions[id]?.secondary === "DONE") : [Events.MarkSecondaryEvent(id, state)],
+  const mark = (id: FactionId, state: "DONE" | "SKIPPED" | "PENDING") => w.write(state === "DONE" ? followEvents(card.id, id) : state === "PENDING" ? reopenEvents(card.id, id, getSpliceParticipants(currentTurn).includes(id)) : [Events.MarkSecondaryEvent(id, state)],
     state === "PENDING" ? `${short(id)}'s secondary is open again` : `${short(id)} ${state === "DONE" ? "followed" : "skipped"} ${card.name}`, id);
   const done = order.filter((id) => (factions[id]?.secondary ?? "PENDING") !== "PENDING").length;
   return (
@@ -180,6 +231,7 @@ export function SecondariesCard({ card, active, ctx }: { card: StrategyCard; act
           );
         })}
       </ul>
+      {card.id === "Technology" && active !== BRILLIANT && factions[BRILLIANT]?.secondary === "DONE" ? <ResearchAgreements ctx={ctx} /> : null}
       {card.id === "Diplomacy" && active !== "Xxcha Kingdom" ? <PeaceAccords xxcha="Xxcha Kingdom" ctx={ctx} /> : null}
       <p className={kit.sub}>Each player usually marks their own. Change opens one again.</p>
     </section>
@@ -188,8 +240,10 @@ export function SecondariesCard({ card, active, ctx }: { card: StrategyCard; act
 
 // ---------- research sheet ----------
 
-export function ResearchSheet({ faction: factionId, follow, close, ctx }: { faction: FactionId; follow?: boolean; close: () => void; ctx: Ctx }) {
-  const { factions, short, w } = ctx;
+// What a faction can research: a search box, then the technologies by colour,
+// prerequisites at the end. Shared by ResearchSheet and setup's Rapid Mobilization sheet.
+export function ResearchList({ faction: factionId, research, ctx }: { faction: FactionId; research: (tech: Tech) => void; ctx: Ctx }) {
+  const { factions, w } = ctx;
   const currentTurn = useCurrentTurn();
   const techs = useTechs();
   const options = useOptions();
@@ -202,16 +256,8 @@ export function ResearchSheet({ faction: factionId, follow, close, ctx }: { fact
   const owned = (id: TechId) => Object.values(factions).some((f) => !!f?.techs?.[id]);
   const list = researchableTechs(currentTurn, techs, faction, factions).filter((t) => !q || t.name.toLowerCase().includes(q.toLowerCase()));
   sortTechsByPreReqAndExpansion(list);
-  const research = async (tech: Tech) => {
-    const events: GameUpdateData[] = [Events.AddTechEvent(factionId, tech.id)];
-    if (follow) events.push(Events.MarkSecondaryEvent(factionId, "DONE"));
-    const label = follow ? `${short(factionId)} followed Technology and researched ${tech.name}` : `${short(factionId)} researched ${tech.name}`;
-    if (await w.write(events, label, factionId)) close();
-  };
   return (
-    <KitSheet title={follow ? `${short(factionId)} follows Technology` : `${short(factionId)} researches`} close={close}>
-      {follow ? <p className={kit.sub}>Following costs a strategy token and 4 resources on the board. Pick the technology, or follow without recording one.</p> : null}
-      {follow && factionId === BRILLIANT ? <p className={kit.sub}>Brilliant: Jol-Nar may resolve the primary instead. After this one, "2nd tech" on their row records a second technology (6 resources on the board).</p> : null}
+    <>
       <input className={kit.search} type="search" placeholder="Find a technology" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a technology" />
       {TECH_GROUPS.map(([type, label]) => {
         const group = list.filter((t) => t.type === type);
@@ -231,10 +277,30 @@ export function ResearchSheet({ faction: factionId, follow, close, ctx }: { fact
           </div>
         );
       })}
-      {!list.length ? <p className={kit.sub}>Nothing left to research.</p> : null}
+      {!list.length ? <p className={kit.sub}>{q ? `No technology matches “${q}”.` : "Nothing left to research."}</p> : null}
+    </>
+  );
+}
+
+export function ResearchSheet({ faction: factionId, follow, close, ctx }: { faction: FactionId; follow?: boolean; close: () => void; ctx: Ctx }) {
+  const { short, w } = ctx;
+  // A follow says whose turn and card it answers as the sheet showed them when it opened, so a sheet
+  // left open across End turn can't follow the next player's card (src/fork/server/guard.ts).
+  const [opened] = useState(w.seen);
+  const research = async (tech: Tech) => {
+    const events: GameUpdateData[] = [Events.AddTechEvent(factionId, tech.id)];
+    if (follow) events.push(Events.MarkSecondaryEvent(factionId, "DONE"));
+    const label = follow ? `${short(factionId)} followed Technology and researched ${tech.name}` : `${short(factionId)} researched ${tech.name}`;
+    if (await w.write(events, label, factionId, follow ? opened : undefined)) close();
+  };
+  return (
+    <KitSheet title={follow ? `${short(factionId)} follows Technology` : `${short(factionId)} researches`} close={close}>
+      {follow ? <p className={kit.sub}>Following costs a strategy token and 4 resources on the board. Pick the technology, or follow without recording one.</p> : null}
+      {follow && factionId === BRILLIANT ? <p className={kit.sub}>Brilliant: Jol-Nar may resolve the primary instead. After this one, "2nd tech" on their row records a second technology (6 resources on the board).</p> : null}
+      <ResearchList faction={factionId} research={research} ctx={ctx} />
       {follow ? (
         <Button block disabled={w.pending}
-          onClick={async () => { if (await w.write([Events.MarkSecondaryEvent(factionId, "DONE")], `${short(factionId)} followed Technology`, factionId)) close(); }}>
+          onClick={async () => { if (await w.write([Events.MarkSecondaryEvent(factionId, "DONE")], `${short(factionId)} followed Technology`, factionId, opened)) close(); }}>
           Follow without recording a technology
         </Button>
       ) : null}

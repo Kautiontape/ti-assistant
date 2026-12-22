@@ -1,13 +1,16 @@
 "use client";
 // A player's sheet: what they hold and how they got their points, from data
 // upstream already tracks. Each component's name opens its text in a popout.
-import { useActionCards, useActionLog, useAgendas, useLeaders, usePlanets, useRelics, useStrategyCards, useTechs, useUpgrades } from "../../context/dataHooks";
+import { useMemo } from "react";
+import { useActionCards, useActionLog, useAgendas, useAttachments, useLeaders, useOptions, usePlanets, useRelics, useStrategyCards, useTechs, useUpgrades } from "../../context/dataHooks";
 import { usePassedFactionIds } from "../../context/factionDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useSpeaker } from "../../context/stateDataHooks";
 import { getStrategyCardsForFaction } from "../../util/helpers";
 import { statText, unitRows } from "./units";
-import { combats, pointsBySource, SFTT } from "./logic";
+import { combats, pointsBySource, roundsOf, SFTT } from "./logic";
+import { pointRounds } from "./logText";
+import { planetTotals } from "./planetTotals";
 import { TfOwnedCards } from "../tfplay/TfCards";
 import styles from "./play.module.scss";
 import { playedActionCards } from "./NowActionCards";
@@ -43,13 +46,21 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
   const actionCards = useActionCards();
   const log = useActionLog();
   const upgrades = useUpgrades();
+  const attachments = useAttachments();
+  const options = useOptions();
+  const alliance = (options["game-variant"] ?? "normal").startsWith("alliance");
+  // The round each point source came, from the log. Above the early return (a hook);
+  // ctx.subject and ctx.imperial are PlayApp's memos, so this reruns only with the log.
+  const rounds = useMemo(() => pointRounds(log, id, roundsOf(log), ctx.imperial, ctx.subject), [log, id, ctx.imperial, ctx.subject]);
   const f = factions[id];
   if (!f) return null;
 
-  const pts = pointsBySource(objectives, id, f.vps ?? 0);
+  const pts = pointsBySource(objectives, id, f.vps ?? 0, rounds);
   const cards = getStrategyCardsForFaction(strategyCards, id);
   const owned = Object.values(planets).filter((p): p is Planet => p?.owner === id).sort((a, b) => a.name.localeCompare(b.name));
-  const res = owned.reduce((n, p) => n + p.resources, 0), inf = owned.reduce((n, p) => n + p.influence, 0);
+  const totals = planetTotals(owned, attachments, { xxchaHero: id === "Xxcha Kingdom" && leaders["Xxekir Grom"]?.state === "readied", expansions: options.expansions });
+  const planetCounts = ([[totals.cultural, "cultural"], [totals.hazardous, "hazardous"], [totals.industrial, "industrial"], [totals.legendary, "legendary"], [totals.skips, totals.skips === 1 ? "tech skip" : "tech skips"], [totals.attached, "with attachments"]] as const)
+    .filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`).join(" · ");
   const myTechs = Object.keys(f.techs ?? {}).map((t) => techs[t as TechId]).filter((t): t is Tech => !!t);
   const myLeaders = Object.values(leaders).filter((l): l is Leader => !!l && l.faction === id)
     .sort((a, b) => ["AGENT", "COMMANDER", "HERO"].indexOf(a.type) - ["AGENT", "COMMANDER", "HERO"].indexOf(b.type));
@@ -59,11 +70,10 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
   const alliances = f.alliances ?? [];
   const fought = combats(log).filter((c) => c.end !== undefined && (c.attacker === id || c.defender === id));
   const won = fought.filter((c) => c.winner === id).length;
-  const played = playedActionCards(log, id, new Set(Object.values(actionCards).map((c) => c?.name ?? "")));
+  const played = playedActionCards(log, id, actionCards);
   const playArea = [...throneFrom.map((g) => `${short(g)}'s Support for the Throne`), ...alliances.map((a) => `${short(a)}'s Alliance`)];
   // Upgrades are technologies: hidden with them when the game doesn't track technology.
   const units = unitRows(f, techs, (n) => upgrades[n as TFUnitUpgradeId]?.owner === id).filter((u) => u.source !== "upgrade" || ctx.tracks("TECHS"));
-  const cardIdByName = (name: string) => Object.values(actionCards).find((c) => c?.name === name)?.id ?? name;
 
   return (
     <Sheet title={f.name} close={close} dock>
@@ -71,6 +81,7 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
         <Chip faction={id} factions={factions} short={short} />
         <span className={kit.grow} />
         {speaker === id ? <Tag>Speaker</Tag> : null}
+        {alliance && f.alliancePartner ? <Tag>Allied with {short(f.alliancePartner)}</Tag> : null}
         {passed.includes(id) ? <Tag>Passed</Tag> : null}
         <span className={styles.vp}>{pts.total}</span>
       </div>
@@ -85,7 +96,7 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
 
       <Section title="Points" count={pts.total}>
         <ul className={styles.list}>{pts.groups.map((g) => {
-          const detail = g.label === "Support for the Throne" ? `From ${throneFrom.map((x) => short(x)).join(" and ")}` : g.label === "Imperial" || g.label === "Custodians" ? "" : g.items.join(", ");
+          const detail = g.label === "Support for the Throne" ? `From ${throneFrom.map((x) => short(x)).join(" and ")}` : g.items.join(", ");
           return <li key={g.label}><span className={kit.grow}><b>{g.label}</b>{detail ? <><br /><span className={kit.sub}>{detail}</span></> : null}</span><span className={kit.num}>{g.points}</span></li>;
         })}</ul>
       </Section>
@@ -132,7 +143,7 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
       ) : null}
 
       <Section title="Action cards played" count={played.length}>
-        <Items items={played.map((name) => ({ thing: { kind: "actionCard", id: cardIdByName(name) }, name }))} empty="None recorded" />
+        <Items items={played.map((card) => ({ thing: { kind: "actionCard", id: card }, name: actionCards[card as ActionCardId]?.name ?? card }))} empty="None recorded" />
       </Section>
 
       {laws.length ? (
@@ -142,8 +153,9 @@ export function PlayerSheet({ faction: id, close, ctx }: { faction: FactionId; c
       ) : null}
 
       {ctx.tracks("PLANETS") ? (
-        <Section title="Planets" count={`${owned.length} · ${res} res · ${inf} inf`}>
+        <Section title="Planets" count={`${totals.count} · ${totals.resources} resources · ${totals.influence} influence`}>
           <Items items={owned.map((p) => ({ thing: { kind: "planet", id: p.id }, name: p.attachments?.length ? `${p.name} (${p.attachments.length} attached)` : p.name }))} empty="None" />
+          {planetCounts ? <p className={kit.sub}>{planetCounts}</p> : null}
         </Section>
       ) : null}
 

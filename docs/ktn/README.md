@@ -28,8 +28,9 @@ listed below, so an upstream merge can only conflict in those spots.
 | S3 | `src/components/Header/Header.tsx`, `src/components/QRCode/QRCodeButtonWrapper.tsx`, `app/[locale]/archive/[gameId]/layout.tsx` | `NEXT_PUBLIC_BASE_URL` for share links and QR codes, falling back to upstream's URLs. | Candidate |
 | S4 | `app/api/[gameId]/dataUpdate/route.ts`, `src/util/api/gameLog.ts` (`getHandler`), `src/util/api/opposite.ts` (`getOppositeHandler`), `src/components/LogEntry.tsx`, `src/util/types/api.d.ts` (`GameUpdateData`) | Fork action registry: each switch falls back to `src/fork/actions/registry.ts` for actions it doesn't know, LogEntry draws them with `ForkLogEntry`, and the union gains `ForkUpdateData` (`src/fork/actions/types.d.ts`). One import and one line per file, marked `ktn seam S4`. A new fork action never touches these files again. | No (fork-only actions) |
 | S7 | `app/[locale]/inner-layout.tsx` | Wraps upstream's NavBar in `HideOnPlay` (`src/fork/play/HideOnPlay.tsx`), so `/play` can use its own top bar. Three lines: one import and the wrapper's open and close tags. | No (fork-only screen) |
-| S8 | `proxy.ts` | The site's base address (`/<locale>`) shows the fork's start page (`src/fork/home/StartPage.tsx`, route `app/[locale]/start/`) instead of upstream's home: a rewrite from `forkStart` in `src/fork/home/proxy.ts`. One import and one changed `return`, marked `ktn seam S8`. Upstream's home links Archive, Stats, Supporters and "Help support", which this copy doesn't run. | No (fork-only page) |
-| S9 | `app/api/[gameId]/dataUpdate/route.ts` | After every successful save, `after(() => forkAfterUpdate(gameId))` (`src/fork/server/afterUpdate.ts`): Discord posts and the export at game end run once the phone has its answer. Inside the save's transaction, `forkGuard` (`src/fork/server/guard.ts`) refuses with 409 a write whose `expect` (what the phone saw: phase, round, whose turn, no action or combat yet, the entry an undo means) no longer holds, so two phones tapping the same thing at once apply it once. Two imports, `after` added to the `next/server` import, and three lines, marked `ktn seam S9`. | Candidate (the double-advance race is upstream's too) |
+| S8 | `proxy.ts` | The site's base address (`/<locale>`) shows the fork's start page (`src/fork/home/StartPage.tsx`, route `app/[locale]/start/`) instead of upstream's home: a rewrite from `forkStart` in `src/fork/home/proxy.ts`. One import and one changed `return`, marked `ktn seam S8`. Upstream's home links Archive, Stats, Supporters and "Help support", which this copy doesn't run. Also the app's own body limit for `/api`, behind nginx's (review NEW-SEC-1): `forkApi` in `src/fork/server/apiLimit.ts` answers 413 to a request whose Content-Length is over nginx's limit for its path (256k; 512k for notes), before upstream's routes such as `enterPassword`, `timerUpdate` and `setPause` parse it, and sends every other `/api` request on to its route. One more import, two lines at the top of `proxy()`, and the matcher's `api` exclusion narrowed to `api/fork/photos/`. The photo upload stays outside the proxy because the proxy copies a matched request's body and keeps only its first 10 MB. A chunked body has no Content-Length, so for upstream's routes it still relies on nginx's `client_max_body_size`. | No (fork-only page and limit) |
+| S9 | `app/api/[gameId]/dataUpdate/route.ts` | After every successful save, `after(() => forkAfterUpdate(gameId))` (`src/fork/server/afterUpdate.ts`): Discord posts and the export at game end run once the phone has its answer. Inside the save's transaction, `forkGuard` (`src/fork/server/guard.ts`) refuses with 409 a write whose `expect` (what the phone saw: phase, round, whose turn, no action or combat yet, a combat still open, the agenda not yet resolved, the strategy card a Follow or Skip answers, the vote or rider a phone replaces, the phase and round an objective is revealed in, the entry an undo means) no longer holds, so two phones tapping the same thing at once apply it once. Two imports, `after` added to the `next/server` import, and three lines, marked `ktn seam S9`. | Candidate (the double-advance race is upstream's too) |
+| S10 | `src/components/QRCode/QRCodeButtonWrapper.tsx` | The QR button in the nav bar on upstream's game pages opens `/play/<id>`, the phone-first screen, instead of upstream's `/game/<id>`: `forkJoinUrl` (`src/fork/play/joinUrl.ts`, also behind the Table tab's share link and QR). One import and one changed call, marked `ktn seam S10`; upstream's base address stays its own (S3). `Header.tsx` still builds a QR to `/game/<id>` but upstream no longer draws it, so it's left alone. | No (fork-only screen) |
 
 Planned, not yet added:
 
@@ -61,9 +62,15 @@ constructors and data hooks:
 - The results views (`src/fork/play/Results.tsx`) run upstream's replay worker,
   `main/phase/results/game-log.worker.tsx`, by URL, with the starting state
   built as `ResultsPhase.tsx` builds it (copied into `src/fork/play/results.ts`,
-  since that page doesn't export it). Turbopack's dev server can't start the
-  worker (upstream's results page fails there too); `next dev --webpack` and
-  production builds can.
+  since that page doesn't export it). The copy includes upstream's mapping that
+  starts Obsidian as Firmament (Puppets of the Blade renames it mid-game), so
+  the worker keys the rounds before the rename as Firmament; `useReplay` copies
+  those onto Obsidian, which is the id the views read, and merges the two turn
+  counts (turns summed, the longer longest turn). As upstream's `Timers.tsx`
+  does, the time view, the Table tab's clock and the game-over times (NowEnd)
+  add Firmament's timers, turns and fights into Obsidian's time. Turbopack's dev server can't start the worker (upstream's
+  results page fails there too); `next dev --webpack` and production builds
+  can.
 - `DBConnection` and `useUndo`, for undo's check against the server's newest
   entries.
 - `RepealAgendaHandler` (`src/util/model/resolveAgenda.ts`), which the fork
@@ -85,9 +92,11 @@ constructors and data hooks:
 - Some upstream rules are copied rather than imported, because upstream keeps
   them inline in components: the claim rule (`ActionPhase.tsx`), status-phase
   scoring and reveal (`StatusPhase.tsx`), Checks and Balances
-  (`StrategyPhase.tsx`), the voting order (`VotingColumn.tsx`) which bonus
-  votes a player is offered and which riders a player may play (`VoteBlock.tsx`). Each copy in
-  `src/fork/play/logic.ts` names its source.
+  (`StrategyPhase.tsx`), the voting order (`VotingColumn.tsx`), which bonus
+  votes a player is offered and which riders a player may play (`VoteBlock.tsx`),
+  and which planets Rapid Mobilization offers (`RapidMobilization.tsx`, copied
+  as `rapidMobilizationPlanets`). Each copy in `src/fork/play/logic.ts` names
+  its source.
 
 ## Upstream internals `/draft` uses
 
@@ -120,8 +129,29 @@ The Twilight's Fall draft (`src/fork/tfdraft/`, routes `app/[locale]/draft/tf/`
 and `app/api/fork/tfdraft/`) adds no seam. Its drafts are `forkDrafts`
 documents with `format: "twilightsFall"`, so the existing read rule and TTL
 cover them. Dealt hands and secret picks sit in `forkDrafts/{id}/private/hands`,
-which no rule lets a browser read; the API hands each player their own cards
-and deletes the document when the game is created. If an upstream merge
+which no rule lets a browser read; the API hands each player their own cards.
+That document also holds the draft's seat keys (`seats`,
+`src/fork/tfdraft/seats.ts`) and the server-only seed for Council Keleres' draw
+(a draft made before the seed existed gets one on its next change). When the
+game is created the document keeps only the seats' key hashes, so a phone
+holding a seat that asks for its cards gets 410 "The game has been created."
+while any other phone gets the usual 403. A phone claims a seat with
+`POST {action: "claim", player}` for a key and a 6-digit PIN (a taken seat
+needs its PIN) and sends the key
+as `X-Seat-Key` to read that seat's hand and make its secret and home picks.
+The PIN rules are /play's, from the same code (`src/fork/server/seatClaim.ts`;
+see `seats-and-notes.md`): the same wrong-PIN limits per client and per seat,
+the same daily cap (in the seat record's `misses`), and the same owner. Only
+the phone that claimed the seat first may show a new PIN (`newPin`; phones that
+joined stay in) or sign the other phones out (`signOutOthers`, with a new PIN);
+a joined phone gets 403 "Only the phone that set up this seat can do that."
+The "Show a PIN" sheet offers "Sign out other phones" once another phone has joined.
+Public picks and undo stay open to anyone; each undo is noted in the draft's
+`undoLog` with what it took back and, if the phone sent a key, its seat
+(`by`). The TTL doesn't reach that
+document: it carries `deleteAt`, but `setup-ttl.sh` has no policy for the
+`private` collection group, so an abandoned draft's hands, and a finished draft's key hashes, stay until someone
+adds `private` to its list and runs it again. If an upstream merge
 breaks it, look at:
 
 - Upstream's `create-game` route, called in-process as the Milty draft does,

@@ -4,17 +4,19 @@
 // player's time while their FactionTimer is; every write carries the game time,
 // which the agenda timers and the results' timers read back. /play runs the same
 // two timers, so a game played on /play keeps that data, and offers pause.
-// Secondary timers stay off: upstream starts them once the primary is marked
-// done (MARK_PRIMARY), which /play doesn't send.
+// It also runs upstream's secondary timers (<faction>-secondary), which the
+// game-over results show; see useSecondaryTimers.
 import { use, useEffect } from "react";
 import { TimerContext } from "../../context/contexts";
-import { useActionLog, useGameId, useTimers, useViewOnly } from "../../context/dataHooks";
+import { useActionLog, useCurrentTurn, useGameId, useTimers, useViewOnly } from "../../context/dataHooks";
+import { useFactions } from "../../context/factionDataHooks";
 import { useActiveFactionId } from "../../context/gameDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { getNthMostRecentAction } from "../../util/api/actionLog";
+import { getSelectedActionFromLog } from "../../util/api/data";
 import { useSetGlobalPause } from "../../util/api/setPause";
-import { fmtDuration } from "./logic";
-import type { Ctx } from "./ui";
+import { fmtDuration, timeByPlayer } from "./logic";
+import { useNow, type Ctx } from "./ui";
 import { Button, kit } from "../ui/kit";
 
 // Runs the game timer, and the active player's in the strategy and action phases.
@@ -32,13 +34,35 @@ export function useUpstreamTimers() {
     if (viewOnly || !timed) return;
     return timerFns.activateTimer(timed);
   }, [viewOnly, timerFns, timed]);
+  useSecondaryTimers();
+}
+
+// Each player's time on a strategy card's secondary, as upstream's
+// FactionSecondaryTimer counts it: while their secondary is still pending.
+// Upstream starts the clock once the primary is marked done (MARK_PRIMARY),
+// which /play doesn't send, so here it runs from the card being played.
+function useSecondaryTimers() {
+  const timerFns = use(TimerContext);
+  const viewOnly = useViewOnly();
+  const phase = useGameState().phase;
+  const active = useActiveFactionId();
+  const factions = useFactions();
+  const selected = getSelectedActionFromLog(useCurrentTurn());
+  const card = phase === "ACTION" && !!selected && selected !== "Tactical" && selected !== "Component" && selected !== "Pass";
+  const pending = card ? Object.values(factions).filter((f): f is Faction => !!f && f.id !== active && (f.secondary ?? "PENDING") === "PENDING").map((f) => f.id).sort().join("|") : "";
+  useEffect(() => {
+    if (viewOnly || !pending) return;
+    const stops = pending.split("|").map((id) => timerFns.activateTimer(`${id}-secondary`));
+    return () => stops.forEach((stop) => stop());
+  }, [viewOnly, timerFns, pending]);
 }
 
 export function usePause() {
   const gameId = useGameId();
   const setPause = useSetGlobalPause();
   const timers = useTimers();
-  return { paused: !!timers.paused, game: (timers.game ?? 0) * 1000, faction: (id: string) => (timers[id] ?? 0) * 1000, set: (p: boolean) => setPause(gameId, p) };
+  // Obsidian's time includes its time as Firmament, as in Results.tsx's TimeView.
+  return { paused: !!timers.paused, game: (timers.game ?? 0) * 1000, faction: (id: string) => ((timers[id] ?? 0) + (id === "Obsidian" ? timers.Firmament ?? 0 : 0)) * 1000, set: (p: boolean) => setPause(gameId, p) };
 }
 
 // On Now while the clock is stopped.
@@ -54,16 +78,21 @@ export function PausedBanner({ ctx }: { ctx: Ctx }) {
   );
 }
 
-// The Table tab's clock: game time, each player's time, pause.
+// The Table tab's clock: game time, each player's time on turns and decisions
+// and in combat (timeByPlayer, pauses out), pause.
 export function ClockCard({ ctx }: { ctx: Ctx }) {
   const { factions, short } = ctx;
   const pause = usePause();
   const viewOnly = useViewOnly();
+  const { turns, fights } = timeByPlayer(useActionLog(), useNow(), useTimers().game, pause.paused);
   const ids = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => a.order - b.order).map((f) => f.id);
+  // Obsidian's time includes its time as Firmament (the log keeps those turns under Firmament), as in Results.tsx's TimeView.
+  const firm = (m: Partial<Record<string, number>>, id: FactionId) => (m[id] ?? 0) + (id === "Obsidian" ? m.Firmament ?? 0 : 0);
+  const time = (id: FactionId) => { const c = firm(fights, id); return `${short(id)} ${fmtDuration(firm(turns, id) * 1000)}${c ? `, combat ${fmtDuration(c * 1000)}` : ""}`; };
   return (
     <section className={kit.card} aria-label="Game clock">
       <p className={kit.eyebrow}><span>Game clock</span><span className={kit.num}>{fmtDuration(pause.game)}{pause.paused ? " · paused" : ""}</span></p>
-      <p className={kit.sub}>{ids.map((id) => `${short(id)} ${fmtDuration(pause.faction(id))}`).join(" · ")}</p>
+      <p className={kit.sub}>{ids.map(time).join(" · ")}</p>
       <Button block disabled={viewOnly} onClick={() => pause.set(!pause.paused)}>{pause.paused ? "Resume the clock" : "Pause the clock"}</Button>
     </section>
   );

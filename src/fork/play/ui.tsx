@@ -10,6 +10,7 @@ import type { useWrite } from "./useWrite";
 import type { AgendaCardKind } from "./AgendaCards";
 import type { StatusAbility } from "./StatusAbilities";
 import type { StrategySwap } from "./StrategyAbilities";
+import type { LogPlace } from "./logText";
 
 export { Chip, cx, pcolor, Swatch } from "../ui/kit";
 // Older name for the kit's Sheet.
@@ -23,7 +24,10 @@ export type Sheet =
   | { kind: "notes" }
   | { kind: "messages" }
   | { kind: "setupChoice"; faction: FactionId }
-  | { kind: "agendaCard"; card: AgendaCardKind }
+  | { kind: "rapid"; faction: FactionId }
+  | { kind: "starting"; faction: FactionId }
+  // faction, rider: from the action card sheet, who played which rider (the sheet starts there).
+  | { kind: "agendaCard"; card: AgendaCardKind; faction?: FactionId; rider?: string }
   | { kind: "statusAbility"; ability: StatusAbility }
   | { kind: "gift" }
   | { kind: "law"; agenda: AgendaId }
@@ -32,6 +36,7 @@ export type Sheet =
   | { kind: "frontier"; faction: FactionId }
   | { kind: "skip"; faction: FactionId }
   | { kind: "results" }
+  | { kind: "replay" }
   | { kind: "objectives" }
   | { kind: "gameSettings" }
   | { kind: "photo"; id: string }
@@ -45,12 +50,15 @@ export type Sheet =
   | { kind: "baal" }
   | { kind: "player"; faction: FactionId }
   | { kind: "card"; card: StrategyCardId; pickFor?: FactionId }
-  | { kind: "score"; faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string }
+  // tactical: a tactical action's secrets, without Become a Martyr and Prove Endurance (upstream's ActionPhase.tsx).
+  // exclude: objective ids the sheet leaves out (Dannel's combat secrets, componentRules.ts).
+  | { kind: "score"; faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; tactical?: boolean; exclude?: string[] }
   | { kind: "points" }
   | { kind: "expedition"; faction: FactionId }
   | { kind: "research"; faction: FactionId; follow?: boolean }
   | { kind: "component"; faction: FactionId }
-  | { kind: "relic"; faction: FactionId }
+  // planet: the relic comes from first taking that planet (upstream ties it with GainRelicEvent's planet).
+  | { kind: "relic"; faction: FactionId; planet?: PlanetId }
   | { kind: "actionCard"; faction?: FactionId }
   | { kind: "combat"; attacker: FactionId }
   | { kind: "endCombat"; before?: string }
@@ -66,6 +74,13 @@ export type Ctx = {
   short: (id: Optional<string>) => string;
   isFaction: (id: string) => boolean;
   subject: (e: ActionLogEntry<GameUpdateData>) => Optional<FactionId>;
+  // The Imperial picks that scored a point (logText.ts's imperialPoints), once per log change.
+  imperial: WeakSet<ActionLogEntry<GameUpdateData>>;
+  // Each entry's phase, turn and whose turn it was (logText.ts's placesOf), once per log change.
+  places: WeakMap<ActionLogEntry<GameUpdateData>, LogPlace>;
+  // The log's sentence for an entry (logic.ts's sentence) with the points it scored
+  // that upstream logs nowhere else; null for bookkeeping entries.
+  line: (e: ActionLogEntry<GameUpdateData>) => string | null;
   describe: (entries: ActionLog) => string;
   seat: Optional<FactionId>;
   helping: Optional<FactionId>;

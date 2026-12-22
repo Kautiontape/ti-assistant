@@ -19,6 +19,7 @@
 import { rngFor, shuffle } from "../draft/milty";
 import { byPriority, deck, KELERES, KINGS, PRIORITY } from "./cards";
 import type { Style } from "./layouts";
+import type { SeatRecord } from "../notes/keys";
 
 export interface TfRules {
   cards: "pass" | "packs";
@@ -46,9 +47,16 @@ export type Step =
 export type Entry =
   | { act: number; kind: SnakeKind; player: number; value: number | string; by?: number }
   | { act: number; kind: "home"; player: number; value: string; drawn?: string; by?: number }
-  | { act: number; kind: "ready"; step: SecretStep; player: number; by?: number }
+  | { act: number; kind: "ready"; step: SecretStep; player: number; by?: number; replaced?: boolean }
   | { act: number; kind: "reveal"; step: SecretStep; values?: Record<string, string>; drawn?: Record<string, string> }
   | { act: number; kind: "units"; values: Record<string, string> };
+
+// One undo, kept beside the log (not in it, so the log's length, which
+// Keleres' draw and `seen` count on, only ever counts picks): what it took
+// back, and `by`, the seat whose key the phone sent, if it sent one. Undo
+// stays open to anyone; this only says who did it.
+export interface UndoRecord { at: number; took: Entry[]; by?: number }
+export const UNDO_LOG_KEPT = 50;
 
 export interface TfDraft {
   id: string;
@@ -66,6 +74,7 @@ export interface TfDraft {
   seed: string;
   victoryPoints: number;
   log: Entry[];
+  undoLog?: UndoRecord[]; // newest last, at most UNDO_LOG_KEPT
   updatedAt: number;
   gameId?: string;
   creating?: number;
@@ -75,6 +84,8 @@ export interface TfDraft {
 export interface TfSecret {
   dealt: string[][]; // rulebook: each player's 3 dealt cards
   staged: Partial<Record<SecretStep, Record<string, string>>>;
+  keleresSeed?: string; // seeds Council Keleres' draw; a draft made before it gets one on its next change (server.ts)
+  seats?: Record<string, SeatRecord>; // seat keys by player index (seats.ts)
 }
 
 // Firestore has no arrays of arrays.
@@ -236,7 +247,7 @@ export function unusedFactions(d: TfDraft, secret: TfSecret, also: string[] = []
 }
 export function drawForKeleres(d: TfDraft, secret: TfSecret, player: number, also: string[] = []) {
   const pool = unusedFactions(d, secret, also);
-  return shuffle(pool, rngFor(`${d.seed}:keleres:${player}:${d.log.length}`))[0];
+  return shuffle(pool, rngFor(`${secret.keleresSeed ?? d.seed}:keleres:${player}:${d.log.length}`))[0];
 }
 
 // ---------- Changes ----------
@@ -244,11 +255,12 @@ export function drawForKeleres(d: TfDraft, secret: TfSecret, player: number, als
 export type Action =
   | { action: "pick"; player: number; kind: SnakeKind; value: number | string; by?: number }
   | { action: "home"; player: number; value: string; by?: number }
-  | { action: "secret"; player: number; step: SecretStep; value: string; by?: number }
+  | { action: "secret"; player: number; step: SecretStep; value: string; by?: number; replace?: boolean }
   | { action: "undo" };
 
 // Applies one action, or says why it can't. Returns the new log and secret.
-export function apply(d: TfDraft, secret: TfSecret, a: Action): { log: Entry[]; secret: TfSecret } | { problem: string } {
+// `staged` marks the one problem a phone can answer: they've already picked.
+export function apply(d: TfDraft, secret: TfSecret, a: Action): { log: Entry[]; secret: TfSecret } | { problem: string; staged?: boolean } {
   const n = d.players.length;
   const s = status(d);
   const act = (d.log.at(-1)?.act ?? 0) + 1;
@@ -295,9 +307,13 @@ export function apply(d: TfDraft, secret: TfSecret, a: Action): { log: Entry[]; 
   // A secret pick: staged privately; when everyone has picked, all are shown.
   if (s.step.type !== "secret" || s.step.id !== a.step) return { problem: "That pick isn't open now." };
   if (!secretOptions(d, secret, a.player, a.step).includes(a.value)) return { problem: "That card isn't one of theirs to pick." };
+  const before = secret.staged[a.step]?.[String(a.player)];
+  if (before === a.value) return { log: d.log, secret };
+  if (before !== undefined && !a.replace) return { problem: `${d.players[a.player] || `Player ${a.player + 1}`} has already picked. Replace their pick?`, staged: true };
   const staged = structuredClone(secret.staged);
   staged[a.step] = { ...(staged[a.step] ?? {}), [String(a.player)]: a.value };
-  const log = [...d.log];
+  // A replaced pick keeps its original entry (so undo still takes the pick back whole), marked as replaced.
+  const log = before === undefined ? [...d.log] : d.log.map((e) => (e.kind === "ready" && e.step === a.step && e.player === a.player ? { ...e, replaced: true, ...by } : e));
   if (!s.ready.includes(a.player)) log.push({ act, kind: "ready", step: a.step, player: a.player, ...by });
   const picks = staged[a.step]!;
   const next = { ...secret, staged };

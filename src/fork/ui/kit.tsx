@@ -2,6 +2,7 @@
 // The fork's controls. Each job has one look (docs/ktn/design.md):
 //   act      Button      a rectangle with a verb; writes, or asks to confirm
 //   open     RowLink     a row with a chevron; shows the next step
+//            More        a row with a chevron that opens more in place
 //   pick+act RowAction   a row with an accent verb; acts on tap
 //   choose   Choices     pills (or rows) with a radio mark; never writes
 //   learn    Cite        a name with a dotted underline; opens a popout
@@ -102,7 +103,7 @@ export function Button({ kind = "secondary", size, block, forOther, detail, href
 
 // ---------- open, and pick-to-act ----------
 
-const Chevron = () => (
+export const Chevron = () => (
   <svg className={kit.chev} viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
 const Away = () => (
@@ -141,6 +142,12 @@ export function RowAction({ onClick, verb, ...row }: RowProps & { onClick: () =>
   return <button type="button" className={cx(kit.rowBtn, !row.lead && kit.noLead)} disabled={row.disabled} onClick={onClick} aria-label={row.label}><RowBody {...row} mark={<span className={kit.verb}>{verb}</span>} /></button>;
 }
 
+// Opens more in place (text, or a form's less used options): a row whose
+// chevron turns down while it's open. `className` adds a box, such as kit.card.
+export function More({ title, className, children }: { title: React.ReactNode; className?: string; children: React.ReactNode }) {
+  return <details className={cx(kit.more, className)}><summary><b>{title}</b><Chevron /></summary><div className={kit.moreBody}>{children}</div></details>;
+}
+
 // ---------- choose ----------
 
 export type ChoiceOption<T extends string> = { value: T; label: React.ReactNode; note?: React.ReactNode; disabled?: boolean; name?: string };
@@ -174,12 +181,14 @@ export function Switch({ label, detail, checked, onChange }: { label: React.Reac
   );
 }
 
-export function Stepper({ value, onChange, min, max, less, more, format }: { value: number; onChange: (n: number) => void; min: number; max: number; less: string; more: string; format?: (n: number) => string }) {
+// `step` may be a fraction (half points); the sum is rounded so 0.1 + 0.2 stays 0.3.
+export function Stepper({ value, onChange, min, max, less, more, format, step = 1 }: { value: number; onChange: (n: number) => void; min: number; max: number; less: string; more: string; format?: (n: number) => string; step?: number }) {
+  const by = (d: number) => onChange(Math.min(max, Math.max(min, +(value + d).toFixed(2))));
   return (
     <div className={kit.stepper}>
-      <button type="button" aria-label={less} disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
+      <button type="button" aria-label={less} disabled={value <= min} onClick={() => by(-step)}>−</button>
       <output className={kit.num} aria-live="polite">{format ? format(value) : value}</output>
-      <button type="button" aria-label={more} disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
+      <button type="button" aria-label={more} disabled={value >= max} onClick={() => by(step)}>+</button>
     </div>
   );
 }

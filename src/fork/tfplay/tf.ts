@@ -15,13 +15,32 @@ export const TYPE_NAMES: Record<TfType, { one: string; many: string }> = {
   PARADIGM: { one: "paradigm", many: "paradigms" },
 };
 
+// Setup step 13, the inaugural splice (Twilight's Fall rulebook): each player
+// drafts 3 abilities, 2 unit upgrades and 2 genomes face down, then keeps 2
+// abilities, 1 unit upgrade and 1 genome; a King technology may be taken
+// instead of a card. As upstream's canGainMoreCards (GainSplicedCard.tsx) with
+// InauguralSplice.tsx's targets: done at 4, techs counting toward it; here
+// each type counts only up to its target.
+export const INAUGURAL_KEEP: Record<SpliceType, number> = { ABILITY: 2, UNIT_UPGRADE: 1, GENOME: 1 };
+export function inauguralProgress(counts: Partial<Record<SpliceType, number>>, techs: number) {
+  const types = Object.keys(INAUGURAL_KEEP) as SpliceType[];
+  const target = types.reduce((n, t) => n + INAUGURAL_KEEP[t], 0);
+  const kept = types.reduce((n, t) => n + Math.min(counts[t] ?? 0, INAUGURAL_KEEP[t]), 0);
+  const left = Math.max(0, target - kept - techs);
+  return { done: left === 0, left };
+}
+
 // The strategy cards that start a splice, and its type.
 export const SPLICE_CARDS: Partial<Record<string, SpliceType>> = { Noctis: "GENOME", Calamitas: "UNIT_UPGRADE", Magus: "ABILITY" };
 
-// Following Noctis or Magus joins the splice; reopening the secondary leaves it
-// (upstream's AllSecondaries in StrategicActions/Noctis.tsx). Calamitas'
-// follower may use home-system PRODUCTION instead, so they join by hand.
-const JOIN_ON_FOLLOW = new Set(["Noctis", "Magus"]);
+// Following Noctis, Calamitas or Magus joins the splice; reopening the
+// secondary leaves it (upstream's AllSecondaries in StrategicActions/Noctis.tsx).
+// Calamitas' follower may use PRODUCTION in their home system instead of the
+// splice (upstream: a "Participate" toggle per follower in Calamitas.tsx); that
+// follower switches the splice off in the splice sheet or splice card before
+// cards are turned up. Assumed decision (G27, nobody to ask): most followers
+// splice, so joining on follow saves the common case a tap.
+const JOIN_ON_FOLLOW = new Set(["Noctis", "Calamitas", "Magus"]);
 export function followEvents(card: string, faction: FactionId): GameUpdateData[] {
   return [...(JOIN_ON_FOLLOW.has(card) ? [Events.JoinSpliceEvent(faction)] : []), Events.MarkSecondaryEvent(faction, "DONE")];
 }
@@ -106,6 +125,16 @@ export function gainedIn(log: ActionLog, faction: FactionId) {
   return getGainedTFCards(log).filter((e) => e.data.event.faction === faction).map((e) => ({ type: e.data.event.type as TfType, id: cardId(e.data.event) }));
 }
 
+// The unit upgrade `faction` would lose by gaining upgrade `id`: a faction keeps
+// one upgrade per unit type, so gaining another with the same unitType drops the
+// one they hold (upstream's GainTFCardHandler, src/util/model/gainTFCard.ts, prevUpgrade).
+export function replacedUpgrade(upgrades: Partial<Record<string, { id: string; name: string; owner?: FactionId; unitType?: string }>>, faction: FactionId, id: string): Optional<{ id: string; name: string; unit: string }> {
+  const unitType = upgrades[id]?.unitType;
+  if (!unitType) return;
+  const prev = Object.values(upgrades).find((u) => !!u && u.id !== id && u.owner === faction && u.unitType === unitType);
+  return prev ? { id: prev.id, name: prev.name, unit: unitType.toLowerCase() } : undefined;
+}
+
 export const ownerOf = (cards: Partial<Record<string, { owner?: FactionId }>>, id: string): Optional<FactionId> => cards[id]?.owner;
 
 // Card and edict names by id, filled by useRegisterTfNames (TfThings.tsx) so log
@@ -125,7 +154,7 @@ export function tfSentence(data: GameUpdateData, name: (id: string) => string): 
     case "JOIN_SPLICE": return `${name(ev.factionId)} joined the splice`;
     case "LEAVE_SPLICE": return `${name(ev.factionId)} left the splice`;
     case "USE_GENOME": return `used ${nm(ev.genomeId)}`;
-    case "UNDO_GENOME": return null;
+    case "UNDO_GENOME": return `took back ${nm(ev.genomeId)}`; // kept when USE_GENOME was an earlier turn
     case "CHOOSE_EDICT": return `resolved the edict ${nm(ev.edictId)}`;
     case "HIDE_EDICT": return `took back the edict ${nm(ev.edictId)}`;
     case "SET_TYRANT": return ev.newTyrant ? `${name(ev.newTyrant)} is the tyrant` : "Nobody is the tyrant";

@@ -2,7 +2,7 @@
 // Now, agenda phase: reveal, start voting, vote (capped at what's available),
 // resolve, twice, then the next round. Vote counts, outcomes and the tally come
 // from upstream's VoteBlock and AgendaPhase; laws' effects stay on the board.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { computeVotes } from "../../../app/[locale]/game/[gameId]/main/phase/agenda/AgendaPhase";
 import { getTargets } from "../../components/VoteBlock/VoteBlock";
 import { getActionCardTargets, getPlayedRiders } from "../../util/actionLog";
@@ -10,10 +10,12 @@ import { hasTech } from "../../util/api/techs";
 import { Events } from "../../util/api/events";
 import { outcomeString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
-import { bonusOffered, fmtDuration, VOTE_BONUSES, votingOrder } from "./logic";
+import type { Seen } from "./useWrite";
+import { bonusOffered, fmtDuration, riderPayoutText, ridersPaid, VOTE_BONUSES, votingOrder } from "./logic";
 import { useAgendaTimes } from "./Clock";
 import { BeforeVotingRows, DictatePolicyRows, ResolveFollowUps, StartOfAgendaRows } from "./AgendaCards";
-import { available, canVote, outcomeLabel, playedBonuses, useAgendaData, voteTotal, type AgendaData } from "./agendaData";
+import { available, canVote, outcomeLabel, playedBonuses, remainingVotes, useAgendaData, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
+import { voteOutlook } from "./agendaRules";
 import styles from "./play.module.scss";
 import type { Ctx, Sheet } from "./ui";
 import { Button, Chip, Choices, cx, kit, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Stepper, Switch, Tag } from "../ui/kit";
@@ -50,24 +52,29 @@ export default function NowAgenda(ctx: Ctx) {
 
   if (!agenda) {
     return (
-      <section className={kit.card} aria-label="Reveal an agenda">
-        <p className={kit.eyebrow}><span>Agenda {agendaNum} of 2</span></p>
-        <h2 className={kit.title}>Reveal the {AGENDA_NAMES[agendaNum - 1]} agenda</h2>
-        <p className={kit.sub}>{speakerJob}: flip the top card of the agenda deck.</p>
-        <Button kind="primary" size="tall" block forOther={help} disabled={w.pending}
-          onClick={() => open({ kind: "agenda", as: speaker })}>{help ? `Reveal for ${short(speaker)}` : "Reveal the agenda"}</Button>
-        {agendaNum === 1 ? (
-          <div className={kit.section}>
-            <p className={kit.label}>At the start of the phase</p>
-            <StartOfAgendaRows ctx={ctx} />
-          </div>
-        ) : null}
-      </section>
+      <>
+        <section className={kit.card} aria-label="Reveal an agenda">
+          <p className={kit.eyebrow}><span>Agenda {agendaNum} of 2</span></p>
+          <h2 className={kit.title}>Reveal the {AGENDA_NAMES[agendaNum - 1]} agenda</h2>
+          <p className={kit.sub}>{speakerJob}: flip the top card of the agenda deck.</p>
+          <Button kind="primary" size="tall" block forOther={help} disabled={w.pending}
+            onClick={() => open({ kind: "agenda", as: speaker })}>{help ? `Reveal for ${short(speaker)}` : "Reveal the agenda"}</Button>
+          {agendaNum === 1 ? (
+            <div className={kit.section}>
+              <p className={kit.label}>At the start of the phase</p>
+              <StartOfAgendaRows ctx={ctx} />
+            </div>
+          ) : null}
+        </section>
+        <EndAgendaEarly ctx={ctx} round={state.round ?? 0} />
+      </>
     );
   }
 
   const order = votingOrder(factions, speaker, getActionCardTargets(d.currentTurn, "Hack Election").length > 0);
-  const who = helping ?? seat;
+  // A shared screen ("Always show actions") leads with whoever votes next, as strategy and action lead with whoever is up.
+  const upNext = ctx.table && !helping ? order.find((id) => !d.votes.has(id) && canVote(d, ctx, id)) : undefined;
+  const who = helping ?? upNext ?? seat;
   return (
     <>
       <AgendaCard d={d} agendaNum={agendaNum} ctx={ctx} />
@@ -85,8 +92,8 @@ export default function NowAgenda(ctx: Ctx) {
       ) : (
         <>
           {who && !d.votes.has(who) && canVote(d, ctx, who) ? (
-            <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label="Your vote">
-              <VoteForm d={d} ctx={ctx} faction={who} />
+            <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label={upNext && upNext !== seat ? `Up next: ${short(upNext)} votes` : "Your vote"}>
+              <VoteForm key={who} d={d} ctx={ctx} faction={who} />
             </section>
           ) : null}
           <VotesCard d={d} ctx={ctx} order={order} />
@@ -94,7 +101,29 @@ export default function NowAgenda(ctx: Ctx) {
           <DictatePolicyRows ctx={ctx} />
         </>
       )}
+      <EndAgendaEarly ctx={ctx} round={state.round ?? 0} />
     </>
+  );
+}
+
+// Upstream keeps a locked "Start Next Round" under the votes the whole phase:
+// for a house rule, a mistake, or an agenda that can't be revealed.
+function EndAgendaEarly({ ctx, round }: { ctx: Ctx; round: number }) {
+  const { w } = ctx;
+  const [asking, setAsking] = useState(false);
+  const next = round + 1;
+  return (
+    <section className={kit.card} aria-label="End the agenda phase">
+      {asking ? (
+        <>
+          <p className={kit.confirm}>Skip the rest of the agenda phase and start round {next}?</p>
+          <div className={kit.buttons}>
+            <Button kind="primary" disabled={w.pending} onClick={() => w.write([Events.AdvancePhaseEvent()], `Round ${next} started`)}>Start round {next}</Button>
+            <Button onClick={() => setAsking(false)}>Keep going</Button>
+          </div>
+        </>
+      ) : <Button kind="quiet" onClick={() => setAsking(true)}>End the agenda phase now</Button>}
+    </section>
   );
 }
 
@@ -147,6 +176,9 @@ export function CovertOutcomes({ d, ctx }: { d: AgendaData; ctx: Ctx }) {
 // The vote itself: outcome, then how many, capped at what's available.
 export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx; faction: FactionId; onDone?: () => void }) {
   const { short, w, seat, factions } = ctx;
+  // The vote as the form showed it when it opened: another phone's vote since then refuses this one.
+  // After a failed save the form follows the live vote: a lost answer may have saved it, and a refusal was said.
+  const [opened, setOpened] = useState<Optional<Seen>>(w.seen);
   const avail = available(d, ctx, faction);
   // Executive Order votes in the action phase; upstream always asks for the votes each player has there (VotingColumn's manualVotes), and doesn't save them.
   const eo = d.state.phase !== "AGENDA";
@@ -158,9 +190,13 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
   const manual = eo || (!ctx.tracks("PLANETS") && !d.repGov);
   const [have, setHave] = useState(avail);
   const max = eo ? have : avail;
-  const [n, setN] = useState(before?.votes ? Math.min(before.votes, max) : max);
+  // A vote over what's available stays as cast (the app's count can be wrong).
+  const [n, setN] = useState(before?.votes || max);
   // Once a new count is saved, the vote starts from all of it.
-  useEffect(() => { if (manual && !eo) { setHave(avail); setN(avail); } }, [manual, eo, avail]);
+  // Only when the count changes, so a recorded vote reopened from the Votes list keeps its count
+  // (comparing with the last count, not a first-run flag, also holds under Strict Mode's double effects).
+  const lastAvail = useRef(avail);
+  useEffect(() => { if (manual && !eo && lastAvail.current !== avail) { setHave(avail); setN(avail); } lastAvail.current = avail; }, [manual, eo, avail]);
   const [q, setQ] = useState("");
   // Extra votes: bonus cards (played with the vote) and any others by hand.
   const played = playedBonuses(d, faction);
@@ -187,7 +223,8 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
     });
     const sum = voteTotal(d, faction, votes, votes ? extraVotes : 0, keep);
     const text = votes ? `${short(faction)} cast ${sum} vote${s(sum)} for ${label(t)}` : `${short(faction)} abstained`;
-    if (await w.write([...plays, Events.CastVotesEvent(faction, votes, votes ? extraVotes : 0, t)], text, faction)) onDone?.();
+    if (await w.write([...plays, Events.CastVotesEvent(faction, votes, votes ? extraVotes : 0, t)], text, faction, opened)) onDone?.();
+    else setOpened(undefined);
   };
   return (
     <>
@@ -195,7 +232,7 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
       {manual ? (
         <div className={kit.section} role="group" aria-label="Votes available">
           <p className={kit.label}>Votes {faction === seat ? "you have" : `${short(faction)} has`}</p>
-          <Stepper value={have} min={0} max={99} less="One fewer vote available" more="One more vote available" onChange={(v) => { setHave(v); if (eo) setN(n === have ? v : Math.min(n, v)); }} />
+          <Stepper value={have} min={0} max={99} less="One fewer vote available" more="One more vote available" onChange={(v) => { setHave(v); if (eo) setN(n === have ? v : n > have ? n : Math.min(n, v)); }} />
           {!eo && have !== max ? (
             <Button block disabled={w.pending} onClick={async () => {
               await w.write([Events.ManualVoteUpdateEvent(faction, have - max)], `${short(faction)} has ${have} vote${s(have)} available`, faction);
@@ -207,7 +244,14 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
       <Choices label="For which outcome?" value={target} onChange={setTarget}
         options={shown.map((t) => ({ value: t.id, label: ctx.isFaction(t.id) ? <Chip faction={t.id as FactionId} factions={factions} short={short} small player={false} /> : label(t.id) }))} />
       <p className={kit.label}>How many votes?</p>
-      <Stepper value={n} min={0} max={max} less="One fewer vote" more="One more vote" onChange={setN} />
+      {/* Upstream's softMax: going over what's available warns but isn't blocked (an attachment or planet not entered). */}
+      <Stepper value={n} min={0} max={99} less="One fewer vote" more="One more vote" onChange={setN} />
+      {n > max ? (
+        <p className={kit.sub} role="note">
+          {eo ? `${n} is more than the ${max} vote${s(max)} set above.`
+            : `${n} is more than the ${max} vote${s(max)} ${faction === seat ? "you have" : `${short(faction)} has`} available. Cast them anyway if the app has it wrong.`}
+        </p>
+      ) : null}
       <Switch label="Extra votes" detail="Distinguished Councilor, Predictive Intelligence, Bribery and the like" checked={showExtra} onChange={setShowExtra} />
       {showExtra ? (
         <div className={kit.section} role="group" aria-label="Extra votes">
@@ -232,10 +276,14 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
   );
 }
 
+// A player the app says can't vote still counts once a vote is recorded for them
+// (someone let them vote anyway).
+const counts = (d: AgendaData, ctx: Ctx, id: FactionId) => canVote(d, ctx, id) || d.votes.has(id);
+
 export function VotesCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order: FactionId[] }) {
   const { factions, short, open } = ctx;
   const tally = computeVotes(d.agenda, d.currentTurn, d.numFactions, d.repGov);
-  const eligible = order.filter((id) => canVote(d, ctx, id));
+  const eligible = order.filter((id) => counts(d, ctx, id));
   const next = eligible.find((id) => !d.votes.has(id));
   return (
     <section className={kit.card} aria-label="Votes">
@@ -249,9 +297,11 @@ export function VotesCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order: F
         {order.map((id) => {
           const v = d.votes.get(id);
           const can = canVote(d, ctx, id);
+          // Why they can't vote goes under the name: "Can't vote: Assassinate Representative" is too wide for the row's end on a phone.
+          const why = whyNoVote(d, ctx, id)?.replace(/^Can't vote(: )?/, "");
           return (
-            <RowLink key={id} disabled={!can} onClick={() => open({ kind: "vote", faction: id })} label={`${short(id)}: vote`}
-              title={<Chip faction={id} factions={factions} short={short} small />}
+            <RowLink key={id} onClick={() => open({ kind: "vote", faction: id })} label={`${short(id)}: vote`}
+              title={<Chip faction={id} factions={factions} short={short} small />} detail={why ? why[0]!.toUpperCase() + why.slice(1) : undefined}
               end={v ? <Tag tone="done">{v.target === "Abstain" || !v.votes ? "Abstained" : `${voteTotal(d, id, v.votes, v.extraVotes ?? 0, playedBonuses(d, id))} · ${outcomeLabel(d, ctx, v.target)}`}</Tag>
                 : !can ? "Can't vote" : id === next ? <Tag tone="now">Up next</Tag> : "Waiting"} />
           );
@@ -271,13 +321,18 @@ export function ResolveCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order:
   const { short, open, w, seat } = ctx;
   const tally = computeVotes(d.agenda, d.currentTurn, d.numFactions, d.repGov);
   const leaders = leadersOf(tally);
-  const waiting = order.filter((id) => canVote(d, ctx, id) && !d.votes.has(id)).length;
+  const toVote = order.filter((id) => counts(d, ctx, id) && !d.votes.has(id));
+  const waiting = toVote.length;
+  // Upstream's "Remaining Votes", agenda phase only (Executive Order reuses this card in
+  // the action phase, when planets are exhausted): could the players still to vote change the result?
+  const left = toVote.reduce((n, id) => n + remainingVotes(d, ctx, id), 0);
+  const outlook = `with ${left} vote${left === 1 ? "" : "s"} left: ${voteOutlook(tally, left).canChange ? "" : "not "}enough to change the result`;
   const status = !leaders.length ? "No votes yet" : leaders.length > 1 ? `Tied: ${leaders.map((t) => outcomeLabel(d, ctx, t)).join(", ")}` : `Leading: ${outcomeLabel(d, ctx, leaders[0])} with ${tally[leaders[0]!]}`;
   return (
     <section className={kit.card} aria-label="Resolve">
       <p className={kit.eyebrow}><span>Result</span></p>
       <h2 className={kit.title}>{status}</h2>
-      <p className={kit.sub}>{waiting ? `${waiting} still to vote. ` : "Everyone has voted. "}{d.speaker === seat ? "Resolving is your job as speaker." : `Resolving is ${short(d.speaker)}'s job as speaker.`}</p>
+      <p className={kit.sub}>{waiting ? `${waiting} still to vote${d.state.phase === "AGENDA" ? `, ${outlook}` : ""}. ` : "Everyone has voted. "}{d.speaker === seat ? "Resolving is your job as speaker." : `Resolving is ${short(d.speaker)}'s job as speaker.`}</p>
       <Button kind={waiting ? "secondary" : "primary"} block forOther={d.speaker !== seat} disabled={w.pending}
         onClick={() => open({ kind: "resolve", as: d.speaker })}>{d.speaker === seat ? "Resolve the agenda" : `Resolve for ${short(d.speaker)}`}</Button>
     </section>
@@ -288,14 +343,26 @@ export function ResolveCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order:
 
 export function AgendaSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kind: "agenda" | "vote" | "resolve" }>; close: () => void; ctx: Ctx }) {
   const d = useAgendaData();
+  // "Let them vote anyway": on this device only, not saved (upstream's overrideVotingBlock).
+  const [allowed, setAllowed] = useState<Optional<FactionId>>();
   if (sheet.kind === "agenda") return <RevealAgendaSheet d={d} as={sheet.as} close={close} ctx={ctx} />;
   if (sheet.kind === "vote") {
     const can = canVote(d, ctx, sheet.faction);
+    // A vote already recorded means someone let them vote: changing it needs no override.
+    const voting = can || d.votes.has(sheet.faction) || allowed === sheet.faction;
     return (
       <KitSheet title={`${ctx.short(sheet.faction)} votes`} close={close}>
         {sheet.faction !== ctx.seat ? <p className={kit.sub}>You're voting for {ctx.short(sheet.faction)}. It's logged as you, for them.</p> : null}
         {d.votes.has(sheet.faction) ? <p className={kit.sub}>This replaces their vote.</p> : null}
-        {can && d.agenda ? <VoteForm d={d} ctx={ctx} faction={sheet.faction} onDone={close} /> : <p className={kit.sub}>{ctx.short(sheet.faction)} can't vote on this agenda.</p>}
+        {voting && d.agenda ? <VoteForm d={d} ctx={ctx} faction={sheet.faction} onDone={close} /> : (
+          <>
+            <div className={kit.line} style={{ flexWrap: "wrap", gap: 8 }}>
+              <p className={kit.sub}>{ctx.short(sheet.faction)} can't vote on this agenda.</p>
+              {d.agenda ? <Button onClick={() => setAllowed(sheet.faction)}>Let them vote anyway</Button> : null}
+            </div>
+            {d.agenda ? <p className={kit.sub}>For when the app has it wrong: Xxcha's commander lets Nekro vote, or a rider or Political Secret was recorded by mistake.</p> : null}
+          </>
+        )}
       </KitSheet>
     );
   }
@@ -304,19 +371,27 @@ export function AgendaSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kin
 
 function RevealAgendaSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; close: () => void; ctx: Ctx }) {
   const [q, setQ] = useState("");
-  const list = Object.values(d.agendas).filter((a): a is Agenda => !!a && !a.resolved && (!q || a.name.toLowerCase().includes(q.toLowerCase())))
+  const all = Object.values(d.agendas).filter((a): a is Agenda => !!a && (!q || a.name.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => a.name.localeCompare(b.name));
+  const list = all.filter((a) => !a.resolved);
+  // A resolved agenda can come back once the deck is reshuffled (upstream's AgendaSelect lists them too).
+  const resolved = all.filter((a) => a.resolved && !(a.type === "LAW" && a.passed));
+  const row = (a: Agenda) => (
+    <RowAction key={a.id} verb="Reveal" disabled={ctx.w.pending} title={a.name} detail={`${a.type === "LAW" ? "Law" : "Directive"} · ${a.elect}`}
+      onClick={async () => {
+        if (await ctx.w.write([Events.RevealAgendaEvent(a.id)], `Agenda revealed: ${a.name}`, as)) close();
+      }} />
+  );
   return (
     <KitSheet title="Reveal an agenda" close={close}>
       <input className={kit.search} type="search" placeholder="Find the agenda you flipped" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find the agenda you flipped" />
-      <Rows>
-        {list.map((a) => (
-          <RowAction key={a.id} verb="Reveal" disabled={ctx.w.pending} title={a.name} detail={`${a.type === "LAW" ? "Law" : "Directive"} · ${a.elect}`}
-            onClick={async () => {
-              if (await ctx.w.write([Events.RevealAgendaEvent(a.id)], `Agenda revealed: ${a.name}`, as)) close();
-            }} />
-        ))}
-      </Rows>
+      <Rows>{list.map(row)}</Rows>
+      {resolved.length ? (
+        <>
+          <p className={kit.label}>Already resolved (back after a reshuffle)</p>
+          <Rows>{resolved.map(row)}</Rows>
+        </>
+      ) : null}
     </KitSheet>
   );
 }
@@ -329,6 +404,17 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
   const choices = leaders.length ? leaders
     : getTargets(d.ballot, ctx.factions, d.strategyCards, d.planets, d.agendas, d.objectives, d.options, d.intl).map((t) => t.id).filter((t) => t !== "Abstain");
   const [pick, setPick] = useState<Optional<string>>(leaders.length === 1 ? leaders[0] : undefined);
+  // The sheet follows the live votes: if the leaders change while it is open, the pick
+  // follows them (a clear winner, or the speaker chooses again) and the sheet says so.
+  const leadKey = [...leaders].sort().join("|");
+  const [seenLead, setSeenLead] = useState(leadKey);
+  // Against the leaders at open, so a store reset after a failed save (a blink of no votes) doesn't say "changed".
+  const [openLead] = useState(leadKey);
+  const changed = leadKey !== openLead;
+  if (seenLead !== leadKey) {
+    setSeenLead(leadKey);
+    setPick(leaders.length === 1 ? leaders[0] : pick && leaders.includes(pick) ? pick : undefined);
+  }
   // Covert Legislation: the speaker shows the hidden agenda, and it resolves with the vote.
   const [hidden, setHidden] = useState<Optional<AgendaId>>(d.subAgenda);
   const [q, setQ] = useState("");
@@ -339,16 +425,17 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
     .sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved) || a.name.localeCompare(b.name));
   const hiddenName = hidden ? d.agendas[hidden]?.name ?? hidden : undefined;
   const ready = !!pick && (!d.covert || !!hidden);
-  // A Politics Rider on the winning outcome makes its player speaker; upstream does
-  // it on resolve, so say so before and after (it changes who reveals next).
-  const newSpeaker = pick ? getPlayedRiders(d.currentTurn).find((r) => r.rider === "Politics Rider" && r.outcome === pick)?.faction : undefined;
-  const speakerNote = newSpeaker ? `; ${ctx.short(newSpeaker)} becomes speaker (Politics Rider)` : "";
+  // The riders on the winning outcome pay out on resolve (upstream adds the Imperial Rider's point and
+  // the Politics Rider's speaker itself): say each payout before and after, and in the log line.
+  const paid = pick ? ridersPaid(getPlayedRiders(d.currentTurn), pick) : [];
+  const payouts = riderPayoutText(paid, ctx.short);
+  const speakerNote = payouts ? `; ${payouts}` : "";
   const resolve = async () => {
     if (!pick || !ready) return;
     const events: GameUpdateData[] = [
       ...(tie ? [Events.SpeakerTieBreakEvent(pick)] : []),
       ...(d.covert && hidden && hidden !== d.subAgenda ? [Events.SelectSubAgendaEvent(hidden)] : []),
-      Events.ResolveAgendaEvent(agenda.id, pick),
+      paid.length ? (() => { const r = Events.ResolveAgendaEvent(agenda.id, pick); return { ...r, event: { ...r.event, paid } } as GameUpdateData; })() : Events.ResolveAgendaEvent(agenda.id, pick),
     ];
     const label = (d.covert ? `${agenda.name} (${hiddenName}): ${outcomeLabel(d, ctx, pick)}` : `${agenda.name}: ${outcomeLabel(d, ctx, pick)}`) + speakerNote;
     if (await w.write(events, label, as)) close();
@@ -357,6 +444,7 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
     ? `${outcomeLabel(d, ctx, pick)} is elected: ${name}?` : pick === "For" ? `${name} passes?` : `${name} is voted down?`;
   return (
     <KitSheet title={`Resolve ${agenda.name}`} close={close}>
+      {changed ? <p className={kit.confirm} role="status">The votes changed while this was open: {!leaders.length ? "nobody has votes now" : leaders.length > 1 ? `now tied between ${leaders.map((t) => outcomeLabel(d, ctx, t)).join(" and ")}` : `${outcomeLabel(d, ctx, leaders[0])} leads with ${tally[leaders[0]!]}`}. Check the outcome before you confirm.</p> : null}
       {tie ? <p className={kit.sub}>{leaders.length ? "The vote is tied." : "Nobody voted."} The speaker chooses the outcome.</p> : null}
       <Choices label="Outcome" hideLabel={!tie} value={pick} onChange={setPick}
         options={choices.map((t) => ({ value: t, label: outcomeLabel(d, ctx, t), note: tally[t] ? `${tally[t]} votes` : undefined }))} />
@@ -371,7 +459,7 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
       {pick && ready ? <ResolveFollowUps d={d} ctx={ctx} agendaId={d.covert ? hidden : agenda.id} outcome={pick} /> : null}
       {pick && ready ? (
         <>
-          <p className={kit.confirm}>{passes(d.covert ? hiddenName ?? agenda.name : agenda.name)}{newSpeaker ? ` ${ctx.short(newSpeaker)} becomes speaker (Politics Rider).` : ""}</p>
+          <p className={kit.confirm}>{passes(d.covert ? hiddenName ?? agenda.name : agenda.name)}{payouts ? ` ${payouts}.` : ""}</p>
           <Button kind="primary" size="tall" block disabled={w.pending} onClick={resolve}>Confirm</Button>
         </>
       ) : null}
