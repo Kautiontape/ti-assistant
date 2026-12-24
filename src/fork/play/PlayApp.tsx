@@ -218,7 +218,9 @@ export default function PlayApp() {
         </div>
         <div className={styles.turn}>
           {active && (phase === "ACTION" || phase === "STRATEGY") ? (
-            <Tag tone="now">{phase === "STRATEGY" ? "Picking" : "Up"}: {short(active)}</Tag>
+            // Your own turn says so; a phone shows only the name otherwise. The words left out can still be read out.
+            <Tag tone="now"><span className={styles.up}>{active === seat && !table ? <>Your turn<span className={styles.unseen}> ({phase === "STRATEGY" ? "Picking" : "Up"}: {short(active)})</span></>
+              : <><span className={styles.upWord}>{phase === "STRATEGY" ? "Picking" : "Up"}: </span>{short(active)}</>}</span></Tag>
           ) : null}
         </div>
         <button className={styles.seatBtn} onClick={() => setSheet({ kind: "seat" })} aria-label="Change seat" aria-haspopup="dialog">
@@ -263,7 +265,7 @@ export default function PlayApp() {
 
       {w.toast ? (
         <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status" onClick={w.toast.tone === "error" ? () => w.setToast(undefined) : undefined}>
-          <span>{w.toast.text}{w.toast.as ? ` (logged as ${seat ? "you" : "a watching phone"}, for ${short(w.toast.as)})` : null}</span>
+          <span>{w.toast.head ? <b style={{ display: "block" }}>{w.toast.head}</b> : null}{w.toast.text}{w.toast.as ? ` (logged as ${seat ? "you" : "a watching phone"}, for ${short(w.toast.as)})` : null}</span>
           {w.toast.undo ? <button onClick={(e) => { e.stopPropagation(); w.undoNewest(); }} disabled={w.pending}>Undo</button> : null}
           {w.toast.tone === "error" ? <button onClick={() => w.setToast(undefined)}>OK</button> : null}
         </div>

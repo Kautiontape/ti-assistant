@@ -117,7 +117,7 @@ export function useMounted() {
   return mounted;
 }
 
-// After "Do it for X", the way back at any time, next to X's name. The save goes back by itself (PlayApp).
+// After "Do it for X", the way back at any time, under X's name (beside it, it cut the name on a phone). The save goes back by itself (PlayApp).
 export function HelpBack({ ctx }: { ctx: Ctx }) {
   if (!ctx.helping || ctx.helping === ctx.seat || ctx.table) return null;
   return <Button size="small" onClick={() => ctx.setHelping(undefined)}>{ctx.seat ? "Back to your own seat" : "Back to watching"}</Button>;

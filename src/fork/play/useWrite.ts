@@ -201,7 +201,9 @@ function useCheckedUndo() {
 export type Seen = { state: GameState; log: ActionLog; agendas: Partial<Record<AgendaId, Agenda>> };
 
 // `waiting`: a stand-in shown while another save is running. `as`: the player this phone just saved it for.
-export interface Toast { id: number; text: string; undo?: boolean; tone?: "error"; waiting?: boolean; as?: FactionId }
+// `head`: a first line in bold. A refused save has one, so what was tapped ("Creuss ended their turn") can't
+// read as done; that comes after the reason, in quotes. `saved`: a good save.
+export interface Toast { id: number; head?: string; text: string; saved?: boolean; undo?: boolean; tone?: "error"; waiting?: boolean; as?: FactionId }
 
 // `locked` runs instead of a write while the game is view-only (it has a password
 // this device hasn't entered); /play opens its password sheet.
@@ -233,7 +235,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   // too early is named, now and again once the save is done, and never dropped in silence.
   const tooEarly = (label: string) => {
     missed.current = label;
-    show({ text: `Not saved yet: ${label}. The last change is still saving; tap it again in a moment.`, tone: "error", waiting: true });
+    show({ head: "Not saved yet.", text: `The last change is still saving. Tap this again in a moment: “${label}”.`, tone: "error", waiting: true });
   };
   const finish = () => {
     busy.current = false;
@@ -241,8 +243,12 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     setPending(false);
     const late = missed.current;
     missed.current = undefined;
-    if (late) setToast((t) => ({ id: Date.now(), tone: "error", undo: t?.waiting ? undefined : t?.undo,
-      text: `${t && !t.waiting ? `${t.text.replace(/\.$/, "")}. ` : ""}Not saved: ${late}. It was tapped while the last change was still saving, so tap it again.` }));
+    if (late) setToast((shown) => {
+      const t = shown?.waiting ? undefined : shown; // how the save itself went
+      return { id: Date.now(), tone: "error", undo: t?.undo, ...(t?.head
+        ? { head: t.head, text: `${t.text} “${late}” was tapped while that was still saving, so it isn't saved either.` }
+        : { head: "Not saved. Tap it again.", text: `“${late}” was tapped while the last change was still saving.${t ? ` ${t.saved ? "Saved: " : ""}${t.text.replace(/\.$/, "")}.` : ""}` }) };
+    });
   };
 
   // What this phone shows now, for a sheet to keep from when it opened (`seen` in write()): its
@@ -268,7 +274,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     try {
       return await save(events, label, key, as, opened, inTurn);
     } catch {
-      show({ text: `Not saved: ${label}. Something went wrong on this phone; check the screen and try again.`, tone: "error" });
+      show({ head: "Not saved.", text: `Something went wrong on this phone. Check the screen and try again. You tapped: “${label}”.`, tone: "error" });
       return false;
     } finally {
       clearTimeout(slow);
@@ -290,7 +296,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       } catch {
         // Can't check, so it isn't sent: it might be saved twice.
         partial.current = half;
-        show({ text: `Not saved: ${label}. This phone can't reach the game; check the connection and tap it again.`, tone: "error" });
+        show({ head: "Not saved. No connection.", text: `Check the connection, then tap it again. You tapped: “${label}”.`, tone: "error" });
         return false;
       }
     }
@@ -320,7 +326,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
         undoable &&= groupKey(group) === actor.id && group.length >= Math.min(events.length, NEWEST);
       } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
-      show({ text: label, as: table ? undefined : actor.as, undo: undoable });
+      show({ text: label, saved: true, as: table ? undefined : actor.as, undo: undoable });
       setSavedFor({ as: actor.as, more: events.every((e) => OPENS_NEXT_STEP.has(e.action)
         && (e.action !== "LOSE_TF_CARD" || e.event.faction === actor.as)) }); // Genophage discards another player's card, and is done
       return true;
@@ -337,11 +343,11 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
           return said === "the last change" ? plain(list) : said; // describe()'s word for steps with no log sentence
         } catch { return plain(list); }
       };
-      show({ text: `Only partly saved: ${label}. Saved: ${steps(events.slice(0, done))}. Not saved: ${steps(events.slice(done))}${conflict ? ` (${conflict}). Check the screen; Undo or fix the saved part by hand if it no longer applies.` : ". Tap it again to save the rest; the saved part won't be repeated."}`, tone: "error" });
+      show({ head: "Only partly saved.", text: `Saved: ${steps(events.slice(0, done))}. Not saved: ${steps(events.slice(done))}${conflict ? ` (${conflict}). Check the screen; Undo or fix the saved part by hand if it no longer applies.` : ". Tap it again to save the rest; the saved part won't be repeated."} You tapped: “${label}”.`, tone: "error" });
     } else {
-      show({ text: conflict
-        ? `Not saved: ${label}. The game changed first (${conflict}). Check the screen, then try again if it still applies.`
-        : `Not saved: ${label}. Someone may have just done it, or the connection dropped; check and try again.`, tone: "error" });
+      show({ ...(conflict
+        ? { head: "Not saved. Someone was first.", text: `Now: ${conflict}. You tapped: “${label}”. Only tap it again if it still applies.` }
+        : { head: "Not saved.", text: `The connection dropped, or someone did it first. Check the screen, then tap it again. You tapped: “${label}”.` }), tone: "error" });
     }
     return false;
   }
