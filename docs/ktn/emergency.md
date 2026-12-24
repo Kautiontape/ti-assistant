@@ -2,8 +2,8 @@
 
 Print this before the game and write the game's code here: **GAME = ____________** (the last part of the game's address). `SITE` is `https://ti.kautiontape.com`. How it works: [recovery.md](recovery.md).
 
-- **Nobody reloads.** A phone with the game open keeps showing it when the server, the database or the internet is gone, and works again by itself when they come back. A reloaded page shows nothing until they do.
-- **Nothing saved is lost.** Every change a phone showed as saved is in the database, and a copy of the game goes to the bucket after each one. Only a tap that answered "Not saved" needs tapping again.
+- **Nobody reloads.** A phone with the game open keeps showing it when the server, the database or the internet is gone, and works again by itself afterwards. A reloaded page shows nothing until then.
+- **Nothing saved is lost.** Every change a phone showed as saved is in the database, and in a copy outside it. Only a tap that answered "Not saved" needs tapping again.
 - **A restore can be undone.** The list keeps the game as it was before a restore, as "Before the restore by …". Restoring that puts things back.
 
 | What you see | Case |
@@ -19,7 +19,6 @@ Print this before the game and write the game's code here: **GAME = ____________
 One wrong tap: **Undo** on the phone. Each tap takes back one change, as far back as you go on.
 
 More than that, or a damaged game:
-
 1. On any phone: **Table** tab, **Restore an earlier moment**. Or open `SITE/restore/GAME`.
 2. Pick the moment by its time and last change ("Sol scored Diversify Research"). Newest is on top.
 3. Type your name, tap **Put the game back**. It says how many changes will be gone.
@@ -49,7 +48,7 @@ docker compose up -d --force-recreate app
 docker logs --tail 20 ti-assistant              # "Ready" within a few seconds
 ```
 
-Then reload the phones once. Don't push to `ktn` until the fix is ready: every push deploys the newest build. `sha-072fd82` is from before the restore screen existed: with it running there is no restore and no new copies (Undo works, and the copies already made stay in the bucket). So if the game is damaged too, do case 1 first, then roll back.
+Then reload the phones once. Don't push to `ktn` until the fix is ready: every push deploys the newest build. `sha-072fd82` has no restore screen and makes no copies (Undo works; the copies already made stay). So if the game is damaged too, do case 1 first, then roll back.
 
 ## 3. The server is down
 
@@ -59,11 +58,11 @@ ssh ktn 'cd /opt/services/ti-assistant && docker compose up -d'       # start it
 ssh ktn 'docker logs --tail 50 ti-assistant'                          # it keeps stopping after a release: case 2
 ```
 
-Once it is up the phones work again without a reload. If ktn can't be reached at all, nothing can be fixed from the table: play on from the phones' screens, which show the game as last saved, and on paper.
+Once it is up the phones work again without a reload. If ktn can't be reached at all: play on from the phones' screens, which show the game as last saved, and on paper.
 
 ## 4. The database is down
 
-The app is up but can't read or write the game, and nothing can be saved or restored until Google's database answers again (`status.cloud.google.com`, Firestore). Open `SITE/api/fork/restore/GAME/sheet` on a laptop: the table sheet comes from the newest copy and doesn't need the database. Print it or leave it open, and play on from it on paper. When the database is back the phones work again without a reload; enter what happened meanwhile, or only the points.
+Nothing can be saved or restored until Google's database answers again (`status.cloud.google.com`, Firestore). Open `SITE/api/fork/restore/GAME/sheet` on a laptop: the table sheet comes from the newest copy and doesn't need the database. Print it or leave it open, and play on from it on paper. When the database is back the phones work again without a reload; enter what happened meanwhile, or only the points.
 
 If the database comes back without the game: open `SITE/restore/GAME` and restore the newest moment. That rebuilds the game with its seats, notes and messages, and seated phones stay seated.
 
@@ -73,6 +72,4 @@ The site isn't in the house, so a phone on mobile data still reaches it. Make on
 
 ## Finishing on paper
 
-One person keeps the record. Start from the table sheet or, without it, from any phone's **Table** tab. The sheet has each player's points and where they came from, the public objectives and who scored them, the laws, the strategy cards, the speaker, the order of play, who has passed, and each player's technologies and planets.
-
-Write down as you go: round and phase; who holds which strategy card and who has passed; each objective scored and by whom; other points (Custodians, Imperial, Support for the Throne, agendas, relics); laws; the speaker. Planets, technologies and cards lie on the table and need no writing down. When the site is back, entering the points and the round is enough to have the result on record.
+One person keeps the record, starting from the table sheet or, without it, from any phone's **Table** tab. The sheet has each player's points and where they came from, the objectives and who scored them, the laws, the strategy cards, the speaker, the order of play, who has passed, and each player's technologies and planets. Write down as you go: round and phase; who holds which strategy card and who has passed; each objective scored and by whom; other points (Custodians, Imperial, Support for the Throne, agendas, relics); laws; the speaker. Planets, technologies and cards lie on the table. When the site is back, entering the points and the round is enough for the record.
