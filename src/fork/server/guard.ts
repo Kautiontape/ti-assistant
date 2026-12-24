@@ -92,6 +92,9 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   // turn-up fills another card's place.
   if (data.action === "GAIN_TF_CARD" && tfCard(data.event, gameData).owner === data.event.faction) throw new ForkConflict(`${data.event.faction} already has ${tfCard(data.event).id}`);
   if (data.action === "REVEAL_TF_CARD" && ((gameData.actionLog ?? []) as ActionLogEntry<GameUpdateData>[]).some((e) => e.data.action === "REVEAL_TF_CARD" && tfCard(e.data.event).id === tfCard(data.event).id)) throw new ForkConflict(`${tfCard(data.event).id} is already face up`);
+  // A card someone has taken isn't face up any more: putting it back would leave it theirs, but not from this splice.
+  const holder = data.action === "HIDE_TF_CARD" ? tfCard(data.event, gameData).owner : undefined;
+  if (holder) throw new ForkConflict(`${holder} has already taken ${tfCard((data as HideTFCardData).event).id}`);
   if (!ex) return;
   const s = gameData.state;
   const turn: ActionLogEntry<GameUpdateData>[] = gameData.actionLog ?? []; // this turn's entries, newest first

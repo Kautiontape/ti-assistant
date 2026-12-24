@@ -12,7 +12,7 @@ const FORK_ACTIONS = new Set<string>(["START_COMBAT", "UNSTART_COMBAT", "END_COM
 // logged themselves, and UNDO of one throws, so nothing before it could be undone for the rest of the game.
 // The guard now refuses them (src/fork/server/guard.ts); getForkOpposite drops one a game already has.
 export const ORPHANS = new Set<string>(["UNRESOLVE_AGENDA", "UNREVEAL_SUB_AGENDA", "UNSTART_COMBAT", "UNEND_COMBAT", "UNSELECT_ACTION", "UNPLAY_COMPONENT",
-  "UNPLAY_ACTION_CARD", "UNPLAY_PROMISSORY_NOTE", "UNPLAY_RIDER", "UNPLAY_RELIC", "UNDO_ADJUDICATOR_BAAL", "UNSWAP_STRATEGY_CARDS", "CONTINUE_GAME"]);
+  "UNPLAY_ACTION_CARD", "UNPLAY_PROMISSORY_NOTE", "UNPLAY_RIDER", "UNPLAY_RELIC", "UNDO_ADJUDICATOR_BAAL", "UNSWAP_STRATEGY_CARDS", "HIDE_TF_CARD", "CONTINUE_GAME"]);
 
 export function isForkAction(action: string) {
   return FORK_ACTIONS.has(action);
