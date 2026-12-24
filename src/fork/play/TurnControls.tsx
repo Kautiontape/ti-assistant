@@ -4,6 +4,7 @@
 // change the chosen action, take another action, Puppets on a String, Ral Nel's
 // unpass, and the extras recorded when passing.
 import { useState } from "react";
+import { reaches } from "../actions/target";
 import { useActionCard, useActionLog, useCurrentTurn, useLeader, usePlanets, useStrategyCards } from "../../context/dataHooks";
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { useObjectives } from "../../context/objectiveDataHooks";
@@ -74,9 +75,10 @@ export function OtherEndings({ active, selected, end, ctx }: { active: FactionId
   const { w, short, open } = ctx;
   const passed = usePassedFactionIds().filter((id) => id !== active);
   const puppets = useActionCard("Puppets on a String");
+  const change = reaches(useActionLog(), "SELECT_ACTION") && selected !== "Pass"; // not once an Executive Order's agenda is resolved
   return (
     <Rows label="Other ways to end the turn">
-      {selected !== "Pass" ? (
+      {change ? (
         <RowAction verb="Change" disabled={w.pending} title="Change the action" detail={`Undo choosing ${selected === "Tactical" || selected === "Component" ? `a ${selected.toLowerCase()} action` : selected}`}
           onClick={() => w.write([Events.UnselectActionEvent(selected as Action)], `${short(active)} changed their mind about ${selected}`, active)} />
       ) : null}
@@ -160,7 +162,7 @@ export function PassSheet({ faction: id, close, ctx }: { faction: FactionId; clo
     if (!skipGuard && spliceGuard.check("Pass", () => pass(true))) return;
     const events: GameUpdateData[] = [Events.SelectActionEvent("Pass")];
     if (faunus) events.push(Events.ClaimPlanetEvent(id, faunus as PlanetId));
-    if (prove) events.push(Events.ScoreObjectiveEvent(id, "Prove Endurance"));
+    if (prove && canProve) events.push(Events.ScoreObjectiveEvent(id, "Prove Endurance"));
     events.push(Events.EndTurnEvent({}));
     const extras = [faunus ? `took ${planets[faunus as PlanetId]?.name ?? faunus} with Faunus` : null, prove ? "scored Prove Endurance" : null].filter(Boolean);
     if (await w.write(events, `${short(id)} passed${extras.length ? ` and ${extras.join(" and ")}` : ""}`, id)) close();

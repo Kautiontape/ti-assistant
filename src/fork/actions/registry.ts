@@ -1,13 +1,18 @@
 // Seam S4: upstream's action switches fall back to these for actions they don't
 // know (dataUpdate route, getHandler, getOppositeHandler, LogEntry). A new fork
-// action is added here and in types.d.ts, never in upstream's files. The Un*
-// actions are never logged now (target.ts); getForkOpposite still drops any
-// already in a game's log so UNDO can get past them.
+// action is added here and in types.d.ts, never in upstream's files.
 import { UnresolveAgendaHandler, UnrevealSubAgendaHandler } from "./agendaUndo";
 import { EndCombatHandler, StartCombatHandler, UnendCombatHandler, UnstartCombatHandler } from "./combat";
 import { DropOrphanHandler } from "./target";
 
 const FORK_ACTIONS = new Set<string>(["START_COMBAT", "UNSTART_COMBAT", "END_COMBAT", "UNEND_COMBAT", "UNREVEAL_SUB_AGENDA", "UNRESOLVE_AGENDA"]);
+
+// Undo-style actions, the fork's and upstream's, that delete the entry they take back. With no such entry
+// left (another phone took it back first, or an Executive Order's agenda was resolved since), they used to be
+// logged themselves, and UNDO of one throws, so nothing before it could be undone for the rest of the game.
+// The guard now refuses them (src/fork/server/guard.ts); getForkOpposite drops one a game already has.
+export const ORPHANS = new Set<string>(["UNRESOLVE_AGENDA", "UNREVEAL_SUB_AGENDA", "UNSTART_COMBAT", "UNEND_COMBAT", "UNSELECT_ACTION", "UNPLAY_COMPONENT",
+  "UNPLAY_ACTION_CARD", "UNPLAY_PROMISSORY_NOTE", "UNPLAY_RIDER", "UNPLAY_RELIC", "UNDO_ADJUDICATOR_BAAL", "UNSWAP_STRATEGY_CARDS", "CONTINUE_GAME"]);
 
 export function isForkAction(action: string) {
   return FORK_ACTIONS.has(action);
@@ -31,11 +36,6 @@ export function getForkOpposite(gameData: StoredGameData, data: GameUpdateData):
   switch (d.action) {
     case "START_COMBAT": return new UnstartCombatHandler(gameData, { action: "UNSTART_COMBAT", event: d.event });
     case "END_COMBAT": return new UnendCombatHandler(gameData, { action: "UNEND_COMBAT", event: d.event });
-    case "UNSTART_COMBAT":
-    case "UNEND_COMBAT":
-    case "UNREVEAL_SUB_AGENDA":
-    case "UNRESOLVE_AGENDA":
-      return new DropOrphanHandler(gameData, d);
   }
-  return undefined;
+  return ORPHANS.has(d.action) ? new DropOrphanHandler(gameData, d) : undefined;
 }

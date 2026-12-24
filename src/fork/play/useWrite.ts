@@ -8,7 +8,7 @@ import { collection, getDocsFromServer, limit, orderBy, query } from "firebase/f
 import DBConnection from "../../data/DBConnection";
 import { use, useRef, useState } from "react";
 import { DatabaseFnsContext } from "../../context/contexts";
-import { useActionLog, useAgendas, useGameId, useViewOnly } from "../../context/dataHooks";
+import { useActionLog, useAgendas, useGameId, useStrategyCards, useViewOnly } from "../../context/dataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
@@ -57,7 +57,7 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 
 // What the phone saw when it was tapped, for the writes two phones tend to make
 // together (the server refuses a write whose game has moved on).
-function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>) {
+function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>) {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
   switch (e.action) {
@@ -89,10 +89,15 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "REVEAL_OBJECTIVE":
       // A reveal tapped in one phase that arrives after the game moved on is refused.
       return { phase: state.phase, round: state.round };
+    case "PLAY_COMPONENT":
+      return { noComponent: true };
     case "START_COMBAT":
       return { noCombat: true };
     case "END_COMBAT":
       return { openCombat: true };
+    case "SWAP_STRATEGY_CARDS":
+      // The same swap from two phones would swap the cards back.
+      return { holders: Object.fromEntries([e.event.cardOne, e.event.cardTwo].map((id) => [id, cards[id]?.faction ?? "None"])) };
     case "RESOLVE_AGENDA":
       // The agenda number moves on in the agenda phase; an Executive Order's doesn't, so also the
       // agenda the phone showed unresolved (a law shown already resolved can be resolved again).
@@ -179,6 +184,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const viewOnly = useViewOnly();
   const log = useActionLog();
   const agendas = useAgendas();
+  const cards = useStrategyCards();
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
@@ -253,7 +259,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     let conflict: Optional<string>;
     let done = from;
     for (const event of events.slice(from)) {
-      const own = expectFor(event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas);
+      const own = expectFor(event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards);
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
       if (!res.ok) { ok = false; conflict = res.conflict; break; }

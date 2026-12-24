@@ -1,3 +1,4 @@
+import { reopenedPhase } from "../../fork/actions/finalPhase"; // ktn seam S11
 export class EndGameHandler implements Handler {
   constructor(
     public gameData: StoredGameData,
@@ -44,7 +45,7 @@ export class ContinueGameHandler implements Handler {
       [`state.paused`]: false,
       [`sequenceNum`]: "INCREMENT",
       [`state.finalPhase`]: "DELETE",
-      [`state.phase`]: this.gameData.state.finalPhase,
+      [`state.phase`]: reopenedPhase(this.gameData), // ktn seam S11
     };
   }
 
