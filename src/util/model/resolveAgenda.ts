@@ -144,10 +144,9 @@ export class ResolveAgendaHandler implements Handler {
               data.event.faction,
               objectives
             );
-            const factionVPs =
-              buildFactions(this.gameData, intl)[data.event.faction]?.vps ?? 0;
+            // ktn seam S12: a player on 0 has no point to lose.
             if (VPs === 0 && this.data.event.target === "Against") {
-              updates[`factions.${data.event.faction}.vps`] = factionVPs + 1;
+              forFactions.delete(data.event.faction);
             }
           }
         }

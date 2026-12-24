@@ -70,7 +70,7 @@ export function computeScoredVPs(
         }
         return count;
       }, 0);
-      return Math.max(0, total + count * objective.points);
+      return total + count * objective.points; // ktn seam S12: no floor part-way
     }, 0);
 }
 
