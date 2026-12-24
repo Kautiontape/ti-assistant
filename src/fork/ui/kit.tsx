@@ -9,7 +9,7 @@
 //   state    Tag         flat and borderless; never tappable
 // Strategy cards are CardTags, always in the card's colour.
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import FactionIcon from "../../components/FactionIcon/FactionIcon";
 import { Optional } from "../../util/types/types";
 import kit from "./kit.module.scss";
@@ -354,11 +354,13 @@ export const DockContext = createContext(false);
 export function Sheet({ title, close, children, dock }: { title: string; close: () => void; children: React.ReactNode; dock?: boolean }) {
   const docked = useContext(DockContext) && !!dock;
   const box = useRef<HTMLElement>(null);
-  const stableClose = useCallback(close, [close]);
+  // A docked sheet stays when its subject changes, and `close` is then the new one's.
+  const latest = useRef(close);
+  useEffect(() => { latest.current = close; });
   useEffect(() => {
     const prev = document.activeElement as Optional<HTMLElement>;
     box.current?.focus({ preventScroll: true });
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") stableClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") latest.current(); };
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("keydown", key); if (prev?.isConnected) prev.focus({ preventScroll: true }); };
     // Focus moves once, when the sheet opens; a docked sheet that changes subject keeps it.
