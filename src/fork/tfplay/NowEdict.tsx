@@ -2,7 +2,7 @@
 // The edict phase (Twilight's Fall's replacement for the agenda phase): the
 // tyrant draws 3 edicts and resolves 1; Radiant Aur may resolve 1 more; then
 // the next round starts. Upstream's screen is main/phase/edict/EdictPhase.tsx.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useCurrentPhase, useCurrentTurn, useEdicts } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useTyrant } from "../../context/stateDataHooks";
@@ -30,6 +30,10 @@ export default function NowEdict(ctx: Ctx) {
   const aurEdict = chosen.find((e) => !e.data.event.tyrant)?.data.event.edictId;
   const aur = factions[AUR];
   const [picking, setPicking] = useState<Optional<"tyrant" | "aur">>();
+  // Once that edict is chosen, from whichever phone, the list closes: a second choice would be a second edict.
+  // (Not while this phone's own save is under way: it may still be refused.)
+  const settled = !w.pending && !!(picking === "tyrant" ? tyrantEdict : picking === "aur" ? aurEdict : undefined);
+  useEffect(() => { if (settled) setPicking(undefined); }, [settled]);
   // A Splice edict with picks left: starting the next round would strand them, so ask first (soft: they can go on).
   // The splice's records sit in the turn after the latest CHOOSE_EDICT, so only the latest edict's splice can be open.
   const currentTurn = useCurrentTurn();
@@ -96,7 +100,7 @@ export default function NowEdict(ctx: Ctx) {
         {tyrant && !tyrantEdict ? <p className={kit.sub}>The tyrant resolves an edict first.</p> : null}
       </section>
 
-      {picking ? (
+      {picking && !settled ? (
         <Sheet title={picking === "tyrant" ? `${short(tyrant)}'s edict` : "Radiant Aur's edict"} close={() => setPicking(undefined)}>
           <p className={kit.sub}>{picking === "tyrant" ? "Draw 3 edicts at the table and choose 1. Tap the one chosen." : "Tap the edict drawn."}</p>
           <Rows>
