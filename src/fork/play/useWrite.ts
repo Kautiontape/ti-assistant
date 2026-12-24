@@ -95,7 +95,7 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "LEAVE_SPLICE": {
       // The splice's own switches: on or off for the answer the phone shows.
       const card = cardOf(log);
-      if (card) return { answer: { faction: e.event.factionId, state: answerOf(log, e.event.factionId), card } };
+      if (card) return { answer: { faction: e.event.factionId, state: answerOf(log, e.event.factionId), card }, ...(showsTaken(newest, e) ? { takesBack: true } : {}) };
       break;
     }
     case "CAST_VOTES":
