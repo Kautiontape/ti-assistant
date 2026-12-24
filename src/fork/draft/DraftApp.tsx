@@ -12,17 +12,17 @@ import styles from "../play/play.module.scss";
 import { Button, Choices, Cite, cx, DockContext, kit, RowLink, Rows, Sheet as KitSheet, Tag, rootAttrs, useDevicePrefs, useMedia, WIDE } from "../ui/kit";
 import { FactionPopouts } from "../home/FactionInfo";
 import { MapCodes } from "../play/MapCodes";
+import { badges } from "./badges";
 import draftStyles from "./draft.module.scss";
 import { DraftStrip, snakeRows } from "./DraftStrip";
+import { HomeNames } from "./HomeNames";
 import { layoutFor } from "./layout";
-import { buildMapString, distance, drawFactions, holdings, newSeed, pickerAt, sliceStats, spiral, toPixel, type Draft, type Layout, type PickKind, type TileInfo } from "./milty";
+import { buildMapString, drawFactions, holdings, newSeed, pickerAt, sliceStats, type Draft, type Layout, type PickKind, type TileInfo } from "./milty";
 import { draftableFactions, makeSlices } from "./NewDraft";
 import { SliceArt } from "./SliceArt";
 import { useBase, useDraft, useDraftApi } from "./useDraft";
 
 const POSITIONS = ["Speaker", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
-const WORMHOLE: Record<string, string> = { ALPHA: "α", BETA: "β", GAMMA: "γ", DELTA: "δ", EPSILON: "ε" };
-const SKIP: Record<string, string> = { red: "R", blue: "B", green: "G", yellow: "Y" };
 type View = "slice" | "faction" | "position" | "map";
 const VIEWS: { value: View; label: string }[] = [{ value: "slice", label: "Slices" }, { value: "faction", label: "Factions" }, { value: "position", label: "Positions" }, { value: "map", label: "Map" }];
 type Sheet = { kind: "me" } | { kind: PickKind; value: number | string };
@@ -203,7 +203,7 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
             <span><small>You</small><b>{me !== undefined ? nameOf(me) : "Watching"}</b></span>
           </button>
         </header>
-        <DraftStrip names={d.order.map(nameOf)} you={me !== undefined ? d.order.indexOf(me) : undefined} rows={snakeRows(d.order, d.picks, short)} />
+        <DraftStrip names={d.order.map(nameOf)} you={me !== undefined ? d.order.indexOf(me) : undefined} rows={snakeRows(n, 3, d.picks.length, (i) => short(d.picks[i]!))} />
 
         <main className={cx(draftStyles.wide, draftStyles.run)}>
           <div className={draftStyles.stage}>
@@ -423,15 +423,6 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
 // "slice, a faction or a position"
 const oneOf = (kinds: PickKind[]) => kinds.join(", a ").replace(/, a ([^,]*)$/, " or a $1");
 
-function badges(st: ReturnType<typeof sliceStats>, spell = false) {
-  return [
-    st.skips.map((s) => SKIP[s] ?? s).join("") + (spell && st.skips.length ? ` skip${st.skips.length > 1 ? "s" : ""}` : ""),
-    st.legendary ? "★".repeat(st.legendary) : "",
-    st.wormholes.map((x) => WORMHOLE[x] ?? x).join(""),
-    st.anomalies ? `${st.anomalies} anomal${st.anomalies > 1 ? "ies" : "y"}` : "",
-  ].filter(Boolean).join(" · ") || "No skips or wormholes";
-}
-
 function PickSheet({ d, sheet, w, acting, owner, nameOf, fname, pending, close, pick, art, docked }: {
   d: Draft; sheet: { kind: PickKind; value: number | string }; w: Layout; acting: Optional<number>; owner: Optional<number>;
   nameOf: (p: Optional<number>) => string; fname: (f: string) => string; pending: boolean; close: () => void; pick: () => void;
@@ -491,20 +482,13 @@ function mapSoFar(d: Draft, w: Layout) {
   return { seated, withSlices, factionAt, mapString };
 }
 
-// `homes` puts a label on each home system. The map is centred in its square and its tiles are placed in
-// percent of it, so the labels use the same sums as GameMap (tilePercentage, HEX_RATIO).
+// `homes` puts a label on each home system.
 function Board({ d, w, className, homes }: { d: Draft; w: Layout; className?: string; homes?: (player: number) => React.ReactNode }) {
   const { seated, factionAt, mapString } = mapSoFar(d, w);
-  const places = spiral(mapString.split(" ").length);
-  const tile = 98 / (2 * Math.max(...places.map((c) => distance(c, [0, 0, 0]))) + 1);
   return (
     <div className={cx(styles.board, className)}><div className={styles.boardInner} style={{ cursor: "default" }}>
       <GameMap mapString={mapString} mapStyle={w.style} factions={factionAt.map((f) => (f ? { id: f as FactionId } : {}))} expansions={d.expansions as Expansion[]} hideLegend hideFracture />
-      {homes ? (
-        <ul className={draftStyles.homes} aria-label="Homes">
-          {seated.map((p, pos) => { const at = toPixel(places[w.homes[pos]!]!, tile * (2 / Math.sqrt(3)) / 2); return p >= 0 ? <li key={pos} style={{ left: `${50 + at.x}%`, top: `${50 + at.y}%` }}>{homes(p)}</li> : null; })}
-        </ul>
-      ) : null}
+      {homes ? <HomeNames places={mapString.split(" ").length} homes={w.homes} label={(seat) => (seated[seat]! >= 0 ? homes(seated[seat]!) : null)} /> : null}
     </div></div>
   );
 }

@@ -3,9 +3,8 @@
 // never out of sight. The Twilight's Fall draft uses the same board.
 import { cx, kit } from "../ui/kit";
 import styles from "./draft.module.scss";
-import type { Pick as DraftPick } from "./milty";
 
-export interface StripCell { text: string; state?: "up" | "next" | "later" } // later: `text` is the pick's number
+export interface StripCell { text: string; state?: "up" | "next" | "later" | "waiting" } // later: `text` is the pick's number
 export interface StripRow { label: string; back?: boolean; arrow?: boolean; now?: boolean; cells: StripCell[] }
 
 export function DraftStrip({ names, you, rows }: { names: string[]; you?: number; rows: StripRow[] }) {
@@ -33,16 +32,19 @@ export function DraftStrip({ names, you, rows }: { names: string[]; you?: number
   );
 }
 
-// The snake, three picks each: in even rounds the board fills right to left (the same rule as pickerAt).
-export function snakeRows(order: number[], picks: DraftPick[], says: (p: DraftPick) => string): StripRow[] {
-  const n = order.length, up = picks.length;
-  return [0, 1, 2].map((r) => {
+// One pick's place on the board: what was taken, who's up, who's next, or its number.
+export const cell = (i: number, made: number, took: () => string): StripCell =>
+  i < made ? { text: took() } : i === made ? { text: "Picking", state: "up" } : i === made + 1 ? { text: "Next", state: "next" } : { text: String(i + 1), state: "later" };
+
+// The snake: in even rounds the board fills right to left (the same rule as pickerAt). `made` picks are in; `says` names one.
+export function snakeRows(n: number, rounds: number, made: number, says: (pick: number) => string): StripRow[] {
+  return Array.from({ length: rounds }, (_, r) => {
     const back = r % 2 === 1;
     return {
-      label: `Round ${r + 1}`, arrow: true, back, now: up < n * 3 && Math.floor(up / n) === r,
-      cells: order.map((_, k) => {
+      label: `Round ${r + 1}`, arrow: true, back, now: made < n * rounds && Math.floor(made / n) === r,
+      cells: Array.from({ length: n }, (_, k) => {
         const i = r * n + (back ? n - 1 - k : k);
-        return i < up ? { text: says(picks[i]!) } : i === up ? { text: "Picking", state: "up" } : i === up + 1 ? { text: "Next", state: "next" } : { text: String(i + 1), state: "later" };
+        return cell(i, made, () => says(i));
       }),
     };
   });
