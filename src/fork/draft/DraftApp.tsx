@@ -199,7 +199,7 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
         <header className={styles.top}>
           <div className={styles.phase}><span className={styles.phaseName}>Milty draft</span><span className={styles.round}>Code <b className={kit.num}>{d.id}</b></span></div>
           <div className={styles.turn} />
-          <button className={styles.seatBtn} onClick={() => { opener.current = null; setSheet({ kind: "me" }); }} aria-label="Change who you are">
+          <button className={styles.seatBtn} onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "me" }); }} aria-label="Change who you are">
             <span><small>You</small><b>{me !== undefined ? nameOf(me) : "Watching"}</b></span>
           </button>
         </header>
