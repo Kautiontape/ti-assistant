@@ -10,3 +10,21 @@
   .factionName { display: inline-flex; align-items: center; gap: 8px; }
   .problems { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
 }
+
+// ---------- Desktop (kit's WIDE, 1180px and up): a stage and a rail ----------
+// Only pages that render their desktop layout carry .desk, so nothing here
+// reaches a phone. The text is a step larger than the kit's desktop size,
+// unless this device has a size of its own.
+.desk:not([data-text]) { --fs: 16px; }
+.desk {
+  main.wide {
+    width: 100%; max-width: 1320px; margin: 0 auto; padding: 28px 24px 40px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px 32px; align-items: start;
+  }
+  // The new-draft form: short, so it sits a little down the page, and its two cards line up under the heading.
+  main.form { max-width: 1060px; padding-top: 9vh; > .heading { grid-column: 1 / -1; } }
+  .heading { margin: 0; font-size: calc(var(--fs) * 1.45); line-height: 1.2; }
+  section.roomy { padding: 24px; gap: 22px; }
+  section.quietCard { padding: 18px; }
+  .names { display: grid; gap: 10px; }
+}
