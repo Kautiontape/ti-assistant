@@ -7,6 +7,7 @@ import "server-only";
 import type { DocumentData, DocumentReference, Transaction } from "firebase-admin/firestore";
 import { createIntl } from "react-intl";
 import { buildObjectives } from "../../data/GameData";
+import { TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { getHandler } from "../../util/api/gameLog";
 import { ORPHANS } from "../actions/registry";
 import { hasTarget } from "../actions/target";
@@ -67,6 +68,34 @@ async function combatOpen(t: Transaction, gameRef: DocumentReference<DocumentDat
     last = newest.docs[0]?.data() as ActionLogEntry<GameUpdateData> | undefined;
   }
   return last?.data.action === "START_COMBAT";
+}
+
+// Whether a save would change nothing in the game and only add a log line saying it was done. Two phones take the
+// same thing back (an attachment off, a technology unpurged): the first also removes the line of what it takes
+// back, so the second finds no line that says the same; but the game is already as it wants it. Its line would
+// be wrong, and undoing it would do the thing again. Asked only of a phone that is behind (`seq`): one that has
+// seen everything and saves something that changes nothing is saved as before.
+// Not a no-op: a save that takes a log line away or rewrites one, one that only ever writes the log (a card
+// played), and anything this can't work out.
+const blank = (v: unknown) => v === undefined || v === null || v === "DELETE" || (typeof v === "object" && !Object.keys(v as object).length);
+function changesNothing(gameData: StoredGameData, data: GameUpdateData): boolean {
+  try {
+    const handler = getHandler(gameData, data);
+    if (!handler) return false;
+    for (const entry of (gameData.actionLog ?? []) as ActionLogEntry<GameUpdateData>[]) { // as the route walks this turn's log
+      const does = handler.getActionLogAction(entry);
+      if (does && does !== "IGNORE") return false;
+      if (TURN_BOUNDARIES.includes(entry.data.action)) break;
+    }
+    const writes = Object.entries(handler.getUpdates()).filter(([path]) => path !== "state.paused" && path !== "sequenceNum");
+    return writes.length > 0 && writes.every(([path, value]) => {
+      if (value === "INCREMENT") return false;
+      const now = path.split(".").reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], gameData); // as the update itself reads the path
+      return blank(value) ? blank(now) : eventKey(now) === eventKey(value);
+    });
+  } catch {
+    return false;
+  }
 }
 
 // The newest entries of the whole log, for a save that may have been made already: a slow save can land after the
@@ -182,6 +211,8 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   if (ex.same !== undefined && (ex.seq ?? 0) !== (gameData.sequenceNum ?? 0)) {
     // The game was saved since this phone's screen, and one of those saves says exactly what this one says.
     if (unseenSame(turn, data, ex.same)) throw new ForkConflict("that was just saved from another phone");
+    // Or it was done another way (taken back twice): this save would change nothing and only log that it did.
+    if (changesNothing(gameData, data)) throw new ForkConflict("that is already done");
   }
   if (ex.newest !== undefined) {
     const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(1));
