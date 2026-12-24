@@ -92,7 +92,7 @@ function Live({ d }: { d: TfDraft }) {
   useEffect(() => setPeek(undefined), [step?.id, peekDone]);
   // First time on a phone: ask who's holding it. Once, so "just watching" is an answer.
   const running = !!step, asked = useRef(false);
-  useEffect(() => { if (meLoaded && me === undefined && running && !asked.current) { asked.current = true; setSheet((x) => x ?? { kind: "me" }); } }, [meLoaded, me, running]);
+  useEffect(() => { if (!meLoaded || asked.current) return; asked.current = true; if (me === undefined && running) setSheet((x) => x ?? { kind: "me" }); }, [meLoaded, me, running]);
   // This phone's own seat: claimed once it's chosen, and on load by a phone that chose before seats had keys.
   const claimedFor = useRef<Optional<number>>(undefined);
   useEffect(() => {

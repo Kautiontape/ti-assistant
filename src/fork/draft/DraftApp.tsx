@@ -104,7 +104,7 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
 
   // First time on a phone: ask who's holding it (once the stored answer has loaded). Once, so "just watching" is an answer.
   const asked = useRef(false);
-  useEffect(() => { if (meLoaded && me === undefined && !done && !asked.current) { asked.current = true; setSheet((s) => s ?? { kind: "me" }); } }, [meLoaded, me, done]);
+  useEffect(() => { if (!meLoaded || asked.current) return; asked.current = true; if (me === undefined && !done) setSheet((s) => s ?? { kind: "me" }); }, [meLoaded, me, done]);
 
   // On a desktop a slice, faction or position opens in the rail; when it closes, the focus goes back to the card
   // it was opened from. (The sheet's own way back is the first card opened, since it stays while others are looked at.)
