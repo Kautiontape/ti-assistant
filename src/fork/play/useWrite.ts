@@ -13,6 +13,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
+import { splicePicks } from "../actions/splicePicks";
 import { turnShown } from "../actions/turnStart";
 import { updateGameData } from "../../util/api/handler";
 import { getOppositeHandler } from "../../util/api/opposite";
@@ -60,6 +61,8 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>) {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
+  // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
+  const since = () => (state.phase === "ACTION" ? turn : [...getCurrentTurnLogEntries(log)].reverse());
   switch (e.action) {
     case "ADVANCE_PHASE":
       return { phase: state.phase, round: state.round };
@@ -77,12 +80,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "CAST_VOTES":
     case "PLAY_RIDER": {
       // The faction's vote (or the rider) as this phone shows it; another phone's newer one refuses this write.
-      // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
-      const since: ActionLog = [];
-      if (state.phase === "ACTION") { for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; since.push(x); } }
-      else since.push(...getCurrentTurnLogEntries(log).reverse());
       const ev = e.event as { faction?: string; rider?: string };
-      const now = since.find((x) => x.data.action === e.action && (e.action === "CAST_VOTES"
+      const now = since().find((x) => x.data.action === e.action && (e.action === "CAST_VOTES"
         ? (x.data.event as { faction?: string }).faction === ev.faction : (x.data.event as { rider?: string }).rider === ev.rider));
       return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null };
     }
@@ -91,6 +90,18 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       return { phase: state.phase, round: state.round };
     case "PLAY_COMPONENT":
       return { noComponent: true };
+    case "SWAP_MAP_TILES": {
+      // "Take back" sends a swap too: each names the swap the phone showed, or none.
+      const now = since().find((x) => x.data.action === e.action);
+      return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null };
+    }
+    case "CHOOSE_EDICT":
+      return { phase: state.phase, round: state.round, noEdict: true };
+    case "GAIN_TF_CARD":
+    case "ADD_TECH": {
+      const picks = splicePicks(since(), e);
+      return picks === undefined ? undefined : { picks };
+    }
     case "START_COMBAT":
       return { noCombat: true };
     case "END_COMBAT":
@@ -108,6 +119,10 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
 
 // How long the same tap counts as a retry of the one that got no answer, not as a new one.
 const RETRY_MS = 60_000;
+// A connection that is up but dead never answers: give up on a save, or on a look at the server's log, after this
+// long (a save gets the time the server needs to retry a busy game). "Saving" shows once a save is slow.
+const SAVE_MS = 20_000, LOOK_MS = 5_000, SLOW_MS = 2_500;
+const NEWEST = 10; // how many of the server's newest entries a save or an undo looks at
 
 // Upstream's useDataUpdate (src/util/api/dataUpdate.ts), but a refused write
 // says why: the server's 409 (src/fork/server/guard.ts) names what changed.
@@ -119,7 +134,7 @@ function useCheckedUpdate() {
     const gameTime: number = databaseFns.getValue("timers.game") ?? 0;
     const gameId = databaseFns.getValue("gameId");
     if (!gameId || databaseFns.getValue("viewOnly")) return { ok: false };
-    const sent = fetch(`/api/${gameId}/dataUpdate`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ ...data, timestamp: now, gameTime }) });
+    const sent = fetch(`/api/${gameId}/dataUpdate`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ ...data, timestamp: now, gameTime }), signal: AbortSignal.timeout(SAVE_MS) });
     try {
       databaseFns.update((stored) => {
         const handler = getHandler(stored, data);
@@ -233,12 +248,14 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     busy.current = true;
     saving.current = key;
     setPending(true);
+    const slow = setTimeout(() => show({ text: `Saving: ${label}…`, waiting: true }), SLOW_MS);
     try {
       return await save(events, label, key, as, opened, inTurn);
     } catch {
       show({ text: `Not saved: ${label}. Something went wrong on this phone; check the screen and try again.`, tone: "error" });
       return false;
     } finally {
+      clearTimeout(slow);
       finish();
     }
   }
@@ -254,14 +271,23 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       try {
         const there = (await serverNewest()).filter((e) => actorOf(e)?.id === half.id).length;
         if (there) { from = Math.min(events.length, Math.max(half.done, there)); id = half.id; }
-      } catch { /* can't check: start again; expect still guards the turn-flow steps */ }
+      } catch {
+        // Can't check, so it isn't sent: it might be saved twice.
+        partial.current = half;
+        show({ text: `Not saved: ${label}. This phone can't reach the game; check the connection and tap it again.`, tone: "error" });
+        return false;
+      }
     }
     const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
     let ok = true;
     let conflict: Optional<string>;
     let done = from;
+    let replaced = false; // a vote that stood before this one
+    // A tie-break or hidden agenda sent with a resolve belongs to that agenda, and is refused with it.
+    const resolve = events.find((e) => e.action === "RESOLVE_AGENDA");
     for (const event of events.slice(from)) {
-      const own = expectFor(event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards);
+      const own = expectFor(resolve && (event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA") ? resolve : event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards);
+      replaced ||= event.action === "CAST_VOTES" && !!own?.prior;
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
       if (!res.ok) { ok = false; conflict = res.conflict; break; }
@@ -270,9 +296,13 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     if (ok) {
       // Some writes cancel an earlier entry instead of adding one (taking back a
       // tech or an objective scored this turn, "Back to the game"). Offer Undo only
-      // if the server's newest action is this one.
-      let undoable = true;
-      try { undoable = groupKey(newestGroup(await serverNewest())) === actor.id; } catch { /* offline: keep Undo; it re-checks */ }
+      // if the server's newest action is this one, whole: with another phone's save in the middle Undo would take
+      // back half of it, and a move (Support for the Throne, a changed vote) replaced an entry Undo can't bring back.
+      let undoable = !replaced;
+      try {
+        const group = newestGroup(await serverNewest());
+        undoable &&= groupKey(group) === actor.id && group.length >= Math.min(events.length, NEWEST);
+      } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
       show({ text: label, as: table ? undefined : actor.as, undo: undoable });
       setSavedFor({ as: actor.as });
@@ -305,7 +335,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     return (await serverNewestWithTimes()).entries;
   }
   async function serverNewestWithTimes() {
-    const snap = await getDocsFromServer(query(collection(DBConnection.get(), "games", gameId, "actionLog"), orderBy("timestampMillis", "desc"), limit(10)));
+    const look = getDocsFromServer(query(collection(DBConnection.get(), "games", gameId, "actionLog"), orderBy("timestampMillis", "desc"), limit(NEWEST)));
+    const snap = await Promise.race([look, new Promise<never>((_, no) => setTimeout(() => no(new Error("no answer")), LOOK_MS))]);
     const fresh = snap.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>);
     // Prefer the store's copies, which other helpers (whose turn it was) know;
     // `times` keeps the server's own times, which a store copy may not have.
@@ -325,8 +356,9 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     try {
       let group: ActionLog;
       let times: number[];
+      let newest: Awaited<ReturnType<typeof serverNewestWithTimes>>;
       try {
-        const newest = await serverNewestWithTimes();
+        newest = await serverNewestWithTimes();
         group = newestGroup(newest.entries);
         times = newest.times;
       } catch {
@@ -348,7 +380,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
         }
       }
       if (target === lastId.current) lastId.current = undefined;
-      show({ text: `Undid: ${describe(group)}` });
+      const rest = !!actorOf(group[0]!)?.id && newest.entries.slice(group.length).some((e) => actorOf(e)?.id === target);
+      show({ text: `Undid: ${describe(group)}${rest ? ". The rest of that tap is still saved, under someone else's change; it's in the Log" : ""}` });
     } finally {
       finish();
     }
