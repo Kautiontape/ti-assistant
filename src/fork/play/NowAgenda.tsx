@@ -360,7 +360,7 @@ export function AgendaSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kin
               <p className={kit.sub}>{ctx.short(sheet.faction)} can't vote on this agenda.</p>
               {d.agenda ? <Button onClick={() => setAllowed(sheet.faction)}>Let them vote anyway</Button> : null}
             </div>
-            {d.agenda ? <p className={kit.sub}>For when the app has it wrong: Xxcha's commander lets Nekro vote, or a rider or Political Secret was recorded by mistake.</p> : null}
+            {d.agenda ? <p className={kit.sub}>For when the app has it wrong: Xxcha's commander lets Nekro vote, or a rider, Political Secret or Public Execution was recorded by mistake.</p> : null}
           </>
         )}
       </KitSheet>
