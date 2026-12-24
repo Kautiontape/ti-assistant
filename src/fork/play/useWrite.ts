@@ -119,6 +119,7 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
 
 // How long the same tap counts as a retry of the one that got no answer, not as a new one.
 const RETRY_MS = 60_000;
+const NEWEST = 10; // how many of the server's newest entries a save or an undo looks at
 
 // Upstream's useDataUpdate (src/util/api/dataUpdate.ts), but a refused write
 // says why: the server's 409 (src/fork/server/guard.ts) names what changed.
@@ -269,10 +270,12 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     let ok = true;
     let conflict: Optional<string>;
     let done = from;
+    let replaced = false; // a vote that stood before this one
     // A tie-break or hidden agenda sent with a resolve belongs to that agenda, and is refused with it.
     const resolve = events.find((e) => e.action === "RESOLVE_AGENDA");
     for (const event of events.slice(from)) {
       const own = expectFor(resolve && (event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA") ? resolve : event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards);
+      replaced ||= event.action === "CAST_VOTES" && !!own?.prior;
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
       if (!res.ok) { ok = false; conflict = res.conflict; break; }
@@ -281,9 +284,13 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     if (ok) {
       // Some writes cancel an earlier entry instead of adding one (taking back a
       // tech or an objective scored this turn, "Back to the game"). Offer Undo only
-      // if the server's newest action is this one.
-      let undoable = true;
-      try { undoable = groupKey(newestGroup(await serverNewest())) === actor.id; } catch { /* offline: keep Undo; it re-checks */ }
+      // if the server's newest action is this one, whole: with another phone's save in the middle Undo would take
+      // back half of it, and a move (Support for the Throne, a changed vote) replaced an entry Undo can't bring back.
+      let undoable = !replaced;
+      try {
+        const group = newestGroup(await serverNewest());
+        undoable &&= groupKey(group) === actor.id && group.length >= Math.min(events.length, NEWEST);
+      } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
       show({ text: actor.as && !table ? `${label} (you helped)` : label, undo: undoable });
       return true;
@@ -315,7 +322,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     return (await serverNewestWithTimes()).entries;
   }
   async function serverNewestWithTimes() {
-    const snap = await getDocsFromServer(query(collection(DBConnection.get(), "games", gameId, "actionLog"), orderBy("timestampMillis", "desc"), limit(10)));
+    const snap = await getDocsFromServer(query(collection(DBConnection.get(), "games", gameId, "actionLog"), orderBy("timestampMillis", "desc"), limit(NEWEST)));
     const fresh = snap.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>);
     // Prefer the store's copies, which other helpers (whose turn it was) know;
     // `times` keeps the server's own times, which a store copy may not have.
@@ -335,8 +342,9 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     try {
       let group: ActionLog;
       let times: number[];
+      let newest: Awaited<ReturnType<typeof serverNewestWithTimes>>;
       try {
-        const newest = await serverNewestWithTimes();
+        newest = await serverNewestWithTimes();
         group = newestGroup(newest.entries);
         times = newest.times;
       } catch {
@@ -358,7 +366,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
         }
       }
       if (target === lastId.current) lastId.current = undefined;
-      show({ text: `Undid: ${describe(group)}` });
+      const rest = !!actorOf(group[0]!)?.id && newest.entries.slice(group.length).some((e) => actorOf(e)?.id === target);
+      show({ text: `Undid: ${describe(group)}${rest ? ". The rest of that tap is still saved, under someone else's change; it's in the Log" : ""}` });
     } finally {
       finish();
     }
