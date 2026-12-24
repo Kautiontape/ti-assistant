@@ -17,8 +17,12 @@ export const inGame = (factions: string[], f: string): string => {
   const o = otherSide(f);
   return o && !factions.includes(f) && factions.includes(o) ? o : f;
 };
-// The name now in the game for a seat stored as `kept`.
-export const playedAs = (seats: Record<string, unknown>, factions: string[], kept: string): string => {
-  const now = inGame(factions, kept);
-  return keptAs(seats, now) === kept ? now : kept;
+// Every name a seat's things may be stored under: both sides, unless the other is a seat of its own. (Before only
+// a set-up seat could be written to, a message could reach the Obsidian while the seat was set up as the Firmament.)
+export const namesOf = (seats: Record<string, unknown>, f: string): string[] => {
+  const o = otherSide(f);
+  return o && !(seats[f] && seats[o]) ? [f, o] : [f];
 };
+// The name now in the game for a stored one.
+export const playedAs = (seats: Record<string, unknown>, factions: string[], kept: string): string =>
+  namesOf(seats, kept).length > 1 ? inGame(factions, kept) : kept;

@@ -5,7 +5,7 @@ import "server-only";
 import { FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { DM_LIMITS, dmsOpen, nextAt, pairId, pairOf, roomFor, type Line, type Msg } from "../dms/model";
-import { keptAs, playedAs } from "../notes/sides";
+import { keptAs, namesOf, playedAs } from "../notes/sides";
 import type { GamePrivate } from "./private";
 
 type Stored = { gameId: string; a: string; b: string; msgs: Msg[] };
@@ -57,10 +57,13 @@ export async function gameInfo(gameId: string): Promise<GameInfo | undefined> {
   return { factions, seats, claimed: Object.keys(seats).map((f) => playedAs(seats, factions, f)), over: s.ended, open: s.open, deleteAt: s.game.get("deleteAt") as Timestamp | undefined };
 }
 
-// Everything this seat (the name it is stored under) has sent or received (one read per other seat).
+// Everything this seat (the name it is stored under) has sent or received (one read per other
+// seat, or per name when a seat has two).
 export async function readSeat(gameId: string, me: string, game: Names): Promise<Line[]> {
   const db = await getFirestoreAdmin();
-  const refs = game.factions.map((f) => keptAs(game.seats, f)).filter((f) => f !== me).map((o) => db.collection("forkMessages").doc(pairId(gameId, me, o)));
+  const mine = namesOf(game.seats, me);
+  const others = game.factions.flatMap((f) => namesOf(game.seats, f)).filter((f) => !mine.includes(f));
+  const refs = others.flatMap((o) => mine.map((m) => db.collection("forkMessages").doc(pairId(gameId, m, o))));
   if (!refs.length) return [];
   return (await db.getAll(...refs)).flatMap((s) => (s.exists ? linesOf(s.data() as Stored, game) : []));
 }
