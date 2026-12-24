@@ -8,7 +8,8 @@ import { DatabaseFnsContext } from "../../context/contexts";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
-import { SFTT } from "./logic";
+import { useRelics } from "../../context/dataHooks";
+import { secretsWarning, SFTT } from "./logic";
 import type { Ctx } from "./ui";
 import { Button, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
 
@@ -178,6 +179,7 @@ function Secrets({ who, all, ctx, back }: { who: FactionId; all: Objective[]; ct
   const [q, setQ] = useState("");
   const [ask, setAsk] = useState<Optional<{ x: Objective; score: boolean }>>();
   const scored = all.filter((x) => x.type === "SECRET" && (x.scorers ?? []).includes(who));
+  const full = secretsWarning(useObjectives(), useRelics(), who, short(who));
   const left = all.filter((x) => x.type === "SECRET" && !(x.scorers ?? []).length && (!q || x.name.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.name.localeCompare(b.name));
   const go = async () => {
     if (!ask) return;
@@ -189,6 +191,7 @@ function Secrets({ who, all, ctx, back }: { who: FactionId; all: Objective[]; ct
     <>
       {ask ? (
         <>
+          {ask.score && full ? <p className={kit.sub} role="note">{full}</p> : null}
           <p className={kit.confirm}>{ask.score ? `${short(who)} scores the secret ${ask.x.name}?` : `${short(who)} loses the points from ${ask.x.name}?`}</p>
           <Button kind="primary" block disabled={w.pending} onClick={go}>Confirm</Button>
           <Button block onClick={() => setAsk(undefined)}>Never mind</Button>
@@ -200,6 +203,7 @@ function Secrets({ who, all, ctx, back }: { who: FactionId; all: Objective[]; ct
         </Rows>
       ) : <p className={kit.sub}>{short(who)} hasn't scored a secret.</p>}
       <p className={kit.label}>Score a secret for {short(who)}</p>
+      {full ? <p className={kit.sub} role="note">{full}</p> : null}
       <input className={kit.search} type="search" placeholder="Find a secret" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a secret" />
       <Rows label="Unscored secrets">
         {left.slice(0, 60).map((x) => <RowAction key={x.id} verb="Score" disabled={w.pending} title={x.name} detail={x.description} onClick={() => setAsk({ x, score: true })} />)}
