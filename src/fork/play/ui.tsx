@@ -97,6 +97,9 @@ export type Ctx = {
   tracks: (s: AppSection) => boolean;
 };
 
+// Set once this phone has been asked whose it is in this game (not "play-seat-…", which the start page lists).
+export const askedKey = (gameId: string) => `play-asked-${gameId}`;
+
 // Clocks and times render only in the browser: the server's clock and time zone differ.
 export function useNow(ms = 1000) {
   const [now, setNow] = useState<Optional<number>>();
