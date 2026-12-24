@@ -64,10 +64,17 @@ export function burialSitesTarget(d: AgendaData): Optional<FactionId> {
   return t && t !== "None" ? (t as FactionId) : undefined;
 }
 
+// Upstream adds planets' resources to Xxcha's votes while their hero is unlocked:
+// Codex III's Xxekir Grom. Thunder's Edge replaces that hero with an action, so
+// with it upstream is asked without the hero (planetTotals.ts leaves it out too).
+function votingLeaders(d: AgendaData) {
+  return d.options.expansions.includes("THUNDERS EDGE") ? { ...d.leaders, "Xxekir Grom": undefined } : d.leaders;
+}
+
 function upstreamRemaining(d: AgendaData, ctx: Ctx, id: FactionId) {
   const state = { ...d.state, ancientBurialSites: burialSitesTarget(d) };
   return computeRemainingVotes(id, ctx.factions, d.planets, d.attachments, d.agendas, d.options, state,
-    getCurrentPhasePreviousLogEntries(d.actionLog), d.leaders, d.techs);
+    getCurrentPhasePreviousLogEntries(d.actionLog), votingLeaders(d), d.techs);
 }
 
 export function available(d: AgendaData, ctx: Ctx, id: FactionId) {
