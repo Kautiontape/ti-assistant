@@ -98,7 +98,15 @@ export default function RestorePage({ gameId }: { gameId: string }) {
   const missing = game?.exists === false;
   const cut = game?.restoring;
   const cutTo = cut && moments.find((x) => x.name === cut.to);
-  const newer = (m: Moment) => moments.filter((x) => x.kind === "save" && x.name > m.name).length + (info?.behind ? 1 : 0);
+  // What putting `m` back takes away, by the log: quick saves share a copy, so the copies since don't tell. "About",
+  // because an Undo since takes an entry off too.
+  const lost = (m: Moment) => {
+    const now = game?.entries, then = m.entries;
+    if (m.name === moments[0]?.name && !info?.behind && (now === undefined || now === then)) return "Nothing was entered after that moment.";
+    if (now === undefined || then === undefined || now === then) return "Everything entered after that moment will be gone from the game.";
+    if (now < then) return `The game has ${now} log entries now and had ${then} then: what is missing comes back, and anything entered since will be gone.`;
+    return `Everything entered after that moment (about ${now - then} ${now - then === 1 ? "change" : "changes"}) will be gone from the game.`;
+  };
   const status = !info ? "Looking for this game's copies…"
     : info.game === null ? "The database isn't answering, so the game can't be restored right now. The table sheet below still works."
     : missing ? "This game isn't in the database. Restoring a moment rebuilds it, with its seats, notes and messages."
@@ -167,7 +175,7 @@ export default function RestorePage({ gameId }: { gameId: string }) {
           </p>
           {asking.damaged ? <p role="alert"><b>This moment looks damaged:</b> it has {asking.entries} log entries, far fewer than the ones before it. Pick one from before that, unless this is the one you want.</p> : null}
           {missing ? <p>Its seats, notes and messages come back too, as they were last copied.</p>
-            : <p>{newer(asking) === 0 ? "Nothing was entered after that moment." : `Everything entered after that moment (${newer(asking)} ${newer(asking) === 1 ? "change" : "changes"}) will be gone from the game.`} Seats, notes and messages stay as they are.</p>}
+            : <p>{lost(asking)} Seats, notes and messages stay as they are.</p>}
           {missing ? null : <p className={kit.sub}>You can undo this: the game as it is now is kept, and shows at the top of the list as “Before a restore”.</p>}
           <label style={{ display: "grid", gap: 4 }}>
             <span className={kit.sub}>Who is doing this? (It is written in the game.)</span>

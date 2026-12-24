@@ -257,7 +257,7 @@ export type RestoreInfo = {
   storage: boolean; // this server has a bucket at all
   bucket: boolean; // and it answered just now
   db: boolean; // the database answered just now
-  game: { exists: boolean; round?: number; phase?: string; updatedAt?: number; restoring?: Restoring; underway?: boolean; restored?: Restored } | null; // null: the database didn't answer; underway: this server is doing that restore right now
+  game: { exists: boolean; round?: number; phase?: string; entries?: number; updatedAt?: number; restoring?: Restoring; underway?: boolean; restored?: Restored } | null; // null: the database didn't answer; underway: this server is doing that restore right now
   copies: CopyStatus; // this server's own record of its copying
   behind: boolean; // the game has changed since the newest copy
   moments: Moment[]; // newest first
@@ -266,14 +266,17 @@ export type RestoreInfo = {
 export async function restoreInfo(gameId: string): Promise<RestoreInfo> {
   const game = (async () => {
     const db = await getFirestoreAdmin();
-    return within(DB_MS, "the database", db.collection("games").doc(gameId).get());
+    const ref = db.collection("games").doc(gameId);
+    const [g, log] = await within(DB_MS, "the database", Promise.all([ref.get(), ref.collection("actionLog").count().get()]));
+    return { g, entries: log.data().count };
   })().catch((e) => { console.log(`restore: ${gameId}: the database didn't answer`, String(e?.message ?? e)); return undefined; });
   const list = storageReady() ? listMoments(gameId).catch((e) => { console.log(`restore: ${gameId}: the bucket didn't answer`, String(e?.message ?? e)); return undefined; }) : Promise.resolve(undefined);
-  const [g, moments] = await Promise.all([game, list]);
+  const [live, moments] = await Promise.all([game, list]);
+  const g = live?.g;
   const state = (g?.get("state") ?? {}) as { round?: number; phase?: string; forkRestore?: Restoring; forkRestored?: Restored };
   return {
     gameId, storage: storageReady(), bucket: !!moments, db: !!g,
-    game: g ? { exists: g.exists, ...(g.exists ? { round: state.round, phase: state.phase, updatedAt: g.updateTime?.toMillis(), ...(state.forkRestore?.running ? { restoring: state.forkRestore, underway: running.has(gameId) } : {}), ...(state.forkRestored ? { restored: state.forkRestored } : {}) } : {}) } : null,
+    game: g ? { exists: g.exists, ...(g.exists ? { round: state.round, phase: state.phase, entries: live!.entries, updatedAt: g.updateTime?.toMillis(), ...(state.forkRestore?.running ? { restoring: state.forkRestore, underway: running.has(gameId) } : {}), ...(state.forkRestored ? { restored: state.forkRestored } : {}) } : {}) } : null,
     copies: (({ error: _text, ...rest }) => rest)(copyStatus(gameId)), // the storage client's own words stay in the server's log
     behind: !!g?.exists && !!moments && !state.forkRestore?.running && (moments[0]?.name ?? "") < nameOf(g),
     moments: moments ?? [],
