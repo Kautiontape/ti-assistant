@@ -46,7 +46,7 @@ export async function endState(gameId: string): Promise<EndState | undefined> {
 export async function gameInfo(gameId: string) {
   const s = await endState(gameId);
   if (!s) return;
-  return { factions: Object.keys(s.game.get("factions") ?? {}), over: s.ended, open: s.open, deleteAt: s.game.get("deleteAt") as Timestamp | undefined };
+  return { factions: Object.keys(s.game.get("factions") ?? {}), claimed: Object.keys(s.priv.seats ?? {}), over: s.ended, open: s.open, deleteAt: s.game.get("deleteAt") as Timestamp | undefined };
 }
 
 // Everything this seat has sent or received (one read per other seat).
@@ -66,12 +66,17 @@ export async function readAll(gameId: string): Promise<Line[]> {
 
 export type SendResult = { ok: true; line: Line } | { ok: false; status: number; error: string };
 
+// Sends to a seat only once a phone has set it up: whoever sets a free seat up
+// reads its messages, so one sent before that could be read by anyone. Checked in
+// the same transaction, so a seat given up meanwhile can't be left with a message.
 export async function sendMessage(gameId: string, from: string, to: string, text: string, deleteAt?: Timestamp): Promise<SendResult> {
   const db = await getFirestoreAdmin();
-  const ref = db.collection("forkMessages").doc(pairId(gameId, from, to));
+  const ref = db.collection("forkMessages").doc(pairId(gameId, from, to)), priv = db.collection("forkPrivate").doc(gameId);
   const [a, b] = pairOf(from, to);
   return db.runTransaction<SendResult>(async (tx) => {
-    const cur = ((await tx.get(ref)).data() as Stored | undefined)?.msgs ?? [];
+    const [convo, seats] = await Promise.all([tx.get(ref), tx.get(priv)]);
+    if (!((seats.data() ?? {}) as GamePrivate).seats?.[to]) return { ok: false, status: 409, error: `${to} hasn't set up their seat yet, so whoever sets it up first could read this. Ask them to open the game on their phone and set up their seat, then send it.` };
+    const cur = (convo.data() as Stored | undefined)?.msgs ?? [];
     if (!roomFor(cur, text)) return { ok: false, status: 413, error: `This conversation is full (${DM_LIMITS.messages} messages).` };
     const m: Msg = { f: from, t: text, at: nextAt(cur) };
     tx.set(ref, { gameId, a, b, msgs: [...cur, m], ...(deleteAt ? { deleteAt } : {}) });

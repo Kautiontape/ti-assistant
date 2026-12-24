@@ -2,7 +2,8 @@
 // Direct messages between two seats: a list of the other players, a thread with
 // each, and after the game a view of everyone's. Private to the two seats until
 // the game ends (seat key, app/api/fork/messages); never in the game, the log or
-// the replay. Nothing here limits what anyone can do in the game.
+// the replay. Nothing here limits what anyone can do in the game. A seat nobody
+// has set up can't be written to: whoever sets it up first would read it.
 import { useEffect, useRef, useState } from "react";
 import type { Ctx } from "../play/ui";
 import { SeatPanel } from "../notes/SeatPanel";
@@ -43,6 +44,8 @@ export function MessagesSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
   return <SeatMessages close={close} ctx={ctx} seat={seat} />;
 }
 
+const notSetUp = (dm: ReturnType<typeof useMessages>, other: string) => !!dm.claimed && !dm.claimed.includes(other);
+
 type View = { kind: "list" } | { kind: "thread"; other: FactionId } | { kind: "all" };
 
 function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat: FactionId }) {
@@ -71,7 +74,7 @@ function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat:
                 return (
                   <RowLink key={o} onClick={() => setView({ kind: "thread", other: o })} label={n ? `${short(o)}, ${n} new` : short(o)}
                     title={<Chip faction={o} factions={factions} short={short} />}
-                    detail={last ? `${last.from === seat ? "You: " : ""}${last.text.slice(0, 60)}` : dm.loaded ? "No messages yet" : "Loading…"}
+                    detail={last ? `${last.from === seat ? "You: " : ""}${last.text.slice(0, 60)}` : !dm.ended && notSetUp(dm, o) ? "Hasn't set up their seat yet" : dm.loaded ? "No messages yet" : "Loading…"}
                     end={n ? <Tag tone="now">{n} new</Tag> : undefined} />
                 );
               })}
@@ -117,7 +120,9 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
         )) : <p className={kit.sub}>{dm.loaded ? "No messages yet." : "Loading…"}</p>}
         <div ref={end} />
       </div>
-      {dm.over || ended ? null : (
+      {dm.over || ended ? null : notSetUp(dm, other) ? (
+        <p className={kit.confirm} role="status">{short(other)} hasn&apos;t set up their seat yet, so you can&apos;t write to them: whoever sets it up first could read it. Ask them to open this game on their phone, pick their seat and tap &ldquo;Set up {short(other)} on this phone&rdquo;.</p>
+      ) : (
         <>
           <label className={kit.label} htmlFor="dm-text">Message {short(other)}</label>
           <textarea id="dm-text" className={styles.text} value={text} maxLength={DM_LIMITS.text} placeholder="A deal, a warning, a secret…"

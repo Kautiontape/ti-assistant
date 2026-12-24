@@ -116,8 +116,12 @@ someone is allowed, and the owner is whoever set the seat up).
 One-to-one messages between two seats. There is no table channel and no group chat: players
 talk over the table in public, and only secrets go to a DM.
 
-- **Who can send:** a phone with a seat key, to any other seat in the game (even one nobody
-  has claimed yet; they see it when they take the seat). The sender is the seat the key opens,
+- **Who can send:** a phone with a seat key, to any other seat in the game that a phone has
+  set up. A free seat can be set up by anyone with the game code, and whoever does reads its
+  messages, so a message to one is refused (409, checked in the send's transaction) and the
+  sheet says so instead of offering a box: the player opens the game, picks their seat and
+  taps "Set up X on this phone". (Until December 2026 such a message was accepted and waited
+  for whoever took the seat.) The sender is the seat the key opens,
   never anything in the URL or body. Up to 1000 characters a message, 20 messages a minute
   per seat and game (in memory, like the PIN limit), 300 messages or 120,000 characters per
   conversation. No sending once the game is over.
@@ -126,7 +130,7 @@ talk over the table in public, and only secrets go to a DM.
   under Firestore's 1 MB limit. Like `forkNotes`, `firestore.rules` has no rule for it, and
   `deleteAt` is copied from the game; `setup-ttl.sh` turns on its TTL policy (**run it once**).
 - `GET`/`POST /api/fork/messages/<gameId>`: GET returns the caller's own conversations (one
-  read per other seat); POST `{to, text}` sends. No key, or a key that opens no seat, is a 403.
+  read per other seat) and `claimed`, the seats that are set up; POST `{to, text}` sends. No key, or a key that opens no seat, is a 403.
 - **Live updates:** phones can't listen to server-only documents, so they poll: every 6 s
   while the Messages sheet is open, every 30 s otherwise (the unread count on the Table tab),
   not at all while the page is hidden. What a phone has read is kept in localStorage

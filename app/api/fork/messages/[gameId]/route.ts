@@ -9,7 +9,8 @@ import { validGameId } from "../../../../../src/fork/server/storage";
 // is the seat the X-Seat-Key opens, never anything in the URL or body.
 // GET: my conversations; once the messages are open (the game has stayed over
 // for DM_OPEN_GRACE_MS, endState), every conversation, to any phone with a seat
-// key for this game. "over" in the answer means that. POST {to, text}: send (not after the end).
+// key for this game. "over" in the answer means that; "claimed" is which seats are set up. POST {to, text}:
+// send, only to a seat that is set up (409 otherwise), and not after the end.
 const no = { "Cache-Control": "no-store" };
 const err = (error: string, status: number) => NextResponse.json({ error }, { status, headers: no });
 const limiter = new SendLimiter();
@@ -22,7 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ gameId: 
   const game = await gameInfo(gameId);
   if (!game) return err("There's no such game.", 404);
   const lines = game.open ? await readAll(gameId) : await readSeat(gameId, faction, game.factions);
-  return NextResponse.json({ faction, over: game.open, lines }, { headers: no });
+  return NextResponse.json({ faction, over: game.open, claimed: game.claimed, lines }, { headers: no });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ gameId: string }> }) {

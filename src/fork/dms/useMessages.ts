@@ -18,7 +18,8 @@ const readSeen = (gameId: string, seat: string): Seen => {
 };
 const url = (gameId: string) => `/api/fork/messages/${encodeURIComponent(gameId)}`;
 
-export type DmState = { lines: Line[]; over: boolean; loaded: boolean; offline: boolean };
+// claimed: the seats that are set up, so can be written to; undefined until the server has said.
+export type DmState = { lines: Line[]; over: boolean; loaded: boolean; offline: boolean; claimed?: string[] };
 
 export function useMessages(gameId: string, seat: string | undefined, open: boolean, enabled = true) {
   const [st, setSt] = useState<DmState>({ lines: [], over: false, loaded: false, offline: false });
@@ -50,7 +51,7 @@ export function useMessages(gameId: string, seat: string | undefined, open: bool
         try {
           const r = await fetch(url(gameId), { headers: seatHeaders(gameId), cache: "no-store" });
           if (!dead) {
-            if (r.ok) { const j = await r.json(); setSt({ lines: j.lines ?? [], over: !!j.over, loaded: true, offline: false }); }
+            if (r.ok) { const j = await r.json(); setSt({ lines: j.lines ?? [], over: !!j.over, loaded: true, offline: false, claimed: Array.isArray(j.claimed) ? j.claimed : undefined }); }
             else setSt((s) => ({ ...s, loaded: true, offline: r.status >= 500 }));
           }
         } catch { if (!dead) setSt((s) => ({ ...s, loaded: true, offline: true })); }
