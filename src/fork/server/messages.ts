@@ -7,6 +7,7 @@ import { getFirestoreAdmin } from "../../util/server";
 import { DM_LIMITS, dmsOpen, nextAt, pairId, pairOf, roomFor, type Line, type Msg } from "../dms/model";
 import { keptAs, namesOf, playedAs } from "../notes/sides";
 import type { GamePrivate } from "./private";
+import { stillHolds } from "./seats";
 
 type Stored = { gameId: string; a: string; b: string; msgs: Msg[] };
 
@@ -77,15 +78,17 @@ export async function readAll(gameId: string): Promise<Line[]> {
 
 export type SendResult = { ok: true; at: number } | { ok: false; status: number; error: string };
 
-// Sends to a seat only once a phone has set it up: whoever sets a free seat up
-// reads its messages, so one sent before that could be read by anyone. Checked in
-// the same transaction, so a seat given up meanwhile can't be left with a message.
+// Sends from a seat only while the request's key opens it, and to a seat only once a
+// phone has set it up: whoever sets a free seat up reads its messages, so one sent
+// before that could be read by anyone. Both are checked in the same transaction, so a
+// seat given up meanwhile, the sender's or the receiver's, can't be left with a message.
 // `from` is the name the sender's seat is stored under, `to` the receiver's in the game.
-export async function sendMessage(gameId: string, from: string, to: string, text: string, deleteAt?: Timestamp): Promise<SendResult> {
+export async function sendMessage(req: Request, gameId: string, from: string, to: string, text: string, deleteAt?: Timestamp): Promise<SendResult> {
   const db = await getFirestoreAdmin();
-  const priv = db.collection("forkPrivate").doc(gameId);
   return db.runTransaction<SendResult>(async (tx) => {
-    const seats = ((await tx.get(priv)).data() as GamePrivate | undefined)?.seats ?? {}, other = keptAs(seats, to);
+    const seats = await stillHolds(tx, gameId, from, req);
+    if (!seats) return { ok: false, status: 403, error: "Messages belong to a seat. Pick yours first." };
+    const other = keptAs(seats, to);
     if (!seats[other]) return { ok: false, status: 409, error: `${to} hasn't set up their seat yet, so whoever sets it up first could read this. Ask them to open the game on their phone and set up their seat, then send it.` };
     const ref = db.collection("forkMessages").doc(pairId(gameId, from, other)), [a, b] = pairOf(from, other);
     const cur = ((await tx.get(ref)).data() as Stored | undefined)?.msgs ?? [];

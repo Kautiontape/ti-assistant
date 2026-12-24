@@ -42,7 +42,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ gameId:
   const to = typeof body.to === "string" ? inGame(game.factions, body.to) : "";
   if (opens(to) || !game.factions.includes(to)) return err("Who is this for?", 400);
   if (!limiter.take(`${gameId}:${kept}`)) return err("Slow down a little. Try again in a minute.", 429);
-  const r = await sendMessage(gameId, kept, to, text, game.deleteAt);
+  const r = await sendMessage(req, gameId, kept, to, text, game.deleteAt);
   if (!r.ok) return err(r.error, r.status);
   return NextResponse.json({ ok: true, line: { from: faction, to, text, at: r.at } }, { headers: no });
 }

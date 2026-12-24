@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { cleanNotes } from "../../../../../src/fork/notes/model";
 import { noteRef, savedNotes, type Saved } from "../../../../../src/fork/server/notes";
-import { seatsForRequest } from "../../../../../src/fork/server/seats";
+import { seatsForRequest, stillHolds } from "../../../../../src/fork/server/seats";
 import { validGameId } from "../../../../../src/fork/server/storage";
 import { getFirestoreAdmin } from "../../../../../src/util/server";
 
@@ -43,7 +43,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ gameId: 
   if (!game.exists) return err("There's no such game.", 404);
   const deleteAt = game.get("deleteAt") as Timestamp | undefined;
   const ref = await noteRef(gameId, kept);
-  const r = await db.runTransaction<{ savedAt: number } | { newer: Saved }>(async (tx) => {
+  const r = await db.runTransaction<{ savedAt: number } | { newer: Saved } | undefined>(async (tx) => {
+    if (!(await stillHolds(tx, gameId, kept, req))) return;
     const now = savedNotes((await tx.get(ref)).data());
     if (base !== null && base !== String(now.savedAt ?? "none")) return { newer: now };
     const savedAt = Math.max(Date.now(), (now.savedAt ?? 0) + 1); // always a new one, as it tells copies apart
@@ -51,6 +52,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ gameId: 
     tx.set(ref, { gameId, faction: kept, text: notes.text, sketches: JSON.stringify(notes.sketches), savedAt, ...(deleteAt ? { deleteAt } : {}) });
     return { savedAt };
   });
+  if (!r) return err("Notes belong to a seat. Pick yours first.", 403);
   if ("newer" in r) return NextResponse.json({ error: "These notes were saved from another phone since.", saved: r.newer }, { status: 409, headers: no });
   return NextResponse.json({ ok: true, savedAt: r.savedAt }, { headers: no });
 }
