@@ -203,6 +203,15 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
   const [bonuses, setBonuses] = useState<string[]>(played);
   const [extra, setExtra] = useState(before?.extraVotes ?? 0);
   const [showExtra, setShowExtra] = useState(played.length > 0 || extra > 0);
+  // A bonus recorded or taken back elsewhere while the form is open (Now's "Played an action card?", another
+  // phone) is followed; left as it was, casting would undo it. Not during this phone's own save, which plays them itself.
+  const [seenPlayed, setSeenPlayed] = useState(played);
+  const added = played.filter((id) => !seenPlayed.includes(id));
+  if (!w.pending && (added.length || seenPlayed.some((id) => !played.includes(id)))) {
+    setSeenPlayed(played);
+    setBonuses([...(showExtra ? bonuses : []).filter((id) => played.includes(id) || !seenPlayed.includes(id)), ...added.filter((id) => !showExtra || !bonuses.includes(id))]);
+    if (added.length && !showExtra) { setShowExtra(true); setExtra(0); }
+  }
   const offered = VOTE_BONUSES.filter((b) => played.includes(b.id) || bonusOffered(b, faction, target, d.currentTurn, { predictive: hasTech(factions[faction], d.techs["Predictive Intelligence"]), planets: d.planets }));
   const using = showExtra ? bonuses.filter((id) => offered.some((b) => b.id === id)) : [];
   const extraVotes = showExtra ? extra : 0;
