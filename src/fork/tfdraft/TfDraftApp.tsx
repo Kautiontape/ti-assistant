@@ -16,6 +16,7 @@ import draft from "../draft/draft.module.scss";
 import { cell, DraftStrip, snakeRows, type StripRow } from "../draft/DraftStrip";
 import { HomeNames } from "../draft/HomeNames";
 import { ANOMALIES, sliceStats, toPixel } from "../draft/milty";
+import { goneLine, turnGone, type Turn } from "../draft/turn";
 import { useBase } from "../draft/useDraft";
 import styles from "../play/play.module.scss";
 import { Button, Choices, cx, kit, More, RowAction, RowLink, Rows, Sheet, Swatch, Tag, rootAttrs, useDevicePrefs, DockContext, useMedia, WIDE } from "../ui/kit";
@@ -37,9 +38,9 @@ type SeatUse = "me" | "peek" | "help";
 // pin: a PIN shown once; others (from the owner's new PIN) is how many other phones are on the seat, and signOut the open "Sign out other phones" confirm.
 // claim: the question before this phone sets up a seat as its own, so a tap on the wrong name takes nobody's seat.
 type SheetState = { kind: "me"; error?: string } | { kind: "claim"; player: number } | { kind: "peek"; player: number } | { kind: "join"; player: number; then: SeatUse; error?: string } | { kind: "pin"; player: number; pin: string; others?: number; signOut?: boolean; error?: string }
-  | { kind: "replace"; player: number; step: SecretStep; value: string } | { kind: "undo"; step: SecretStep; seen: number } | { kind: "who" } | { kind: "how" } | { kind: SnakeKind; value: number | string };
+  | { kind: "replace"; player: number; step: SecretStep; value: string } | { kind: "undo"; step: SecretStep; seen: number } | { kind: "who" } | { kind: "how" } | { kind: SnakeKind; value: number | string; turn?: Turn };
 
-const isThing = (x: SheetState): x is { kind: SnakeKind; value: number | string } => x.kind === "slice" || x.kind === "seat" || x.kind === "pack" || x.kind === "king";
+const isThing = (x: SheetState): x is { kind: SnakeKind; value: number | string; turn?: Turn } => x.kind === "slice" || x.kind === "seat" || x.kind === "pack" || x.kind === "king";
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { prefs } = useDevicePrefs();
@@ -93,13 +94,27 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   const hand = acting === me ? myState : theirState;
   const kinds: View[] = ["slice", ...(d.style === "nucleus" ? ["seat" as const] : []), ...(d.packs.length ? ["pack" as const] : []), "king", "map"];
 
+  // An open panel belongs to the pick it was opened for (../draft/turn.ts), or to the first one made from it if it was opened between turns.
+  const seen = d.log.length;
+  useEffect(() => { if (acting !== undefined && !secret) setSheet((x) => (x && isThing(x) && !x.turn ? { ...x, turn: { player: acting, seen } } : x)); }, [sheet, acting, seen, secret]);
+
+  // Cards are one tap, with no panel between: when the player this screen was picking for picks on another phone, their
+  // hand must not turn into this player's own under the finger. So it says so first (beaten), until they ask for their own.
+  const [beaten, setBeaten] = useState<Optional<{ player: number; step?: string }>>();
+  const pickedHere = useRef<Optional<number>>(undefined); // who this screen itself has just picked for: no notice then, whether the update comes before or after the answer
+  const didPick = (p: number) => { pickedHere.current = p; setBeaten(undefined); };
+  useEffect(() => { if (helping !== undefined || peek !== undefined) pickedHere.current = undefined; }, [helping, peek]);
+  const passedTo = (p: Optional<number>) => { if (p !== undefined && p !== me && pickedHere.current !== p) setBeaten({ player: p, step: step?.id }); };
+  const held = beaten && !api.pending && acting === me && beaten.step === step?.id && (secret || step?.id === "home") ? beaten.player : undefined;
+  useEffect(() => setBeaten(undefined), [me]);
+
   // Helping lasts one pick; it ends when the draft moves on. Picking in secret
   // for someone else lasts until their pick is in: others picking at the same
   // time mustn't switch this phone back to its own cards.
-  useEffect(() => setHelping(undefined), [d.log.length]);
+  useEffect(() => { passedTo(helping); setHelping(undefined); }, [d.log.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (wide) setHelping(undefined); }, [wide, me]); // someone else at the screen: the hand it was helping with goes away
   const peekDone = peek !== undefined && s.ready.includes(peek);
-  useEffect(() => setPeek(undefined), [step?.id, peekDone]);
+  useEffect(() => { passedTo(peek); setPeek(undefined); }, [step?.id, peekDone]); // eslint-disable-line react-hooks/exhaustive-deps
   // First time on a phone: ask who's holding it. Once, so "just watching" is an answer.
   const running = !!step, asked = useRef(false);
   useEffect(() => { if (!meLoaded || asked.current) return; asked.current = true; if (me === undefined && running) setSheet((x) => x ?? { kind: "me" }); }, [meLoaded, me, running]);
@@ -131,10 +146,10 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
 
   const by = me !== undefined && me !== acting ? { by: me } : {};
   const forThem = me !== undefined && acting !== undefined && me !== acting ? " (you picked for them)" : "";
-  async function pick(kind: SnakeKind, value: number | string) {
-    if (acting === undefined) return;
+  async function pick(kind: SnakeKind, value: number | string, turn: Optional<Turn>) {
+    if (acting === undefined || turnGone(turn, seen, acting)) return;
     // This phone's own key goes with a pick for someone else, so the server keeps `by`.
-    const ok = await api.act({ action: "pick", seen: d.log.length, player: acting, kind, value, ...by }, `${nameOf(acting)} took ${describe(kind, value)}${forThem}`, "by" in by ? by.by : undefined);
+    const ok = await api.act({ action: "pick", seen, player: acting, kind, value, ...by }, `${nameOf(acting)} took ${describe(kind, value)}${forThem}`, "by" in by ? by.by : undefined);
     if (ok) setSheet(undefined);
   }
   // `replace`: they've picked already and this pick takes its place.
@@ -144,12 +159,14 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
     // No `by` here: this request carries their key, not this phone's, so the server couldn't keep it.
     const r = await api.act({ action: "secret", player: p, step: stepId, value, ...(replace ? { replace: true } : {}) },
       stepId.startsWith("cards") ? `${nameOf(p)} kept a card${them}` : `${nameOf(p)} picked${them}. It's shown when everyone has picked.`, p);
+    if (r && !("refused" in r)) didPick(p);
     if (r && "refused" in r) refused(r as Refused, p, () => setSheet({ kind: "replace", player: p, step: stepId, value }));
   }
   async function pickHome(value: string) {
     if (acting === undefined) return;
     const p = acting;
     const r = await api.act({ action: "home", seen: d.log.length, player: p, value }, `${nameOf(p)} takes the ${fname(value)} home system${forThem}`, p);
+    if (r && !("refused" in r)) didPick(p);
     if (r && "refused" in r) refused(r as Refused, p);
   }
   function refused(r: Refused, p: number, staged?: () => void) {
@@ -459,7 +476,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
     return (
       <>
         {acting !== undefined ? <p className={kit.sub}>{secret ? secretSub(secret) : "That faction's home system is yours. The other card sets your starting units."}</p> : null}
-        {acting === undefined ? null : h && "choose" in h ? (
+        {acting === undefined ? null : held !== undefined ? <section className={cx(kit.card, draft.quietCard)} aria-label="Already picked">{heldNote(held)}</section> : h && "choose" in h ? (
           <div className={cx(draft.cards, draft.three)} role="group" aria-label={`${nameOf(acting)}'s cards`}>
             {h.choose.map((c) => (
               <button key={c} className={cx(styles.slice, draft.big, draft.crest)} data-open={h.staged === c || undefined} disabled={api.pending} onClick={() => onPick(c, !!h.staged && h.staged !== c)}>
@@ -652,9 +669,14 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
         <p className={kit.eyebrow}><span>{acting === me ? "Your turn" : `${nameOf(acting)}'s turn`}</span></p>
         <h2 className={kit.title}>Pick a home system</h2>
         <p className={kit.sub}>Show one of your two cards; that faction&apos;s home system is yours. The other card sets your starting units.</p>
-        {cardRows(hand, acting, "Use", pickHome, true)}
+        {held !== undefined ? heldNote(held) : cardRows(hand, acting, "Use", pickHome, true)}
       </section>
     );
+  }
+
+  // Who this screen was picking for has picked on another phone; this player's own cards wait for a tap.
+  function heldNote(p: number) {
+    return <><p className={kit.confirm} role="status">{nameOf(p)} has already picked.</p><Button block className={wide ? draft.own : undefined} onClick={() => setBeaten(undefined)}>Show your cards</Button></>;
   }
 
   function secretSub(stepId: SecretStep) {
@@ -677,7 +699,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
             <p className={kit.eyebrow}><span>{acting === me ? "Your pick" : `${nameOf(acting)}'s pick`}</span><span>In secret</span></p>
             <h2 className={kit.title}>{title}</h2>
             <p className={kit.sub}>{sub}</p>
-            {cardRows(hand, acting, stepId.startsWith("cards") ? "Keep" : "Pick", (c, replacing) => (replacing && acting !== undefined && acting !== me ? setSheet({ kind: "replace", player: acting, step: stepId, value: c }) : pickSecret(stepId, c, replacing)), stepId === "home")}
+            {held !== undefined ? heldNote(held) : cardRows(hand, acting, stepId.startsWith("cards") ? "Keep" : "Pick", (c, replacing) => (replacing && acting !== undefined && acting !== me ? setSheet({ kind: "replace", player: acting, step: stepId, value: c }) : pickSecret(stepId, c, replacing)), stepId === "home")}
           </>
         ) : (
           <>
@@ -784,15 +806,16 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
     return `Centre systems in front: ${st.optimal.resources} / ${st.optimal.influence} optimal`;
   }
 
-  function pickSheet(sh: { kind: SnakeKind; value: number | string }) {
-    const { kind, value } = sh;
+  function pickSheet(sh: { kind: SnakeKind; value: number | string; turn?: Turn }) {
+    const { kind, value, turn } = sh;
     const owner = took(kind, value);
     const can = acting !== undefined && owner === undefined && holding(d.log, acting, kind) === undefined && ((step?.type === "snake" && step.kinds.includes(kind)) || (step?.id === "kings" && kind === "king"));
     const title = kind === "slice" ? `Slice ${Number(value) + 1}` : kind === "seat" ? SEATS[Number(value)]! : kind === "pack" ? `Pack ${Number(value) + 1}` : fname(String(value));
     const sentence = acting === undefined ? "" : kind === "king" ? `${nameOf(acting)} plays ${fname(String(value))}?` : `${nameOf(acting)} takes ${title}?`;
     const tiles = kind === "slice" ? d.slices[Number(value)]! : [];
     const ask = owner !== undefined ? <p className={kit.sub}>{nameOf(owner)} has this.</p>
-      : can ? (<><p className={kit.confirm}>{sentence}</p><Button kind="primary" size="tall" block disabled={api.pending} onClick={() => pick(kind, value)}>Take it</Button></>)
+      : turn && turnGone(turn, seen, acting) ? <p className={kit.sub}>{goneLine(turn, seen, me, nameOf)}</p>
+      : can ? (<><p className={kit.confirm}>{sentence}</p><Button kind="primary" size="tall" block disabled={api.pending} onClick={() => pick(kind, value, turn)}>Take it</Button></>)
       : null;
     return (
       <Sheet title={title} close={() => setSheet(undefined)} dock={wide}>
