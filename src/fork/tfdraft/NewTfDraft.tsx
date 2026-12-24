@@ -126,7 +126,7 @@ export default function NewTfDraft() {
   const vpField = <Choices label="Victory points" value={String(vp)} onChange={(v) => setVp(Number(v))} options={[10, 14].map((v) => ({ value: String(v), label: `${v} points` }))} />;
   const orderFields = (
     <>
-      <Switch label="Keep the players' order" detail="Snake in the order above instead of a random one" checked={keepOrder} onChange={setKeepOrder} />
+      <Switch label="Keep the players' order" detail={wide ? "Snake in the order the names are in, not a random one" : "Snake in the order above instead of a random one"} checked={keepOrder} onChange={setKeepOrder} />
       <input className={kit.search} placeholder="Seed (optional)" value={seed} onChange={(e) => setSeed(e.target.value)} aria-label="Seed" />
     </>
   );

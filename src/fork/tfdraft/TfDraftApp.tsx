@@ -119,6 +119,8 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
     if (wide && !finished && wasFinished.current) setView((v) => (v === "map" ? "slice" : v));
     wasFinished.current = finished;
   }, [wide, finished]);
+  const made = !!d.gameId;
+  useEffect(() => { if (wide && made) setSheet((x) => (x && isThing(x) ? undefined : x)); }, [wide, made]); // and to "Open the game"
   // On a desktop: the Kings show when it's time to choose one, and closing what's open in the rail gives the focus back to its card.
   const choosingKing = step?.id === "kings";
   useEffect(() => { if (wide && choosingKing) setView("king"); }, [wide, choosingKing]);
@@ -217,6 +219,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   const took = (kind: SnakeKind, value: number | string): Optional<number> => { const e = d.log.find((x) => x.kind === kind && "value" in x && x.value === value); return e && "player" in e ? e.player : undefined; };
   const last = d.log.at(-1);
   const preset = presetOf(d.rules);
+  const rulesName = preset === "rulebook" ? "Rulebook" : preset === "tidraft" ? "tidraft" : "Mixed rules";
   // An undo that takes back a reveal lets whoever picks again do it knowing
   // everyone's picks, so it asks first. The phone's own key goes with it, so
   // the draft records who undid it.
@@ -231,6 +234,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
           const p = v === "watching" ? undefined : Number(v);
           if (p !== undefined && p !== me && !d.gameId && !hasKey(p)) return setSheet({ kind: "claim", player: p });
           setMe(p); setPeek(undefined); setSheet(undefined);
+          if (wide) setHelping(undefined);
         }}
         options={[...d.players.map((_, p) => ({ value: String(p), label: nameOf(p) })), { value: "watching", label: "Nobody: just watching" }]} />
       {me !== undefined && !d.gameId && !hasKey(me) ? <Button block disabled={seatBusy} onClick={() => takeSeat(me, "me")}>Use {nameOf(me)}&apos;s seat on this phone</Button> : null}
@@ -326,7 +330,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
         <div className={styles.col}>
           {myCardsCard()}
           <section className={kit.card} aria-label="Players">
-            <p className={kit.eyebrow}><span>{s.speaker !== undefined ? "Seats, speaker first" : "Snake order"}</span><span>{preset === "rulebook" ? "Rulebook" : preset === "tidraft" ? "tidraft" : "Mixed rules"}</span></p>
+            <p className={kit.eyebrow}><span>{s.speaker !== undefined ? "Seats, speaker first" : "Snake order"}</span><span>{rulesName}</span></p>
             {everyone()}
             {last && !d.gameId ? (
               // Not off while `creating`: the server refuses then, and it alone knows when that has run out.
@@ -356,12 +360,13 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
     const rows = stripRows();
     // Tabs where there's something to choose from; the other steps have one thing to show.
     const tabs = step?.type === "snake" || choosingKing || (!step && !ended);
-    const emptyMap = d.style !== "nucleus" && s.speaker === undefined; // nothing on it but Mecatol Rex, until priority sets the seats
+    const waitsForSeats = d.style !== "nucleus" && s.speaker === undefined; // slices go on when priority sets the seats
+    const emptyMap = waitsForSeats && !d.fixed.length; // nothing on it but Mecatol Rex
     const mapOnStage = tabs ? view === "map" : ended || (step?.type === "turns" && acting === undefined);
     return (
       <div className={cx(kit.root, styles.root, draft.desk, draft.live)} style={{ "--rows": rows.length } as React.CSSProperties} {...rootAttrs(prefs)} data-log={d.log.length}>
         <header className={styles.top}>
-          <div className={styles.phase}><span className={styles.phaseName}>Twilight&apos;s Fall draft</span><span className={styles.round}>Code <b className={kit.num}>{d.id}</b></span></div>
+          <div className={styles.phase}><span className={styles.phaseName}>Twilight&apos;s Fall draft</span><span className={styles.round}>Code <b className={kit.num}>{d.id}</b> · {STYLE_NAMES[d.style]} · {rulesName}</span></div>
           <div className={styles.turn} />
           <button className={styles.seatBtn} onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "me" }); }} aria-label="Change who you are">
             <span><small>You</small><b>{me !== undefined ? nameOf(me) : "Watching"}</b></span>
@@ -372,7 +377,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
         <main className={cx(draft.wide, draft.run)}>
           <div className={cx(draft.stage, tabs && kinds.length > 4 && draft.stacked)}>
             {ended ? null : <div className={draft.stageHead}>{stageTitle()}{tabs ? <Choices label="Show" hideLabel value={view} onChange={setView} options={kinds.map((v) => ({ value: v, label: TABS[v] }))} /> : null}</div>}
-            {mapOnStage ? <>{emptyMap ? <p className={kit.sub}>Slices go on the map when priority sets the seats.</p> : null}{board(cx(draft.stageMap, ended && draft.whole), ended)}</> : tabs ? cards() : hands()}
+            {mapOnStage ? <>{waitsForSeats ? <p className={kit.sub}>Slices go on the map when priority sets the seats.</p> : null}{board(cx(draft.stageMap, ended && draft.whole), ended)}</> : tabs ? cards() : hands()}
           </div>
           <aside className={cx(draft.rail, !step && draft.tight)} aria-label="Details">
             {thing ? <DockContext.Provider value={true}>{pickSheet(thing)}</DockContext.Provider> : (
@@ -381,7 +386,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
                 {last && !d.gameId ? (
                   <section className={cx(kit.card, draft.quietCard, draft.lastPick)} aria-label="Last pick">
                     <p className={kit.eyebrow}><span>Last pick</span></p>
-                    <p className={kit.confirm}>{undoLabel().replace(/^t/, "T")}</p>
+                    <p className={kit.confirm}>{undoLabel().replace(/^the /, "The ")}</p>
                     <Button size="small" disabled={api.pending} onClick={() => (undoReveals ? setSheet({ kind: "undo", step: undoReveals, seen: d.log.length }) : undo(d.log.length))}>Undo</Button>
                   </section>
                 ) : null}
@@ -396,7 +401,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
                 <div className={draft.own}>
                   {ended ? <Button kind="quiet" onClick={() => setView("slice")}>Slices and Kings</Button> : null}
                   <Button kind="quiet" onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "who" }); }}>What everyone has</Button>
-                  {step ? <Button kind="quiet" onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "how" }); }}>How this draft runs</Button> : null}
+                  {!ended ? <Button kind="quiet" onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "how" }); }}>How this draft runs</Button> : null}
                 </div>
               </>
             )}
@@ -465,7 +470,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
               </button>
             ))}
           </div>
-        ) : <section className={cx(kit.card, draft.quietCard)} aria-label="Your cards">{cardRows(h, acting, verb, onPick, home)}</section>}
+        ) : <section className={cx(kit.card, draft.quietCard)} aria-label={`${nameOf(acting)}'s cards`}>{cardRows(h, acting, verb, onPick, home)}</section>}
         {secret ? (
           <section className={cx(kit.card, draft.quietCard)} aria-label="Waiting for">
             <p className={kit.sub}>{waiting.length ? `Waiting for ${waiting.map(nameOf).join(", ")}. It's all shown when everyone has picked.` : acting !== undefined && !s.ready.includes(acting) ? `Waiting for ${nameOf(acting)}.` : "Everyone has picked."}</p>
