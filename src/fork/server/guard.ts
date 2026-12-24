@@ -57,6 +57,10 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   // hasn't followed) would create it: a player with points and no technologies breaks every phone.
   const who = (data as { event?: { faction?: unknown } }).event?.faction;
   if (typeof who === "string" && who !== "None" && data.action !== "SELECT_FACTION" && !gameData.factions[who as FactionId]) throw new ForkConflict(`${who} isn't in this game any more`);
+  // Ending a game that is over would store "END" as the phase to go back to.
+  const over = gameData.state.phase === "END";
+  if (data.action === "END_GAME" && over) throw new ForkConflict("the game is already over");
+  if (data.action === "CONTINUE_GAME" && !over) throw new ForkConflict("the game is already going on again");
   const ex = (data as { expect?: Expect }).expect;
   if (!ex) return;
   const s = gameData.state;
