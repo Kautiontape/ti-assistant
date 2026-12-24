@@ -94,8 +94,9 @@ export function GameSettingsSheet({ close, ctx }: { close: () => void; ctx: Ctx 
   const db = use(DatabaseFnsContext);
   const colours: FactionColor[] = db.getBaseValue("colors") ?? [];
   const target = options["victory-points"] ?? 10;
-  const [vpPick, setVpPick] = useState<number>(); // until it's touched, the game's own number, whichever phone set it
-  const vp = vpPick ?? target;
+  // A pick counts only against the number it was made from: once the game's own changes, from any phone, that shows.
+  const [vpPick, setVpPick] = useState<{ from: number; to: number }>();
+  const vp = vpPick?.from === target ? vpPick.to : target;
   const [who, setWho] = useState<FactionId>();
   const [name, setName] = useState("");
   const [colour, setColour] = useState<FactionColor>();
@@ -111,18 +112,13 @@ export function GameSettingsSheet({ close, ctx }: { close: () => void; ctx: Ctx 
     catch { ctx.w.setToast({ id: Date.now(), text: "Not saved. Check the connection and try again.", tone: "error" }); }
     setBusy(false);
   };
-  const savePoints = async () => {
-    const res = await changeOption(gameId, "victory-points", vp);
-    if (res !== undefined) setVpPick(undefined);
-    return res;
-  };
   return (
     <KitSheet title="Game settings" close={close}>
       <div className={kit.section}>
         <p className={kit.label}>Points to win</p>
-        <Stepper value={vp} min={1} max={40} less="One point fewer" more="One point more" onChange={setVpPick} />
+        <Stepper value={vp} min={1} max={40} less="One point fewer" more="One point more" onChange={(to) => setVpPick({ from: target, to })} />
         {vp !== target ? (
-          <Button kind="primary" block disabled={busy} onClick={() => run(savePoints, `The game is now to ${vp} points.`)}>Play to {vp} points</Button>
+          <Button kind="primary" block disabled={busy} onClick={() => run(() => changeOption(gameId, "victory-points", vp), `The game is now to ${vp} points.`)}>Play to {vp} points</Button>
         ) : null}
       </div>
       <div className={kit.section}>
