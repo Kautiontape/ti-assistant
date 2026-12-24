@@ -66,6 +66,17 @@
   div.stageMap { max-width: none; width: min(100%, 100vh - var(--under) - 78px); overflow: visible; }
   @media (max-width: 1399px) { div.stageMap { width: min(100%, 100vh - var(--under) - 132px); } }
 
+  // The finished draft: nothing but the map, with everyone's name on their home.
+  div.stageMap.whole { width: min(100%, 100vh - var(--under) - 20px); }
+  .homes {
+    list-style: none; margin: 0; padding: 0;
+    li {
+      position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; padding: 2px 10px; border-radius: 8px;
+      background: color-mix(in oklch, var(--bg) 88%, transparent); font-size: calc(var(--fs) * 0.8); line-height: 1.25; white-space: nowrap;
+    }
+    b { font-size: var(--fs); }
+  }
+
   // Details only: what's open, or the last pick and the map so far.
   .rail {
     position: sticky; top: var(--under); max-height: calc(100vh - var(--under) - 16px); overflow: auto; overscroll-behavior: contain;

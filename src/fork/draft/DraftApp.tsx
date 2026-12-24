@@ -15,7 +15,7 @@ import { MapCodes } from "../play/MapCodes";
 import draftStyles from "./draft.module.scss";
 import { DraftStrip, snakeRows } from "./DraftStrip";
 import { layoutFor } from "./layout";
-import { buildMapString, drawFactions, holdings, newSeed, pickerAt, sliceStats, type Draft, type Layout, type PickKind, type TileInfo } from "./milty";
+import { buildMapString, distance, drawFactions, holdings, newSeed, pickerAt, sliceStats, spiral, toPixel, type Draft, type Layout, type PickKind, type TileInfo } from "./milty";
 import { draftableFactions, makeSlices } from "./NewDraft";
 import { SliceArt } from "./SliceArt";
 import { useBase, useDraft, useDraftApi } from "./useDraft";
@@ -80,6 +80,9 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
   const [me, setMe, meLoaded] = useMe(d.id);
   const [helping, setHelping] = useState<Optional<number>>();
   const [view, setView] = useState<View>("slice");
+  // On a desktop the finished draft is the map, until someone asks for the slices and factions; an undone pick goes back to them.
+  const over = d.picks.length === d.players.length * 3;
+  useEffect(() => { if (wide) setView((v) => (over ? "map" : v === "map" ? "slice" : v)); }, [wide, over]);
   const [sheet, setSheet] = useState<Optional<Sheet>>();
   // The start's answer: the game was made, but the Discord choice made with the draft didn't save.
   const [discordLost, setDiscordLost] = useState(false);
@@ -183,6 +186,7 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
   if (wide) {
     const short = (p: { kind: PickKind; value: number | string }) => (p.kind === "position" ? POSITIONS[Number(p.value)]! : describe(p.kind, p.value));
     const helpingOut = acting !== undefined && acting !== me;
+    const ended = done && view === "map";
     const owner = (p: Optional<number>) => (p !== undefined ? <Tag tone="done">{nameOf(p)}</Tag> : null);
     return (
       <div className={cx(kit.root, styles.root, draftStyles.desk, draftStyles.live)} {...rootAttrs(prefs)}>
@@ -198,16 +202,16 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
 
         <main className={cx(draftStyles.wide, draftStyles.run)}>
           <div className={draftStyles.stage}>
-            <div className={draftStyles.stageHead}>
+            {ended ? null : <div className={draftStyles.stageHead}>
               <div className={kit.line}>
                 <h1 className={draftStyles.heading}>
-                  {done ? "Everyone has picked" : acting === undefined ? `${nameOf(up)} is picking` : `${acting === me ? "Your" : `${nameOf(acting)}'s`} pick: ${oneOf(need)}`}
+                  {done ? "What everyone took" : acting === undefined ? `${nameOf(up)} is picking` : `${acting === me ? "Your" : `${nameOf(acting)}'s`} pick: ${oneOf(need)}`}
                 </h1>
                 {helpingOut ? <Button kind="quiet" onClick={() => setHelping(undefined)}>Stop</Button>
                   : !done && acting === undefined ? <Button forOther size="small" onClick={() => setHelping(up)}>Pick for {nameOf(up)}</Button> : null}
               </div>
               <Choices label="Show" hideLabel value={view} onChange={setView} options={VIEWS} />
-            </div>
+            </div>}
             {view === "slice" ? (
               <>
                 <div className={draftStyles.cards} role="group" aria-label="Slices">
@@ -245,7 +249,7 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
                   </button>
                 ))}
               </div>
-            ) : <Board d={d} w={w} className={draftStyles.stageMap} />}
+            ) : <Board d={d} w={w} className={cx(draftStyles.stageMap, ended && draftStyles.whole)} homes={ended ? (p) => <><b>{nameOf(p)}</b>{fname(holdings(d.picks, p).faction!)}</> : undefined} />}
           </div>
 
           <aside className={draftStyles.rail} aria-label="Details">
@@ -265,7 +269,11 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
                     <Button block disabled={api.pending} onClick={reroll}>{d.customSlices ? "New factions" : "New slices and factions"}</Button>
                   </section>
                 ) : null}
-                {view !== "map" ? (
+                {done ? (
+                  <section className={cx(kit.card, draftStyles.quietCard)} aria-label="Map codes"><Codes d={d} w={w} fname={fname} nameOf={nameOf} /></section>
+                ) : null}
+                {ended ? <Button kind="quiet" className={draftStyles.own} onClick={() => setView("slice")}>See the slices and factions</Button> : null}
+                {view !== "map" && !done ? (
                   <section className={cx(kit.card, draftStyles.quietCard)} aria-label="Map so far">
                     <p className={kit.eyebrow}><span>Map so far</span></p>
                     <Board d={d} w={w} />
@@ -477,23 +485,38 @@ function mapSoFar(d: Draft, w: Layout) {
   return { seated, withSlices, factionAt, mapString };
 }
 
-function Board({ d, w, className }: { d: Draft; w: Layout; className?: string }) {
-  const { factionAt, mapString } = mapSoFar(d, w);
+// `homes` puts a label on each home system. The map is centred in its square and its tiles are placed in
+// percent of it, so the labels use the same sums as GameMap (tilePercentage, HEX_RATIO).
+function Board({ d, w, className, homes }: { d: Draft; w: Layout; className?: string; homes?: (player: number) => React.ReactNode }) {
+  const { seated, factionAt, mapString } = mapSoFar(d, w);
+  const places = spiral(mapString.split(" ").length);
+  const tile = 98 / (2 * Math.max(...places.map((c) => distance(c, [0, 0, 0]))) + 1);
   return (
     <div className={cx(styles.board, className)}><div className={styles.boardInner} style={{ cursor: "default" }}>
       <GameMap mapString={mapString} mapStyle={w.style} factions={factionAt.map((f) => (f ? { id: f as FactionId } : {}))} expansions={d.expansions as Expansion[]} hideLegend hideFracture />
+      {homes ? (
+        <ul className={draftStyles.homes} aria-label="Homes">
+          {seated.map((p, pos) => { const at = toPixel(places[w.homes[pos]!]!, tile * (2 / Math.sqrt(3)) / 2); return p >= 0 ? <li key={pos} style={{ left: `${50 + at.x}%`, top: `${50 + at.y}%` }}>{homes(p)}</li> : null; })}
+        </ul>
+      ) : null}
     </div></div>
   );
 }
 
+// For a finished draft: the tiles to pull and the TTS string.
+function Codes({ d, w, fname, nameOf }: { d: Draft; w: Layout; fname: (f: string) => string; nameOf: (p: Optional<number>) => string }) {
+  const { seated, withSlices, factionAt } = mapSoFar(d, w);
+  return <MapCodes mapString={withSlices} expansions={d.expansions} homes={seated.map((p, pos) => ({ number: getFactionSystemNumber({ id: factionAt[pos] as FactionId }), keleres: factionAt[pos] === "Council Keleres", who: `${fname(factionAt[pos]!)} (${nameOf(p)})` }))} />;
+}
+
 function MapPreview({ d, w, fname, nameOf }: { d: Draft; w: Layout; fname: (f: string) => string; nameOf: (p: Optional<number>) => string }) {
   const n = d.players.length;
-  const { seated, withSlices, factionAt } = mapSoFar(d, w);
+  const { seated } = mapSoFar(d, w);
   return (
     <section className={kit.card} aria-label="Map">
       <p className={kit.eyebrow}><span>Map so far</span><span>Speaker at the top{n === 4 ? " right" : ""}</span></p>
       <Board d={d} w={w} />
-      {d.picks.length === n * 3 ? <MapCodes mapString={withSlices} expansions={d.expansions} homes={seated.map((p, pos) => ({ number: getFactionSystemNumber({ id: factionAt[pos] as FactionId }), keleres: factionAt[pos] === "Council Keleres", who: `${fname(factionAt[pos]!)} (${nameOf(p)})` }))} /> : null}
+      {d.picks.length === n * 3 ? <Codes d={d} w={w} fname={fname} nameOf={nameOf} /> : null}
       <ul className={styles.list}>
         {seated.map((p, pos) => (
           <li key={pos}><b className={kit.grow}>{POSITIONS[pos]}</b><span className={kit.sub}>{p >= 0 ? [nameOf(p), holdings(d.picks, p).faction ? fname(holdings(d.picks, p).faction!) : null, holdings(d.picks, p).slice !== undefined ? `Slice ${holdings(d.picks, p).slice! + 1}` : null].filter(Boolean).join(" · ") : "Open"}</span></li>
