@@ -60,7 +60,7 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 
 // What the phone saw when it was tapped, for the writes two phones tend to make
 // together (the server refuses a write whose game has moved on).
-function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>) {
+function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, sent: GameUpdateData[]) {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
   // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
@@ -109,8 +109,12 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "END_COMBAT":
       return { openCombat: true };
     case "SCORE_OBJECTIVE":
-    case "UNSCORE_OBJECTIVE":
-      return { scored: timesScored(objectives[e.event.objective], e.event) };
+    case "UNSCORE_OBJECTIVE": {
+      // Less the ones this tap has just taken back itself: a Support for the Throne moved to the player who already has it.
+      const { objective, faction, key } = e.event;
+      const mine = sent.filter((x) => x.action === "UNSCORE_OBJECTIVE" && x.event.objective === objective && x.event.faction === faction && x.event.key === key);
+      return { scored: timesScored(objectives[objective], e.event) - mine.length };
+    }
     case "SWAP_STRATEGY_CARDS":
       // The same swap from two phones would swap the cards back.
       return { holders: Object.fromEntries([e.event.cardOne, e.event.cardTwo].map((id) => [id, cards[id]?.faction ?? "None"])) };
@@ -291,7 +295,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     // A tie-break or hidden agenda sent with a resolve belongs to that agenda, and is refused with it.
     const resolve = events.find((e) => e.action === "RESOLVE_AGENDA");
     for (const event of events.slice(from)) {
-      const own = expectFor(resolve && (event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA") ? resolve : event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives);
+      const own = expectFor(resolve && (event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA") ? resolve : event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, events.slice(from, done));
       replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
