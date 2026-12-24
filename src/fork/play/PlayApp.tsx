@@ -135,7 +135,7 @@ export default function PlayApp() {
       if (asked !== "again" && (asked || state.phase === "END" || localStorage.getItem(`play-seat-${gameId}`) || localStorage.getItem("play-always-actions") === "1")) return;
       localStorage.setItem(askedKey(gameId), "1");
     } catch { return; }
-    setOpened((o) => o ?? { sheet: { kind: "seat" } });
+    setOpened((o) => o ?? { sheet: { kind: "seat" }, phase: `${state.phase}:${state.round}` });
   }, [gameId]);
   const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }));
   // A sheet that acts in one phase (reveal, vote, pass…) closes when the phase or round ends,
