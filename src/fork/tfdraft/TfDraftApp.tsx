@@ -90,8 +90,9 @@ function Live({ d }: { d: TfDraft }) {
   useEffect(() => setHelping(undefined), [d.log.length]);
   const peekDone = peek !== undefined && s.ready.includes(peek);
   useEffect(() => setPeek(undefined), [step?.id, peekDone]);
-  const running = !!step; // step is a new object on every render: depending on it would reopen the sheet each time it's closed
-  useEffect(() => { if (meLoaded && me === undefined && running) setSheet((x) => x ?? { kind: "me" }); }, [meLoaded, me, running]);
+  // First time on a phone: ask who's holding it. Once, so "just watching" is an answer.
+  const running = !!step, asked = useRef(false);
+  useEffect(() => { if (meLoaded && me === undefined && running && !asked.current) { asked.current = true; setSheet((x) => x ?? { kind: "me" }); } }, [meLoaded, me, running]);
   // This phone's own seat: claimed once it's chosen, and on load by a phone that chose before seats had keys.
   const claimedFor = useRef<Optional<number>>(undefined);
   useEffect(() => {

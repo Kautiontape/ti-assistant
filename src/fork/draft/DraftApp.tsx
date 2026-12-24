@@ -81,8 +81,12 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
   const [helping, setHelping] = useState<Optional<number>>();
   const [view, setView] = useState<View>("slice");
   // On a desktop the finished draft is the map, until someone asks for the slices and factions; an undone pick goes back to them.
-  const over = d.picks.length === d.players.length * 3;
-  useEffect(() => { if (wide) setView((v) => (over ? "map" : v === "map" ? "slice" : v)); }, [wide, over]);
+  const over = d.picks.length === d.players.length * 3, wasOver = useRef(false);
+  useEffect(() => {
+    if (wide && over) { setView("map"); setSheet((s) => (s?.kind === "me" ? s : undefined)); } // whatever was open gives way to "Create the game"
+    else if (wide && wasOver.current) setView((v) => (v === "map" ? "slice" : v));
+    wasOver.current = over;
+  }, [wide, over]);
   const [sheet, setSheet] = useState<Optional<Sheet>>();
   // The start's answer: the game was made, but the Discord choice made with the draft didn't save.
   const [discordLost, setDiscordLost] = useState(false);
@@ -98,8 +102,9 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
   // Helping is for one pick: it ends when the pick count moves.
   useEffect(() => setHelping(undefined), [d.picks.length]);
 
-  // First time on a phone: ask who's holding it (once the stored answer has loaded).
-  useEffect(() => { if (meLoaded && me === undefined && !done) setSheet((s) => s ?? { kind: "me" }); }, [meLoaded, me, done]);
+  // First time on a phone: ask who's holding it (once the stored answer has loaded). Once, so "just watching" is an answer.
+  const asked = useRef(false);
+  useEffect(() => { if (meLoaded && me === undefined && !done && !asked.current) { asked.current = true; setSheet((s) => s ?? { kind: "me" }); } }, [meLoaded, me, done]);
 
   // On a desktop a slice, faction or position opens in the rail; when it closes, the focus goes back to the card
   // it was opened from. (The sheet's own way back is the first card opened, since it stays while others are looked at.)
@@ -194,7 +199,7 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
         <header className={styles.top}>
           <div className={styles.phase}><span className={styles.phaseName}>Milty draft</span><span className={styles.round}>Code <b className={kit.num}>{d.id}</b></span></div>
           <div className={styles.turn} />
-          <button className={styles.seatBtn} onClick={() => setSheet({ kind: "me" })} aria-label="Change who you are">
+          <button className={styles.seatBtn} onClick={() => { opener.current = null; setSheet({ kind: "me" }); }} aria-label="Change who you are">
             <span><small>You</small><b>{me !== undefined ? nameOf(me) : "Watching"}</b></span>
           </button>
         </header>
@@ -219,7 +224,8 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
                     const by = took("slice", i), st = sliceStats(tiles.map(base.info));
                     const home = by !== undefined ? holdings(d.picks, by).faction : undefined;
                     return (
-                      <button key={i} className={cx(styles.slice, draftStyles.big)} data-taken={by !== undefined || undefined} data-open={isOpen("slice", i)} onClick={look("slice", i)} aria-label={`Slice ${i + 1}`} aria-haspopup="dialog">
+                      <button key={i} className={cx(styles.slice, draftStyles.big)} data-taken={by !== undefined || undefined} data-open={isOpen("slice", i)} onClick={look("slice", i)} aria-label={`Slice ${i + 1}`} aria-haspopup="dialog"
+                        aria-description={`${st.optimal.resources} resources, ${st.optimal.influence} influence. ${badges(st, true)}.${by !== undefined ? ` ${nameOf(by)} has this.` : ""}`}>
                         <span className={draftStyles.bigTop}><b>Slice {i + 1}</b><span className={kit.num}>{st.optimal.resources} / {st.optimal.influence}</span></span>
                         <SliceArt tiles={tiles} canonical={w.canonical} size={huge ? 51 : large ? 37 : 31} home={home ? getFactionSystemNumber({ id: home as FactionId }) : undefined} />
                         {by !== undefined ? owner(by) : <span className={kit.sub}>{badges(st, true)}</span>}
