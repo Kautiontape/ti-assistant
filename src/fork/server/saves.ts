@@ -15,7 +15,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { FieldPath, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { sentence, subjectOf } from "../play/logic";
-import { pruneList, dec, enc, momentAt, momentName, oneAtATime, stripMarks, validMoment, type CopiedEntry } from "./savesModel";
+import { pruneList, dec, enc, markDamaged, momentAt, momentName, oneAtATime, stripMarks, validMoment, type CopiedEntry, type Restored } from "./savesModel";
 import { getBucket, storageReady } from "./storage";
 
 export const savePath = (gameId: string, name: string) => `saves/${gameId}/${name}.json.gz`;
@@ -41,7 +41,7 @@ export type PrivateCopy = {
   priv: Record<string, unknown> | null; password: Record<string, unknown> | null;
   notes: Record<string, unknown>; messages: Record<string, unknown>;
 };
-export type Moment = { name: string; at: number; kind: "save" | "before"; round?: number; phase?: string; entries?: number; label: string; by?: string; size: number };
+export type Moment = { name: string; at: number; kind: "save" | "before"; round?: number; phase?: string; entries?: number; label: string; by?: string; size: number; restored?: string; restoredTo?: string; damaged?: true };
 
 // What this server knows of its own copying, for the restore screen when the bucket can't be asked.
 export type CopyStatus = { lastOkAt?: number; lastName?: string; failingSince?: number; error?: string };
@@ -90,7 +90,7 @@ async function writeCopy(gameId: string, opts: CopyOpts = {}): Promise<string | 
   if (!storageReady()) return;
   const snap = await readGame(gameId);
   if (!snap) return;
-  const raw = snap.game.data() as Record<string, unknown> & { state?: { forkRestore?: { running?: boolean }; round?: number; phase?: string } };
+  const raw = snap.game.data() as Record<string, unknown> & { state?: { forkRestore?: { running?: boolean }; forkRestored?: Partial<Restored>; round?: number; phase?: string } };
   // While a restore writes, the database is part old and part new: no copy of that.
   if (raw.state?.forkRestore?.running && !opts.duringRestore) return;
   const name = nameOf(snap.game);
@@ -102,7 +102,8 @@ async function writeCopy(gameId: string, opts: CopyOpts = {}): Promise<string | 
   const label = opts.label ?? lastChange(raw, actionLog);
   const body: SaveCopy = { format: "ktn-ti-save", version: 1, gameId, name, savedAt: Date.now(), kind, label, ...(opts.by ? { by: opts.by } : {}), game, timers: (enc(snap.timers.data() ?? null) as Record<string, unknown> | null), actionLog };
   const file = getBucket().file(savePath(gameId, name));
-  const meta = { kind, label: label.slice(0, 200), entries: String(actionLog.length), ...(raw.state?.round !== undefined ? { round: String(raw.state.round) } : {}), ...(raw.state?.phase ? { phase: String(raw.state.phase) } : {}), ...(opts.by ? { by: opts.by } : {}) };
+  const last = raw.state?.forkRestored; // the restore this game comes from, for markDamaged
+  const meta = { kind, label: label.slice(0, 200), entries: String(actionLog.length), ...(raw.state?.round !== undefined ? { round: String(raw.state.round) } : {}), ...(raw.state?.phase ? { phase: String(raw.state.phase) } : {}), ...(opts.by ? { by: opts.by } : {}), ...(last?.id ? { restored: String(last.id), restoredTo: String(last.to) } : {}) };
   try {
     // ifGenerationMatch 0: only if there is no file of that name yet. The name is the
     // moment, so a second copy of the same moment (a retry) is the same game.
@@ -176,9 +177,9 @@ export async function listMoments(gameId: string): Promise<Moment[]> {
     if (at === undefined) continue;
     const m = (f.metadata?.metadata ?? {}) as Record<string, string>;
     const num = (v?: string) => (v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined);
-    out.push({ name, at, kind: m.kind === "before" ? "before" : "save", round: num(m.round), phase: m.phase, entries: num(m.entries), label: m.label ?? "", ...(m.by ? { by: m.by } : {}), size: Number(f.metadata?.size) || 0 });
+    out.push({ name, at, kind: m.kind === "before" ? "before" : "save", round: num(m.round), phase: m.phase, entries: num(m.entries), label: m.label ?? "", ...(m.by ? { by: m.by } : {}), ...(m.restored ? { restored: m.restored, restoredTo: m.restoredTo } : {}), size: Number(f.metadata?.size) || 0 });
   }
-  return out.sort((a, b) => (a.name < b.name ? 1 : -1)); // newest first
+  return markDamaged(out.sort((a, b) => (a.name < b.name ? 1 : -1))); // newest first
 }
 
 export async function readMoment(gameId: string, name: string): Promise<SaveCopy | undefined> {

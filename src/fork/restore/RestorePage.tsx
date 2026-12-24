@@ -140,14 +140,14 @@ export default function RestorePage({ gameId }: { gameId: string }) {
       {moments.length ? (
         <section className={kit.card} aria-label="Moments">
           <p className={kit.eyebrow}><span>Moments, newest first</span><span className={kit.num}>{moments.length}</span></p>
-          <p className={kit.sub}>Each is the game as it was right after that change.</p>
+          <p className={kit.sub}>Each is the game as it was right after that change.{moments.some((m) => m.damaged) ? " One that looks damaged has far fewer log entries than the moment before the damage: pick one from before it." : ""}</p>
           <Rows flush>
             {moments.slice(0, shown).map((m) => (
               <div key={m.name} data-moment={m.name} data-kind={m.kind}>
                 <RowAction verb="Restore" disabled={busy || info?.game === null} onClick={() => { setError(undefined); setAsking(m); }}
-                  label={`Restore ${when(m.at)}: ${m.label}`}
-                  title={<span className={kit.line} style={{ flexWrap: "wrap", gap: 6 }}><span className={kit.num}>{when(m.at)}</span>{m.kind === "before" ? <Tag tone="now">Before a restore</Tag> : null}</span>}
-                  detail={`${m.label}${place(m) ? ` · ${place(m)}` : ""}`} />
+                  label={`Restore ${when(m.at)}: ${m.label}${m.damaged ? ". Looks damaged" : ""}`}
+                  title={<span className={kit.line} style={{ flexWrap: "wrap", gap: 6 }}><span className={kit.num}>{when(m.at)}</span>{m.kind === "before" ? <Tag tone="now">Before a restore</Tag> : null}{m.damaged ? <Tag tone="now">Looks damaged</Tag> : null}</span>}
+                  detail={`${m.label}${place(m) ? ` · ${place(m)}` : ""}${m.entries !== undefined ? ` · ${m.entries} log entries` : ""}`} />
               </div>
             ))}
           </Rows>
@@ -161,6 +161,7 @@ export default function RestorePage({ gameId }: { gameId: string }) {
             {missing ? "This rebuilds the game in the database" : "This puts the game back to"} how it was at <b>{when(asking.at)}</b>
             {place(asking) ? ` (${place(asking)})` : ""}, right after: <b>{asking.label}</b>.
           </p>
+          {asking.damaged ? <p role="alert"><b>This moment looks damaged:</b> it has {asking.entries} log entries, far fewer than the ones before it. Pick one from before that, unless this is the one you want.</p> : null}
           {missing ? <p>Its seats, notes and messages come back too, as they were last copied.</p>
             : <p>{newer(asking) === 0 ? "Nothing was entered after that moment." : `Everything entered after that moment (${newer(asking)} ${newer(asking) === 1 ? "change" : "changes"}) will be gone from the game.`} Seats, notes and messages stay as they are.</p>}
           {missing ? null : <p className={kit.sub}>You can undo this: the game as it is now is kept, and shows at the top of the list as “Before a restore”.</p>}

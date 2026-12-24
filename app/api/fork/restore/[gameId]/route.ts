@@ -31,7 +31,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ gameId: 
       + `${restoring ? info.game!.underway ? ". A restore is running right now" : `. A RESTORE DID NOT FINISH (to ${restoring.to}): run it again${canCancel(restoring) ? `, or cancel it by sending {"cancel":true}` : ". It can't be cancelled: part of the log is already changed"}` : ""}`,
     !info.storage ? "This server keeps no copies." : !info.bucket ? `The copies can't be reached right now.${info.copies.lastOkAt ? ` Last copy made ${utc(info.copies.lastOkAt)} UTC.` : ""}` : `${info.moments.length} moments, newest first (times in UTC).${info.behind ? " The newest change is not copied yet." : ""}`,
     "",
-    ...info.moments.map((m) => `${m.name}  ${utc(m.at)}  round ${m.round ?? "?"} ${m.phase ?? "?"}  ${m.entries ?? "?"} entries  ${m.kind === "before" ? "[BEFORE A RESTORE] " : ""}${m.label}`),
+    ...info.moments.map((m) => `${m.name}  ${utc(m.at)}  round ${m.round ?? "?"} ${m.phase ?? "?"}  ${m.entries ?? "?"} entries  ${m.damaged ? "[LOOKS DAMAGED] " : ""}${m.kind === "before" ? "[BEFORE A RESTORE] " : ""}${m.label}`),
   ];
   return new Response(lines.join("\n") + "\n", { headers: { "Content-Type": "text/plain; charset=utf-8", ...no } });
 }

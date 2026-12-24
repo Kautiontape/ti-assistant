@@ -123,6 +123,26 @@ export function expiresNoSooner<T extends Record<string, unknown>>(data: T, unti
   return sooner ? { ...data, deleteAt: until } : data;
 }
 
+// Which moments look damaged: the log only grows, except that Undo takes entries off one by one and a
+// restore puts a shorter log back. So a moment with far fewer entries than the last good one is marked,
+// and so are the ones after it, until the entries are back or another moment is put back (`restored`: that
+// restore's id, `restoredTo`: the moment, whose own mark the game then has). `list` is newest first.
+type Counted = { name: string; entries?: number; restored?: string; restoredTo?: string };
+export function markDamaged<T extends Counted>(list: T[]): (T & { damaged?: true })[] {
+  const bad = new Set<string>();
+  let good: number | undefined; // the entries of the last good moment
+  let restored: string | undefined;
+  for (const m of [...list].reverse()) {
+    if (m.entries === undefined) continue;
+    const putBack = m.restored !== restored;
+    restored = m.restored;
+    const lost = (good ?? 0) - m.entries;
+    if (putBack ? bad.has(m.restoredTo ?? "") : lost >= 20 && lost >= (good ?? 0) / 10) bad.add(m.name);
+    else good = m.entries;
+  }
+  return list.map((m) => (bad.has(m.name) ? { ...m, damaged: true } : m));
+}
+
 // Which copies to delete: those older than `keepMs`, by the time in their name, except
 // the newest copy in each folder (a game idle for longer must still be restorable, and
 // rebuildable from its newest private copy). A file whose name isn't a moment is left alone.
