@@ -13,7 +13,7 @@ import { getFirestoreAdmin } from "../../../../../src/util/server";
 // and is refused if the key is for another seat (the phone switched meanwhile).
 // It also says which saved copy it was made from (?base=, that copy's savedAt, or
 // "none"), and is refused, with the copy that is there now, if another phone of the
-// seat has saved since. A page from before December 2026 sends no base: its save is taken as it is.
+// seat has saved since. A page loaded before that was added sends no base: its save is taken as it is.
 const no = { "Cache-Control": "no-store" };
 const MAX_BODY = 400 * 1024;
 const err = (error: string, status: number) => NextResponse.json({ error }, { status, headers: no });

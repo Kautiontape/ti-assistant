@@ -55,7 +55,9 @@ function SketchPad({ sketch, color, width, factions, onStroke }: { sketch: Sketc
   const pts = useRef<number[]>([]);
   const at = (e: React.PointerEvent) => {
     const r = svg.current!.getBoundingClientRect();
-    return [Math.round(((e.clientX - r.left) / r.width) * 1000), Math.round(((e.clientY - r.top) / r.height) * sketch.h)];
+    // Kept on the page, as the server keeps it: the saved copy must be the very one drawn here (useNotes.ts tells them apart).
+    const on = (part: number, size: number) => Math.min(size, Math.max(0, Math.round(part * size)));
+    return [on((e.clientX - r.left) / r.width, 1000), on((e.clientY - r.top) / r.height, sketch.h)];
   };
   const down = (e: React.PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;

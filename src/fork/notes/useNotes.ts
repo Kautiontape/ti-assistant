@@ -71,17 +71,19 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
     let again = false;
     try {
       const r = await fetch(`/api/fork/notes/${encodeURIComponent(gameId)}?seat=${encodeURIComponent(seat)}&base=${base.current ?? "none"}`, { method: "PUT", headers: { "Content-Type": "application/json", ...headers.current }, body: JSON.stringify(latest.current) });
-      if (r.ok) {
-        base.current = (await r.json()).savedAt; // an answer cut short is no answer: tried again, and known as this phone's own
+      const j = await r.json().catch(() => ({}));
+      const newer = j.saved as { notes: Notes; savedAt: number | null } | undefined; // refused: saved again since, and this is what is there
+      const there = !!newer && same(latest.current, newer.notes); // but it is these very notes, so they are saved
+      if (r.ok || there) {
+        if (!newer && typeof j.savedAt !== "number") throw new Error("cut short"); // no answer: tried again, and known as this phone's own
+        base.current = newer ? newer.savedAt : j.savedAt;
         unanswered.current = [];
-        if (version.current === sent) { dirty.current = false; writeDraft(gameId, seat); if (alive.current) { setState("saved"); setError(undefined); } }
+        if (there || version.current === sent) { dirty.current = false; writeDraft(gameId, seat); if (alive.current) { setState("saved"); setError(undefined); } }
         else { writeDraft(gameId, seat, { notes: latest.current, base: base.current }); again = true; }
       } else {
-        const j = await r.json().catch(() => ({}));
-        const newer = j.saved as { notes: Notes; savedAt: number | null } | undefined;
-        if (newer && (same(latest.current, newer.notes) || unanswered.current.includes(tagOf(newer.notes)))) { base.current = newer.savedAt; again = true; } // this phone's own save, whose answer was lost
+        if (newer && unanswered.current.includes(tagOf(newer.notes))) { base.current = newer.savedAt; again = true; } // an earlier save of this phone's own, whose answer was lost
         // The copy on this phone keeps its old base, so a sheet that is closed now asks when it opens again.
-        else if (newer) { if (alive.current) { isLoaded.current = false; setLoaded(false); setConflict({ mine: latest.current, saved: newer.notes, savedAt: newer.savedAt }); setState("unsaved"); } }
+        else if (newer) { if (alive.current) { isLoaded.current = false; setLoaded(false); setConflict({ mine: latest.current, saved: newer.notes, savedAt: newer.savedAt }); setState("unsaved"); setError(undefined); } }
         // A 4xx will not get better by retrying: say why and keep the draft.
         else if (r.status >= 400 && r.status < 500) { if (alive.current) { setState("refused"); setError(j.error ?? "These notes couldn't be saved."); } }
         else throw new Error("server");
