@@ -288,12 +288,14 @@ export function ResearchSheet({ faction: factionId, follow, close, ctx }: { fact
   // left open across End turn can't follow the next player's card (src/fork/server/guard.ts).
   const [opened] = useState(w.seen);
   // The follow goes first: if only it saves, the technology is still on the list to tap again. Once it's
-  // saved, a tap records only the technology.
-  const followed = !!follow && !w.pending && ctx.factions[factionId]?.secondary === "DONE";
+  // saved, a tap records only the technology. (While a save runs the sheet stays as it was.)
+  const done = !!follow && ctx.factions[factionId]?.secondary === "DONE";
+  const [followed, setFollowed] = useState(done);
+  if (!w.pending && done !== followed) setFollowed(done);
   const research = async (tech: Tech) => {
     const events: GameUpdateData[] = [Events.AddTechEvent(factionId, tech.id)];
     if (follow && !followed) events.unshift(Events.MarkSecondaryEvent(factionId, "DONE"));
-    const label = follow ? `${short(factionId)} followed Technology and researched ${tech.name}` : `${short(factionId)} researched ${tech.name}`;
+    const label = follow && !followed ? `${short(factionId)} followed Technology and researched ${tech.name}` : `${short(factionId)} researched ${tech.name}`;
     if (await w.write(events, label, factionId, follow ? opened : undefined)) close();
   };
   return (
