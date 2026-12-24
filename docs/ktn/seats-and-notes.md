@@ -116,7 +116,9 @@ someone is allowed, and the owner is whoever set the seat up).
 - The phone saves 0.8 s after the last change and shows "Saved". If the server can't be
   reached, the latest version is kept in localStorage (`play-notes-draft-<gameId>`) and
   retried every 5 seconds and when the phone is back online. If two phones of one seat
-  edit at once, the later save wins.
+  edit at once, the later save wins. A version kept on the phone from earlier remembers which
+  saved copy it was made from (`base`, its `savedAt`); if the notes were saved again since, the
+  sheet asks which to keep instead of putting the old version over them.
 
 ## Direct messages
 
