@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { canEditGame, getSession } from "../../../../../server/util/fetch";
 import { readJson } from "../../../../../src/fork/server/body";
-import { DB_DOWN, databaseAnswers, cancelRestore, cleanBy, lostPasswordGame, restoreGame, restoreInfo } from "../../../../../src/fork/server/restore";
+import { BUCKET_DOWN, DB_DOWN, databaseAnswers, cancelRestore, cleanBy, lostPasswordGame, restoreGame, restoreInfo } from "../../../../../src/fork/server/restore";
 import { canCancel } from "../../../../../src/fork/server/savesModel";
 import { validGameId } from "../../../../../src/fork/server/storage";
 import { getSessionIdFromCookie } from "../../../../../src/util/server";
@@ -51,7 +51,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ gameId:
     return r.ok ? NextResponse.json(r, { headers: no }) : err(r.error, r.status);
   }
   // The password went with the game: the devices that had entered it are still known (their sessions).
-  if (await lostPasswordGame(gameId)) {
+  const lost = await lostPasswordGame(gameId).catch((e) => { console.log(`restore: ${gameId}: did it have a password?`, e); return undefined; });
+  if (lost === undefined) return err(BUCKET_DOWN, 503);
+  if (lost) {
     const sessionId = await getSessionIdFromCookie();
     const session = sessionId ? await getSession(sessionId) : undefined;
     if (!(session?.games ?? []).includes(gameId)) return err("This game had a password. Rebuild it from a device that had entered it.", 403);

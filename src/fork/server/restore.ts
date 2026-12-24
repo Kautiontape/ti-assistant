@@ -25,7 +25,7 @@ import { FieldValue, type DocumentData, type DocumentReference, type Firestore }
 import { getFirestoreAdmin } from "../../util/server";
 import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, readPrivateThings, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
 import { saveLine } from "./saveLine";
-import { KEEP_MS, REBUILD_AHEAD, restoredTimers, batches, canCancel, enc, expiresNoSooner, logPlan, restoredGame, restoringMark, validMoment, type EncStamp, type Restored, type Restoring } from "./savesModel";
+import { KEEP_MS, REBUILD_AHEAD, restoredTimers, batches, canCancel, enc, expiresNoSooner, lastWrite, logPlan, restoredGame, restoringMark, validMoment, type EncStamp, type Restored, type Restoring } from "./savesModel";
 import { storageReady } from "./storage";
 
 const BATCH = 400;
@@ -57,18 +57,19 @@ async function hard<T>(write: () => Promise<T>): Promise<T> {
 
 // A game with a password that is missing from the database, password and all: the
 // password check (canEditGame) would let anyone rebuild it. Whether it had one is in
-// its newest private copy.
+// its newest private copy. Throws when that can't be read: not knowing isn't "it had none".
 export async function lostPasswordGame(gameId: string): Promise<boolean> {
   const db = await getFirestoreAdmin();
   const [game, password] = await Promise.all([db.collection("games").doc(gameId).get(), db.collection("passwords").doc(gameId).get()]);
   if (game.exists || password.exists) return false; // the usual check covers it
-  return !!(await readNewestPrivate(gameId).catch(() => undefined))?.password;
+  return !!(await readNewestPrivate(gameId))?.password;
 }
 
 // A database that isn't answering: a restore says so at once. Without this its steps
 // wait for the database, and the restore runs whenever it comes back, long after whoever
 // asked gave up. The route asks before its own first read (the password check) too.
 export const DB_DOWN = "The database isn't answering, so nothing was changed. The table sheet still works; try the restore again when the database is back.";
+export const BUCKET_DOWN = "The copies can't be reached right now, so nothing was changed. Try again in a minute.";
 export async function databaseAnswers(gameId: string): Promise<boolean> {
   try {
     const db = await getFirestoreAdmin();
@@ -162,8 +163,9 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     const restored: Restored = { id, to, by, at: Date.now(), kind, ...(before ? { before } : {}) };
     await hard(() => saveLine(gameId)(() => db.runTransaction(async (tx) => {
       const g = await tx.get(gameRef);
-      const mine = g.get("state.forkRestore") as Restoring | undefined;
-      if (marked && mine?.id !== id) throw new Error("another restore took over");
+      const found = lastWrite(g.get("state") as object | undefined, id, !!marked);
+      if (found === "lost") throw new Error("another restore took over");
+      if (found === "done") return;
       tx.set(gameRef, fromCopy(expiresNoSooner(restoredGame(copy.game, g.exists ? Number(g.get("sequenceNum")) || 0 : rebuildFrom, restored), until)) as DocumentData);
     })));
     console.log(`restore: ${gameId} ${kind} to ${to} by ${by}: ${log.deleted} deleted, ${log.written} written, ${Date.now() - t0} ms`);
@@ -172,6 +174,7 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     return { ok: true, kind, to, before, ...log, tookMs: Date.now() - t0, restored, ...(privateThings === undefined ? {} : { privateThings }) };
   } catch (e) {
     console.log(`restore: ${gameId} to ${to} failed at ${step}`, e);
+    if (step === "reading the copy") return { ok: false, status: 503, error: BUCKET_DOWN };
     return { ok: false, status: 500, error: "The restore didn't finish. Run it again: it picks up where it stopped." };
   } finally {
     running.delete(gameId);

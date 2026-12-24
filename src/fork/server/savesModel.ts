@@ -78,6 +78,14 @@ export function restoringMark(prev: Partial<Restoring> | undefined, { id, to, by
 // Until then nothing in the game has changed, so the restore can simply be dropped.
 export const canCancel = (mark: Partial<Restoring> | undefined) => !!mark?.running && !mark.writing;
 
+// What a restore's last write (the game document) finds. It is tried again when its answer didn't come, and
+// by then it may have landed: the mark is gone and the game names this restore. That is done, not failed.
+export function lastWrite(state: object | undefined, id: number, marked: boolean): "write" | "done" | "lost" {
+  const { forkRestore, forkRestored } = (state ?? {}) as Marked;
+  if (forkRestored?.id === id) return "done";
+  return !marked || forkRestore?.id === id ? "write" : "lost";
+}
+
 // A copy never says "being restored": that is about the database, not the game.
 export function stripMarks<T extends Game>(game: T): T {
   if (!game.state || typeof game.state !== "object") return game;
