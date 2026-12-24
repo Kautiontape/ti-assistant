@@ -14,7 +14,7 @@ import { Events } from "../../util/api/events";
 import { riderString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
 import { burialSitesTarget, outcomeLabel, useAgendaData, type AgendaData } from "./agendaData";
-import { hackedElection, ridersFor } from "./logic";
+import { hackedElection, ridersFor, secretsAtLimit, secretsWarning } from "./logic";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
 
@@ -268,6 +268,8 @@ export function ResolveFollowUps({ d, agendaId, outcome, ctx }: { d: AgendaData;
   if (driver && factions[driver] && drive && !hide("OBJECTIVES")) {
     const scored = getScoredObjectives(d.currentTurn, driver).includes("Drive the Debate");
     const can = scored || ((drive.type !== "SECRET" || !(drive.scorers ?? []).length) && !(drive.scorers ?? []).includes(driver));
+    const full = scored || drive.type !== "SECRET" ? undefined : secretsWarning(d.objectives, d.relics, driver, short(driver));
+    if (can && full) parts.push(<p key="drive-full" className={kit.sub} role="note">{full}</p>);
     if (can) parts.push(<Rows key="drive">
       <RowAction verb={scored ? "Take back" : "Score"} disabled={w.pending} title={`Drive the Debate (${short(driver)})`} detail="Secret objective: elected by an agenda"
         onClick={() => w.write([scored ? Events.UnscoreObjectiveEvent(driver, "Drive the Debate") : Events.ScoreObjectiveEvent(driver, "Drive the Debate")],
@@ -361,9 +363,10 @@ export function DictatePolicyRows({ ctx }: { ctx: Ctx }) {
       <Rows>
         {can.map((id) => {
           const has = scorers.includes(id);
+          const full = secret && !has ? secretsAtLimit(d.objectives, d.relics, id) : undefined;
           return (
             <RowAction key={id} verb={has ? "Take back" : "Score"} disabled={w.pending || (secret && !has && current.length > 0)}
-              title={<Chip faction={id} factions={factions} short={short} small />} label={`Dictate Policy: ${has ? "take back" : "score"} for ${short(id)}`}
+              title={<Chip faction={id} factions={factions} short={short} small />} label={`Dictate Policy: ${has ? "take back" : "score"} for ${short(id)}`} detail={full ? `Has ${full.scored} secrets already, the most a player can score` : undefined}
               onClick={() => w.write([has ? Events.UnscoreObjectiveEvent(id, "Dictate Policy") : Events.ScoreObjectiveEvent(id, "Dictate Policy")],
                 has ? `${short(id)} took back Dictate Policy` : `${short(id)} scored Dictate Policy`, id)} />
           );

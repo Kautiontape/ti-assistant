@@ -312,6 +312,18 @@ export function scorableSecrets(objectives: Objectives, phase = "STATUS") {
     !!o && o.type === "SECRET" && (o.phase ?? "STATUS") === phase && !(o.scorers ?? []).length);
 }
 
+// How many secrets a player has scored once that is all they can: 3, or 4 with The
+// Obsidian (rule 61.21). Undefined while they may score more. A warning, not a block.
+export function secretsAtLimit(objectives: Objectives, relics: Partial<Record<RelicId, Relic>>, factionId: FactionId): Optional<{ scored: number; obsidian: boolean }> {
+  const scored = Object.values(objectives).filter((o) => o?.type === "SECRET" && o.scorers?.includes(factionId)).length;
+  const obsidian = relics["The Obsidian"]?.owner === factionId;
+  return scored >= (obsidian ? 4 : 3) ? { scored, obsidian } : undefined;
+}
+export function secretsWarning(objectives: Objectives, relics: Partial<Record<RelicId, Relic>>, factionId: FactionId, name: string): Optional<string> {
+  const at = secretsAtLimit(objectives, relics, factionId);
+  return at && `${name} has already scored ${at.scored} secrets, the most a player can${at.obsidian ? " with The Obsidian" : ""}.`;
+}
+
 // A player who doesn't control all their home planets can't score publics
 // (Clan of Saar excepted; space stations don't count).
 export function missingHomePlanets(planets: Partial<Record<PlanetId, Planet>>, factionId: FactionId) {

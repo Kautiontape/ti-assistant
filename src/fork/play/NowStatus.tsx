@@ -3,7 +3,7 @@
 // tracked; the rest of the phase happens on the board. Rules follow upstream's
 // main/phase/status/StatusPhase.tsx (see logic.ts).
 import { useState } from "react";
-import { useCurrentTurn, useOptions, usePlanets, useStrategyCards } from "../../context/dataHooks";
+import { useCurrentTurn, useOptions, usePlanets, useRelics, useStrategyCards } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useAgendaUnlocked, useRound, useSpeaker } from "../../context/stateDataHooks";
@@ -12,7 +12,7 @@ import { sortStrategyCards } from "../../util/strategyCards";
 import { Optional } from "../../util/types/types";
 import {
   missingHomePlanets, revealableObjectives, revealStage, scorablePublics, scorableSecrets,
-  scoredThisPhase, SFTT, throneHolder,
+  scoredThisPhase, secretsWarning, SFTT, throneHolder,
 } from "./logic";
 import styles from "./play.module.scss";
 import { StatusAbilities } from "./StatusAbilities";
@@ -201,6 +201,7 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactica
     .filter((o) => matches(o, q) && !(tactical && (o.id === "Become a Martyr" || o.id === "Prove Endurance")) && !exclude?.includes(o.id))
     .sort((a, b) => a.points - b.points || a.name.localeCompare(b.name));
   const missing = which === "public" ? missingHomePlanets(planets, faction) : [];
+  const full = secretsWarning(objectives, useRelics(), faction, short(faction));
   const score = async (o: Objective) => {
     if (await w.write([Events.ScoreObjectiveEvent(faction, o.id)], `${short(faction)} scored ${o.name}`, faction)) close();
   };
@@ -218,6 +219,7 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactica
       ))}
       {done.length && phase === "STATUS" ? <p className={kit.sub}>{anyPhase ? "Imperial scores one public objective." : `Players normally score one ${which} objective each status phase.`}</p> : null}
       {missing.length ? <p className={kit.sub}>{short(faction)} doesn't control {missing.map((p) => p.name).join(" and ")}. A player without all their home planets can't score public objectives.</p> : null}
+      {which === "secret" && full ? <p className={kit.sub} role="note">{full}</p> : null}
       {which === "secret" ? <p className={kit.sub}>Hands aren't tracked, so every unscored {phase === "STATUS" ? "" : `${phase.toLowerCase()}-phase `}secret is listed. It's public once scored.</p> : null}
       <Search q={q} setQ={setQ} placeholder={which === "public" ? "Find an objective" : "Find a secret"} />
       {list.length ? (
