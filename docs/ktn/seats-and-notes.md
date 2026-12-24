@@ -202,6 +202,8 @@ Private: a seat's notes and sketches, its direct messages (until the game has be
 the game document, the log, the replay, the download (`/api/<id>/download`) or the Discord
 posts. The daily export (`src/fork/server/exportGame.ts`) copies the game and its log, plus the direct messages once they are open.
 
+They are also copied to the bucket under `saves-private/<gameId>/`, with the game's password hash and Discord settings, so that a game lost from the database can be rebuilt with its seats, notes and messages ([recovery.md](recovery.md)). No route reads that path back to a browser; `fs-recovery-rebuild.mjs` asks 46 routes, as nobody and as another seat, and none answers with any of it. Anyone who can read the bucket can read them, as with the Firestore project.
+
 Not private:
 
 - Anyone with the PIN can read the seat's notes and messages, and the PIN is shown on screen.
