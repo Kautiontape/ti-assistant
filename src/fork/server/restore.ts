@@ -147,8 +147,8 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     if (timers) await hard(() => timersRef.set(fromCopy(expiresNoSooner(restoredTimers(timers, id), until))));
     else await hard(() => timersRef.delete());
 
-    // A rebuild's private things, each only where the database has none.
-    const privateThings = extend ? await writePrivateThings(db, gameId, until, before) : undefined;
+    // A rebuild's private things, and longer life for those of a game the database has begun to delete.
+    const privateThings = extend ? await writePrivateThings(db, gameId, until, !marked) : undefined;
 
     step = "the game document";
     // A rebuild has no live game to read the number from: above the newest copy's, with room for a phone's taps since.
@@ -231,26 +231,39 @@ async function writeLog(db: Firestore, gameRef: DocumentReference, then: SaveCop
   return { deleted: plan.del.length, written: plan.set.length, batches: parts.length };
 }
 
-// A document that is there (a seat claimed since, a note written since, one the expiry hasn't reached
-// yet) is left as it is, except that it stays as long as the rebuilt game. `before`: this restore's own copy of the
-// game as it was, which has only what the expiry had left; what is missing is in the one before it.
-async function writePrivateThings(db: Firestore, gameId: string, until: EncStamp, before?: string): Promise<boolean> {
-  const p = await readNewestPrivate(gameId, before);
+// A document that is there (a note written since, one the expiry hasn't reached yet) is left as it is, except
+// that it stays as long as the restored game. What is missing comes back only in a rebuild, and only to whom it
+// belonged: seats go back where nobody has sat down since, and a seat somebody else has taken doesn't get the
+// notes and messages of the player who had it. A game that is still there gets nothing back, for the same reason.
+async function writePrivateThings(db: Firestore, gameId: string, until: EncStamp, rebuild: boolean): Promise<boolean> {
+  type Doc = Record<string, unknown>;
+  const p = rebuild ? await readNewestPrivate(gameId) : undefined;
   const live = await readPrivateThings(gameId);
-  const put = async (ref: DocumentReference, copied: unknown) => {
-    await db.runTransaction(async (tx) => {
-      const d = await tx.get(ref);
-      const now = enc(d.data()) as Record<string, unknown> | undefined;
-      const then = expiresNoSooner((now ?? copied) as Record<string, unknown>, until);
-      if (!now) tx.set(ref, fromCopy(then) as DocumentData);
-      else if (then !== now) tx.update(ref, { deleteAt: fromCopy(until) });
-    });
-  };
-  const mine = (docs: Record<string, unknown> | undefined) => Object.entries(docs ?? {}).filter(([docId, data]) => docId.startsWith(`${gameId}__`) && data);
-  if (p?.priv ?? live.priv) await put(db.collection("forkPrivate").doc(gameId), p?.priv ?? live.priv);
-  if (p?.password ?? live.password) await put(db.collection("passwords").doc(gameId), p?.password ?? live.password);
-  for (const [docId, data] of mine({ ...live.notes, ...p?.notes })) await put(db.collection("forkNotes").doc(docId), data);
-  for (const [docId, data] of mine({ ...live.messages, ...p?.messages })) await put(db.collection("forkMessages").doc(docId), data);
+  const put = (ref: DocumentReference, copied: Doc | null | undefined, more: (now: Doc) => Doc = () => ({})) => db.runTransaction(async (tx) => {
+    const d = await tx.get(ref);
+    const now = enc(d.data()) as Doc | undefined;
+    if (!now && !copied) return undefined;
+    const then = { ...expiresNoSooner((now ?? copied)!, until), ...(now ? more(now) : {}) };
+    if (!now) tx.set(ref, fromCopy(then) as DocumentData);
+    else {
+      const change = { ...(then.deleteAt !== now.deleteAt ? { deleteAt: then.deleteAt } : {}), ...more(now) };
+      if (Object.keys(change).length) tx.update(ref, fromCopy(change) as DocumentData);
+    }
+    return then;
+  });
+  type Seats = Record<string, { keyHash?: string }>;
+  const had = (p?.priv?.seats ?? {}) as Seats;
+  const priv = await put(db.collection("forkPrivate").doc(gameId), p?.priv, (now) => (p?.priv?.seats ? { seats: { ...had, ...(now.seats as Seats | undefined) } } : {}));
+  const has = (priv?.seats ?? {}) as Seats;
+  const same = (seat: unknown) => has[String(seat)]?.keyHash === had[String(seat)]?.keyHash;
+  await put(db.collection("passwords").doc(gameId), p?.password);
+  for (const [collection, now, then] of [["forkNotes", live.notes, p?.notes], ["forkMessages", live.messages, p?.messages]] as const) {
+    for (const docId of new Set([...Object.keys(now), ...Object.keys(then ?? {})])) {
+      if (!docId.startsWith(`${gameId}__`)) continue;
+      const seats = docId.slice(gameId.length + 2).split("__"); // a note's seat, or the two of a conversation
+      await put(db.collection(collection).doc(docId), seats.every(same) ? (then?.[docId] as Doc | undefined) : undefined);
+    }
+  }
   return !!p;
 }
 
