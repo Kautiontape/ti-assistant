@@ -18,7 +18,7 @@ import { attachableTo, claimablePlanets, planetsInSystem } from "./logic";
 import styles from "./play.module.scss";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, Cite, cx, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
-import { MapCodes } from "./MapCodes"; // last: it brings the kit's styles, which have to load after play.module.scss
+import { MapCodes } from "./MapCodes";
 
 const OVERLAYS: [OverlayDetails, string][] = [["OWNERS", "Owners"], ["NONE", "Tiles"], ["TYPES", "Types"], ["TECH_SKIPS", "Skips"], ["ATTACHMENTS", "Attachments"]];
 
