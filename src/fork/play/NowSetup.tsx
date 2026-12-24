@@ -221,6 +221,8 @@ function MapString({ ctx }: { ctx: Ctx }) {
   // What's typed here. Until then the box shows the game's map, so one saved on another phone can't be
   // wiped from a box that was empty before it.
   const [draft, setDraft] = useState<string>();
+  const [from, setFrom] = useState(saved); // the game's map when the typing began
+  const changed = draft !== undefined && from !== saved && !!saved;
   const value = draft ?? saved;
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -245,10 +247,16 @@ function MapString({ ctx }: { ctx: Ctx }) {
     <div className={kit.section}>
       <p className={kit.label}>Map string</p>
       <input className={kit.search} type="text" inputMode="text" autoCapitalize="characters" autoComplete="off" spellCheck={false} aria-label="Map string"
-        placeholder="The tile numbers, from a map builder" value={value} onChange={(e) => { setDraft(e.target.value); setAsking(false); }} />
+        placeholder="The tile numbers, from a map builder" value={value} onChange={(e) => { if (draft === undefined) setFrom(saved); setDraft(e.target.value); setAsking(false); }} />
       {!valid ? <p className={kit.sub} role="alert">That doesn't look like a map string: tile numbers separated by spaces.</p> : null}
       {typed === saved ? <p className={kit.sub}>{saved ? "The Map tab draws this map." : "Without one, the Map tab has no map to show."}</p>
-        : typed ? <Button block disabled={busy || !valid} onClick={save}>{busy ? "Saving…" : "Save the map"}</Button>
+        : typed ? (
+          <>
+            {changed && !busy ? <p className={kit.confirm}>Another phone saved a different map while you typed. Replace it with yours?</p> : null}
+            <Button block disabled={busy || !valid} onClick={save}>{busy ? "Saving…" : changed ? "Replace the map" : "Save the map"}</Button>
+            {changed && !busy ? <Button kind="quiet" block onClick={() => setDraft(undefined)}>Keep the saved map</Button> : null}
+          </>
+        )
         : asking ? (
           <>
             <p className={kit.confirm}>Remove the map for everyone?</p>
