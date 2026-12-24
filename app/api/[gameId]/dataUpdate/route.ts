@@ -1,6 +1,7 @@
 import { getForkHandler } from "../../../../src/fork/actions/registry"; // ktn seam S4
 import { forkAfterUpdate } from "../../../../src/fork/server/afterUpdate"; // ktn seam S9
 import { ForkConflict, forkGuard } from "../../../../src/fork/server/guard"; // ktn seam S9
+import { saveLine } from "../../../../src/fork/server/saveLine"; // ktn seam S16
 import {
   DocumentData,
   DocumentReference,
@@ -203,6 +204,7 @@ export async function POST(
   try {
     let numAttempts = 3;
     let shouldRetry = true;
+    const inLine = saveLine(gameId); // ktn seam S16
     while (shouldRetry && numAttempts > 0) {
       if (!data.action) {
         return new Response("Missing info", {
@@ -210,12 +212,9 @@ export async function POST(
         });
       }
 
-      shouldRetry = await updateInTransaction(
-        db,
-        gameRef,
-        timerRef,
-        data,
-        gameTime,
+      // ktn seam S16: inLine
+      shouldRetry = await inLine(() =>
+        updateInTransaction(db, gameRef, timerRef, data, gameTime),
       );
       if (shouldRetry) {
         // Backoff after failures to potentially allow other updates to complete.
