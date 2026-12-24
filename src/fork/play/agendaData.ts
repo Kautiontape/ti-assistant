@@ -110,6 +110,13 @@ export function available(d: AgendaData, ctx: Ctx, id: FactionId) {
   return influence;
 }
 
+// Without planets tracked: how many more votes a player cast on the first agenda than they had saved.
+// "Available" stops at 0 there, so a new count has to make up for these first.
+export function overcast(d: AgendaData, f: Optional<Faction>) {
+  const cast = getAllVotes(getCurrentPhasePreviousLogEntries(d.actionLog)).filter((v) => v.faction === f?.id).reduce((n, v) => n + v.votes, 0);
+  return Math.max(0, cast - (f?.availableVotes ?? 0));
+}
+
 // Votes a player could still add (upstream's "Remaining Votes"): planet votes
 // plus the extras upstream counts (Zeal, Xxcha's commander, Predictive
 // Intelligence, Council Preserve). One under Representative Government.

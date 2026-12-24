@@ -14,7 +14,7 @@ import type { Seen } from "./useWrite";
 import { bonusOffered, fmtDuration, hackedElection, riderPayoutText, ridersPaid, VOTE_BONUSES, votingOrder } from "./logic";
 import { useAgendaTimes } from "./Clock";
 import { BeforeVotingRows, DictatePolicyRows, ResolveFollowUps, StartOfAgendaRows } from "./AgendaCards";
-import { available, canVote, outcomeLabel, playedBonuses, remainingVotes, useAgendaData, useAgendaMoved, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
+import { available, canVote, outcomeLabel, overcast, playedBonuses, remainingVotes, useAgendaData, useAgendaMoved, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
 import { voteOutlook } from "./agendaRules";
 import styles from "./play.module.scss";
 import type { Ctx, Sheet } from "./ui";
@@ -244,7 +244,7 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
           <Stepper value={have} min={0} max={99} less="One fewer vote available" more="One more vote available" onChange={(v) => { setHave(v); if (eo) setN(n === have ? v : n > have ? n : Math.min(n, v)); }} />
           {!eo && have !== max ? (
             <Button block disabled={w.pending} onClick={async () => {
-              await w.write([Events.ManualVoteUpdateEvent(faction, have - max)], `${short(faction)} has ${have} vote${s(have)} available`, faction);
+              await w.write([Events.ManualVoteUpdateEvent(faction, have - max + overcast(d, factions[faction]))], `${short(faction)} has ${have} vote${s(have)} available`, faction);
             }}>Save: {have} available</Button>
           ) : null}
         </div>
