@@ -5,6 +5,8 @@ import "server-only";
 // instead of applied twice: a second "Start the status phase" would otherwise
 // skip the status phase, and a second Undo would undo one action too many.
 import type { DocumentData, DocumentReference, Transaction } from "firebase-admin/firestore";
+import { createIntl } from "react-intl";
+import { buildObjectives } from "../../data/GameData";
 import { getForkHandler } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
@@ -22,6 +24,7 @@ export type Expect = {
   agendaNum?: number; // RESOLVE_AGENDA: the agenda the phone showed (1 or 2); resolving it in the agenda phase moves on to the next
   unresolved?: AgendaId; // RESOLVE_AGENDA: the phone showed this agenda not resolved yet (Executive Order doesn't move agendaNum)
   prior?: string | null; // CAST_VOTES / PLAY_RIDER: the faction's vote (or the rider) the phone showed, as eventKey(), null for none
+  holders?: Record<string, string>; // SWAP_STRATEGY_CARDS: who the phone showed holding each of the two cards
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
 };
 
@@ -48,6 +51,19 @@ async function combatOpen(t: Transaction, gameRef: DocumentReference<DocumentDat
   return last?.data.action === "START_COMBAT";
 }
 
+// The same point scored, or taken back, from two phones. Upstream logs both, so one Undo removes the point and
+// leaves it logged; a second "take back" removes the last scorer's point, whoever that is; and a player's one
+// Support for the Throne (its `key` is whose it is) counts twice. What the rules let repeat still does.
+function scoredAlready(gameData: StoredGameData, data: ScoreObjectiveData | UnscoreObjectiveData): string | undefined {
+  const { faction, objective: id, key } = data.event;
+  const o = buildObjectives(gameData, createIntl({ locale: "en" }))[id];
+  const has = !!o?.scorers?.includes(faction);
+  const holders = key ? o?.keyedScorers?.[key] ?? [] : [];
+  if (data.action === "UNSCORE_OBJECTIVE") return has || holders.includes(faction) ? undefined : `${faction} doesn't have ${id} any more`;
+  if (holders.length) return `${key}'s ${id} is already with ${holders[0]}`;
+  return has && !o?.repeatable ? `${faction} has already scored ${id}` : undefined;
+}
+
 export async function forkGuard(t: Transaction, gameRef: DocumentReference<DocumentData>, gameData: StoredGameData, data: GameUpdateData) {
   if (UNDOES.has(data.action)) {
     const handler = getForkHandler(gameData, data);
@@ -61,6 +77,8 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   const over = gameData.state.phase === "END";
   if (data.action === "END_GAME" && over) throw new ForkConflict("the game is already over");
   if (data.action === "CONTINUE_GAME" && !over) throw new ForkConflict("the game is already going on again");
+  const already = data.action === "SCORE_OBJECTIVE" || data.action === "UNSCORE_OBJECTIVE" ? scoredAlready(gameData, data) : undefined;
+  if (already) throw new ForkConflict(already);
   const ex = (data as { expect?: Expect }).expect;
   if (!ex) return;
   const s = gameData.state;
@@ -75,6 +93,8 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     const card = turn.find((e) => e.data.action === "SELECT_ACTION")?.data as { event?: { action?: string } } | undefined;
     if (card?.event?.action !== ex.card) throw new ForkConflict(`${ex.card} is over`);
   }
+  const moved = Object.entries(ex.holders ?? {}).find(([id, who]) => (gameData.strategycards?.[id as StrategyCardId]?.faction ?? "None") !== who)?.[0];
+  if (moved) throw new ForkConflict(`${moved} has already changed hands`);
   if (ex.noAction && turn.some((e) => e.data.action === "SELECT_ACTION")) throw new ForkConflict("this turn's action is already chosen");
   if (ex.noCombat && (await combatOpen(t, gameRef, turn))) throw new ForkConflict("a combat is already open");
   if (ex.openCombat && !(await combatOpen(t, gameRef, turn))) throw new ForkConflict("no combat is open");
