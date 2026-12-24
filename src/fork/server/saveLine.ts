@@ -34,3 +34,12 @@ export function saveLine(gameId: string) {
     return saved;
   };
 }
+
+// Promise.all for a transaction's reads, but one that fails waits for the others to end. A read that goes on after the
+// transaction was rolled back would open a new one, which nobody ends: it keeps the game's log locked for a minute.
+export async function allRead<T extends unknown[]>(reads: { [K in keyof T]: Promise<T[K]> }): Promise<T> {
+  const rs = await Promise.allSettled(reads);
+  const bad = rs.find((r) => r.status === "rejected");
+  if (bad) throw bad.reason;
+  return rs.map((r) => (r as PromiseFulfilledResult<unknown>).value) as T;
+}

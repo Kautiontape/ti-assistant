@@ -1,7 +1,7 @@
 import { getForkHandler } from "../../../../src/fork/actions/registry"; // ktn seam S4
 import { forkAfterUpdate } from "../../../../src/fork/server/afterUpdate"; // ktn seam S9
 import { ForkConflict, forkGuard } from "../../../../src/fork/server/guard"; // ktn seam S9
-import { saveLine } from "../../../../src/fork/server/saveLine"; // ktn seam S16
+import { allRead, saveLine } from "../../../../src/fork/server/saveLine"; // ktn seam S16
 import {
   DocumentData,
   DocumentReference,
@@ -404,7 +404,7 @@ function updateInTransaction(
   return db.runTransaction(async (t) => {
     const gameData = await getGameDataInTransaction(gameRef, t);
     // ktn seam S16: the reads that need only the phase, all at once.
-    const [currentTurn, timers, logToUpdate] = await Promise.all([
+    const [currentTurn, timers, logToUpdate] = await allRead([
       getCurrentTurnLogEntriesInTransaction(gameRef, t, gameData.state.phase),
       getTimersInTransaction(timerRef, t),
       getLogToUpdate(gameRef, t),
