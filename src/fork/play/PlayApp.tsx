@@ -171,17 +171,16 @@ export default function PlayApp() {
   // phases the helped player's turn (they may end it from their own phone).
   // Only these effects stop it: a write that returns late must not stop a help
   // started for the next player in the meantime.
-  useEffect(() => setHelping(undefined), [phase]);
-  useEffect(() => {
-    if ((phase === "ACTION" || phase === "STRATEGY") && helping && helping !== active) setHelping(undefined);
-  }, [phase, active, helping]);
-  // Whose turn it is doesn't change when the helped player goes again or is the last one left.
+  // Not while a save is under way: the phone already shows the next turn then, and a refused End turn comes back.
   const helpTurn = useRef<Optional<{ who: FactionId; turn: TurnShown }>>(undefined);
   useEffect(() => {
-    if (!helping) helpTurn.current = undefined;
-    else if (helpTurn.current?.who !== helping) helpTurn.current = { who: helping, turn: turnShown(state, log) };
-    else if (phase === "ACTION" && turnMoved(helpTurn.current.turn, state, log)) setHelping(undefined);
-  }, [helping, phase, active, log]);
+    if (!helping) { helpTurn.current = undefined; return; }
+    if (helpTurn.current?.who !== helping) helpTurn.current = { who: helping, turn: turnShown(state, log) };
+    if (w.pending) return;
+    const { turn } = helpTurn.current;
+    // Whose turn it is doesn't change when the helped player goes again or is the last one left (turnMoved).
+    if (phase !== turn.phase || ((phase === "ACTION" || phase === "STRATEGY") && helping !== active) || (phase === "ACTION" && turnMoved(turn, state, log))) setHelping(undefined);
+  }, [helping, phase, active, log, w.pending]);
   // One save for them and the phone is its own seat's again, unless that save only opened the next step (the
   // action chosen, a component played). A sheet with more steps (a splice) finishes first: some live inside
   // the helped player's card and would go with it.

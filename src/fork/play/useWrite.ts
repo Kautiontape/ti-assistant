@@ -118,7 +118,9 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
 }
 
 // Saves that only open the next step of an action: a phone helping with it stays until that step is saved.
-const OPENS_NEXT_STEP = new Set(["SELECT_ACTION", "UNSELECT_ACTION", "PLAY_COMPONENT", "UNPLAY_COMPONENT", "SELECT_FACTION", "SELECT_SUB_COMPONENT"]);
+const OPENS_NEXT_STEP = new Set(["SELECT_ACTION", "UNSELECT_ACTION", "PLAY_COMPONENT", "UNPLAY_COMPONENT", "SELECT_FACTION", "SELECT_SUB_COMPONENT",
+  "REVEAL_AGENDA", "HIDE_AGENDA", "SELECT_ELIGIBLE_OUTCOMES", // Executive Order, up to its vote
+  "PURGE_TECH", "UNPURGE_TECH"]); // Vaults of the Heir and Ta Zern: the technology first, then what it brings
 
 // How long the same tap counts as a retry of the one that got no answer, not as a new one.
 const RETRY_MS = 60_000;
