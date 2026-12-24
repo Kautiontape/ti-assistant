@@ -85,8 +85,9 @@ The server code is `src/fork/server/seats.ts`, with the PIN limits, the daily ca
 owner's rights and what a claim does to a seat record in `src/fork/server/seatClaim.ts`.
 /play's state is `forkPrivate/<gameId>.seats`
 (`{ [factionId]: { keyHash, pinHash, claimedAt, moreKeyHashes?, misses? } }`; `keyHash` is the owner's key, `moreKeyHashes` the joined phones', `misses` today's wrong PINs). Routes read the key
-from the `X-Seat-Key` header with `seatFromRequest(gameId, req)`, which returns the faction
-or `undefined`. Features that read private things (notes, DMs) use that and never take a seat from a URL or body.
+from the `X-Seat-Key` header with `seatsForRequest(gameId, req)`, which returns the faction the
+key opens (if any), the name its data is stored under, and which seats are set up. The download
+uses the shorter `seatFromRequest`, which returns the faction or `undefined`. Features that read private things (notes, DMs) use that and never take a seat from a URL or body.
 
 The Twilight's Fall draft's seats (`src/fork/tfdraft/seats.ts`, state in
 `forkDrafts/<id>/private/hands.seats`; see `README.md`) use that module too, so
@@ -96,7 +97,7 @@ same daily cap, the same key made by the phone before it claims (kept in
 `tfdraft-newkey-<id>-<player>` until the server answers) and the same owner-only new PIN and "Sign out other phones". Only the
 draft's checks, messages and PIN salt (`tfdraft:<id>`) differ, and a draft seat
 can't be given up. One difference in practice: a phone that opens someone else's free seat (to see
-their cards or pick for them) sets that seat up, so it is the seat's owner, and the
+their cards or pick for them) is asked first, and then sets that seat up, so it is the seat's owner, and the
 player's own phone joins with the PIN. The PIN sheet says so (assumed: acting for
 someone is allowed, and the owner is whoever set the seat up).
 
