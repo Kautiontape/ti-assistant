@@ -355,9 +355,10 @@ export function DictatePolicyRows({ ctx }: { ctx: Ctx }) {
   const laws = Object.values(d.agendas).filter((a) => a?.passed && a.type === "LAW").length;
   const turn = getCurrentTurnLogEntries(d.actionLog);
   const current = getObjectiveScorers(turn, "Dictate Policy") as FactionId[];
-  if (!dictate || laws < 3 || !(current.length || !(dictate.scorers ?? []).length || dictate.type === "STAGE ONE")) return null;
+  // Scored this turn: Take back stays, even if a law has gone since.
+  if (!dictate || (laws < 3 && !current.length) || !(current.length || !(dictate.scorers ?? []).length || dictate.type === "STAGE ONE")) return null;
   const scorers = dictate.scorers ?? [];
-  const can = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).filter((id) => current.includes(id) || !scorers.includes(id));
+  const can = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).filter((id) => current.includes(id) || (laws >= 3 && !scorers.includes(id)));
   const secret = dictate.type === "SECRET";
   return (
     <section className={kit.card} aria-label="Dictate Policy">
