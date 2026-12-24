@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { canEditGame } from "../../../../../server/util/fetch";
 import { readJson } from "../../../../../src/fork/server/body";
-import { cleanBy, restoreGame, restoreInfo } from "../../../../../src/fork/server/restore";
+import { DB_DOWN, databaseAnswers, cleanBy, restoreGame, restoreInfo } from "../../../../../src/fork/server/restore";
 import { validGameId } from "../../../../../src/fork/server/storage";
 
 // Putting a game back to an earlier moment (src/fork/server/restore.ts,
@@ -39,6 +39,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ gameId:
   if (!read.ok) return read.res.status === 413 ? read.res : err("Send {\"to\": \"<moment>\", \"by\": \"<your name>\"}.", 400);
   const body = read.body as { to?: unknown; by?: unknown } | null;
   if (!body || typeof body.to !== "string") return err("Send {\"to\": \"<moment>\", \"by\": \"<your name>\"}.", 400);
+  if (!(await databaseAnswers(gameId))) return err(DB_DOWN, 503);
   if (!(await canEditGame(gameId))) return err("This game has a password. Restore it from a device that has entered it.", 403);
   let to = body.to;
   if (to === "newest") {

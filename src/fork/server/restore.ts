@@ -51,6 +51,21 @@ async function hard<T>(write: () => Promise<T>): Promise<T> {
   }
 }
 
+// A database that isn't answering: a restore says so at once. Without this its steps
+// wait for the database, and the restore runs whenever it comes back, long after whoever
+// asked gave up. The route asks before its own first read (the password check) too.
+export const DB_DOWN = "The database isn't answering, so nothing was changed. The table sheet still works; try the restore again when the database is back.";
+export async function databaseAnswers(gameId: string): Promise<boolean> {
+  try {
+    const db = await getFirestoreAdmin();
+    await within(DB_MS, "the database", db.collection("games").doc(gameId).get());
+    return true;
+  } catch (e) {
+    console.log(`restore: ${gameId}: the database isn't answering`, e);
+    return false;
+  }
+}
+
 export async function restoreGame(gameId: string, to: string, by: string): Promise<RestoreResult> {
   if (!storageReady()) return { ok: false, status: 503, error: "This server keeps no copies (no bucket is set)." };
   if (!validMoment(to)) return { ok: false, status: 400, error: "Which moment? Send its name from the list." };
@@ -65,15 +80,8 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     const gameRef = db.collection("games").doc(gameId);
     const id = Date.now();
 
-    // A database that isn't answering: say so now. Without this the steps below wait
-    // for it, and the restore runs whenever it comes back, long after whoever asked gave up.
     step = "asking the database";
-    try {
-      await within(DB_MS, "the database", gameRef.get());
-    } catch (e) {
-      console.log(`restore: ${gameId}: the database isn't answering`, e);
-      return { ok: false, status: 503, error: "The database isn't answering, so nothing was changed. The table sheet still works; try the restore again when the database is back." };
-    }
+    if (!(await databaseAnswers(gameId))) return { ok: false, status: 503, error: DB_DOWN };
 
     step = "the mark";
     // 1. The mark. If the game isn't there, this is a rebuild and there is nothing to mark.
