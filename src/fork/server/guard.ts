@@ -14,7 +14,7 @@ import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
 import { onTable } from "../actions/onTable";
 import { isRepeat, SAVED_ALREADY, tapOf } from "../actions/repeat";
-import { unseenSame } from "../actions/sameSave";
+import { entryKey, unseenSame } from "../actions/sameSave";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf, type Answer } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
@@ -36,6 +36,8 @@ export type Expect = {
   noVoting?: boolean; // START_VOTING: the phone showed the vote not started yet
   same?: string[]; // a save with no guard of its own: the saves in the phone's log that say exactly the same (sameSave.ts)
   seq?: number; // with `same`: the game's sequenceNum when it was tapped, so a phone that has seen everything is never refused
+  top?: string | null; // with `same`: the newest log entry the phone showed (a save that writes only the log doesn't move sequenceNum)
+  takesBack?: boolean; // UNDO_GENOME / LEAVE_SPLICE / HIDE_EDICT: the phone showed the line this save takes back (sameSave.ts)
   prior?: string | null; // CAST_VOTES / PLAY_RIDER / SWAP_MAP_TILES: the faction's vote (the rider, this turn's swap) the phone showed, as eventKey(), null for none
   noEdict?: boolean; // CHOOSE_EDICT: the phone showed no edict chosen yet for this slot (the tyrant's or Radiant Aur's)
   scored?: number; // SCORE_OBJECTIVE / UNSCORE_OBJECTIVE: how often the phone showed it scored (timesScored)
@@ -216,11 +218,16 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     const key = now ? eventKey((now.data as { event?: unknown }).event) : null;
     if (key !== ex.prior) throw new ForkConflict(vote ? `${ev.faction}'s vote was changed on another phone just before this` : `the ${ev.rider} was changed on another phone just before this`);
   }
-  if (ex.same !== undefined && (ex.seq ?? 0) !== (gameData.sequenceNum ?? 0)) {
+  const upToDate = (ex.seq ?? 0) === (gameData.sequenceNum ?? 0) && ex.top === (turn[0] ? entryKey(turn[0]) : null);
+  if (ex.same !== undefined && !upToDate) {
     // The game was saved since this phone's screen, and one of those saves says exactly what this one says.
     if (unseenSame(turn, data, ex.same)) throw new ForkConflict("that was just saved from another phone");
     // Or it was done another way (taken back twice): this save would change nothing and only log that it did.
     if (changesNothing(gameData, data)) throw new ForkConflict("that is already done");
+  }
+  if (ex.takesBack) {
+    const handler = getHandler(gameData, data);
+    if (handler && !hasTarget(handler)) throw new ForkConflict("there's nothing left to take back");
   }
   if (ex.newest !== undefined) {
     const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(1));

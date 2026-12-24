@@ -16,7 +16,7 @@ import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } fro
 import { eventKey } from "../actions/eventKey";
 import { onTable } from "../actions/onTable";
 import { SAVED_ALREADY } from "../actions/repeat";
-import { shownSame } from "../actions/sameSave";
+import { entryKey, shownSame, showsTaken } from "../actions/sameSave";
 import type { Expect } from "../server/guard";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf } from "../actions/secondary";
@@ -75,7 +75,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
   const agenda = () => { const on = onTable(since()); return on ? { agenda: on, ...(agendas[on]?.resolved ? {} : { unresolved: on }) } : undefined; };
   // The saves this phone shows that say exactly the same, and how many saves the game had: src/fork/actions/sameSave.ts.
   // From the phone's newest log, not a sheet's from when it opened: a second tap in an open sheet has seen the first.
-  const same = () => ({ same: shownSame(game.actionLog ?? log, e), seq: (game.sequenceNum ?? 0) + sent.length });
+  const newest = game.actionLog ?? log;
+  const same = () => ({ same: shownSame(newest, e), seq: (game.sequenceNum ?? 0) + sent.length, top: newest[0] ? entryKey(newest[0]) : null, ...(showsTaken(newest, e) ? { takesBack: true } : {}) });
   switch (e.action) {
     case "ADVANCE_PHASE":
       return { phase: state.phase, round: state.round };

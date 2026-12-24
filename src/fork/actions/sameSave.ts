@@ -12,6 +12,7 @@
 // A player gaining a second point, a card played twice, a planet lost, claimed and lost again are all saved.
 // Any other save, however far behind the phone is, is never refused by this rule. Pages loaded before it and
 // upstream's own pages name nothing, and are saved as before.
+import { TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "./eventKey";
 import { tapOf } from "./repeat";
 
@@ -35,4 +36,20 @@ export const shownSame = (log: Entry[], data: unknown) => log.filter((e) => same
 export function unseenSame<T extends Entry>(turn: T[], data: unknown, named: string[]) {
   const tap = tapOf(data)?.id;
   return turn.find((e) => sameSave(e, data) && !named.includes(entryKey(e)) && (!tap || tapOf(e.data)?.id !== tap));
+}
+
+// Take-backs that write nothing but the log: all they do is remove the line of what they take back. From two
+// phones the second finds no such line, and used to be logged itself: a line saying it was taken back again,
+// which Undo would answer by doing the thing once more. So the phone says when it shows that line (`takesBack`),
+// and the guard refuses the save once the line is gone. Looked for where the server looks: the newest entries
+// through the first turn boundary. A phone that doesn't show it (the older of two edicts) says nothing, as before.
+const TAKES_BACK: Record<string, string> = { UNDO_GENOME: "USE_GENOME", LEAVE_SPLICE: "JOIN_SPLICE", HIDE_EDICT: "CHOOSE_EDICT" };
+export function showsTaken(log: Entry[], data: unknown): boolean {
+  const d = data as { action: string; event?: unknown }, taken = TAKES_BACK[d.action];
+  if (!taken) return false;
+  for (const e of log) {
+    if (sameSave(e, { action: taken, event: d.event })) return true;
+    if (TURN_BOUNDARIES.includes((e.data as { action: string }).action)) return false;
+  }
+  return false;
 }
