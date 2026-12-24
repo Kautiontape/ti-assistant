@@ -83,7 +83,10 @@ async function combatOpen(t: Transaction, gameRef: DocumentReference<DocumentDat
 const blank = (v: unknown) => v === undefined || v === null || v === "DELETE" || (typeof v === "object" && !Object.keys(v as object).length);
 function changesNothing(gameData: StoredGameData, data: GameUpdateData): boolean {
   try {
-    const handler = getHandler(gameData, data);
+    // On a copy: some of upstream's handlers write into the game they are given while they work out their updates
+    // (an expedition slot, the Imperial point's scorers). On the game itself that would look like nothing changed,
+    // and the save's own handler, built next by the route, would find it already done and write nothing.
+    const handler = getHandler(structuredClone(gameData), structuredClone(data));
     if (!handler) return false;
     for (const entry of (gameData.actionLog ?? []) as ActionLogEntry<GameUpdateData>[]) { // as the route walks this turn's log
       const does = handler.getActionLogAction(entry);
