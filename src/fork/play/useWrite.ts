@@ -18,6 +18,7 @@ import { timesScored } from "../actions/scored";
 import { answerOf, cardOf } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
 import { turnShown } from "../actions/turnStart";
+import { restoreSeen } from "../server/savesModel";
 import { updateGameData } from "../../util/api/handler";
 import { getOppositeHandler } from "../../util/api/opposite";
 import { getHandler } from "../../util/api/gameLog";
@@ -330,7 +331,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       const own = expectFor(lead ?? event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, tfCards, events.slice(from, done), opened?.follow);
       replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
-      const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
+      // `restored`: the restore this screen (or the sheet, when it opened) shows; one from before a restore is refused (savesModel.ts).
+      const res = await send(withActor({ ...event, ...(expect ? { expect } : {}), restored: restoreSeen(opened?.state ?? state) } as unknown as GameUpdateData, actor));
       if (!res.ok) { ok = false; conflict = res.conflict; break; }
       done++;
     }

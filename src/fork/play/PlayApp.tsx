@@ -46,6 +46,7 @@ import { seatHeaders, useSeatKey, useSeatMap } from "../notes/seatClient";
 import { TechTreeSheet } from "./TechTreeSheet";
 import { FrontierSheet } from "./Frontier";
 import { OfflineBanner } from "./Offline";
+import { RestoreWatch } from "./Restored";
 import { ClockCard, PausedBanner, useUpstreamTimers } from "./Clock";
 import { ResearchSheet } from "./NowCards";
 import { ComponentSheet, RelicSheet } from "./NowComponent";
@@ -223,6 +224,7 @@ export default function PlayApp() {
     <DockContext.Provider value={dockInfo}>
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)} data-docked={docked || undefined}>
     <PlayPopouts>
+      <RestoreWatch gameId={gameId} closeSheets={() => setOpened(undefined)} />
       <header className={styles.top}>
         <div className={styles.phase}>
           <span className={styles.phaseName}>{PHASES[phase] ?? phase}</span>
@@ -458,6 +460,7 @@ function TableTab(ctx: Ctx) {
         <RowLink onClick={() => open({ kind: "results" })} title="How the game went" detail="Points and technology by round, the map by round, time per player" />
         <RowLink href={`/api/${ctx.gameId}/download`} download={`ti-game-${ctx.gameId}.json`} title="Download the game" detail="The setup, timers and full log as a JSON file" />
         {state.phase === "END" ? <ExportRow gameId={ctx.gameId} /> : null}
+        <RowLink href={`/restore/${ctx.gameId}`} external title="Restore an earlier moment" detail="Put the game back to how it was after any change, or get the table sheet to carry on on paper" />
       </Rows>
     </section>
   );

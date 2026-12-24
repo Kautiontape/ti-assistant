@@ -16,6 +16,8 @@ bucket is private, and the app's routes read it back.
 | `games/<gameId>/photos/<id>.jpg` | A board photo, longest side 2048px. The round, phase, who took it and when are in the object's metadata, so the list survives the game's 30-day expiry in Firestore. |
 | `games/<gameId>/photos/<id>-thumb.jpg` | Its 480px thumbnail. |
 | `exports/<gameId>.json` | The whole game: the game document, timers, the full action log, and the photo paths. Overwritten by each export. |
+| `saves/<gameId>/<moment>.json.gz` | A copy of the game after each save: the game document, timers and whole log. Never overwritten; deleted by the app after 14 days. [recovery.md](recovery.md) |
+| `saves-private/<gameId>/<moment>.json.gz` | Seats, password hash, notes, direct messages and Discord settings, for rebuilding a game that is missing from the database. No route serves these. |
 
 - **Photos** (`src/fork/play/Photos.tsx`, `/api/fork/photos/<gameId>`): the
   phone shrinks a photo to 2048px JPEG before sending it; the server

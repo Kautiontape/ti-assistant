@@ -14,6 +14,7 @@ import { eventKey } from "../actions/eventKey";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf, type Answer } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
+import { restoreRefusal } from "./savesModel";
 import { turnMoved, type TurnShown } from "../actions/turnStart";
 
 export type Expect = {
@@ -78,6 +79,9 @@ function scoredAlready(gameData: StoredGameData, data: ScoreObjectiveData | Unsc
 }
 
 export async function forkGuard(t: Transaction, gameRef: DocumentReference<DocumentData>, gameData: StoredGameData, data: GameUpdateData) {
+  // While the game is being put back to an earlier moment, and from a screen that was opened before it was (restore.ts).
+  const restoring = restoreRefusal(gameData, data as { restored?: unknown });
+  if (restoring) throw new ForkConflict(restoring);
   if (nothingLeft(gameData, data)) throw new ForkConflict("there's nothing left to take back");
   // A save for a faction that isn't in the game (the Firmament once it is the Obsidian, from a phone that
   // hasn't followed) would create it: a player with points and no technologies breaks every phone.
