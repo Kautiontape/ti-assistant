@@ -76,14 +76,16 @@ export async function readAll(gameId: string): Promise<Line[]> {
   return snap.docs.flatMap((s) => linesOf(s.data() as Stored, game ?? { factions: [], seats: {} })).sort((x, y) => x.at - y.at);
 }
 
-export type SendResult = { ok: true; at: number } | { ok: false; status: number; error: string };
+export type SendResult = { ok: true; at: number; text: string } | { ok: false; status: number; error: string };
 
 // Sends from a seat only while the request's key opens it, and to a seat only once a
 // phone has set it up: whoever sets a free seat up reads its messages, so one sent
 // before that could be read by anyone. Both are checked in the same transaction, so a
 // seat given up meanwhile, the sender's or the receiver's, can't be left with a message.
+// A message whose id this seat has sent already (the answer was lost, so the phone sent it
+// again) is not stored again: the answer is the stored one.
 // `from` is the name the sender's seat is stored under, `to` the receiver's in the game.
-export async function sendMessage(req: Request, gameId: string, from: string, to: string, text: string, deleteAt?: Timestamp): Promise<SendResult> {
+export async function sendMessage(req: Request, gameId: string, from: string, to: string, text: string, id?: string, deleteAt?: Timestamp): Promise<SendResult> {
   const db = await getFirestoreAdmin();
   return db.runTransaction<SendResult>(async (tx) => {
     const seats = await stillHolds(tx, gameId, from, req);
@@ -92,10 +94,12 @@ export async function sendMessage(req: Request, gameId: string, from: string, to
     if (!seats[other]) return { ok: false, status: 409, error: `${to} hasn't set up their seat yet, so whoever sets it up first could read this. Ask them to open the game on their phone and set up their seat, then send it.` };
     const ref = db.collection("forkMessages").doc(pairId(gameId, from, other)), [a, b] = pairOf(from, other);
     const cur = ((await tx.get(ref)).data() as Stored | undefined)?.msgs ?? [];
+    const sent = id && cur.find((m) => m.id === id && m.f === from);
+    if (sent) return { ok: true, at: sent.at, text: sent.t };
     if (!roomFor(cur, text)) return { ok: false, status: 413, error: `This conversation is full (${DM_LIMITS.messages} messages).` };
-    const m: Msg = { f: from, t: text, at: nextAt(cur) };
+    const m: Msg = { f: from, t: text, at: nextAt(cur), ...(id ? { id } : {}) };
     tx.set(ref, { gameId, a, b, msgs: [...cur, m], ...(deleteAt ? { deleteAt } : {}) });
-    return { ok: true, at: m.at };
+    return { ok: true, at: m.at, text };
   });
 }
 

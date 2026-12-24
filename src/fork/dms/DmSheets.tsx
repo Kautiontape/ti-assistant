@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Ctx } from "../play/ui";
 import { SeatPanel } from "../notes/SeatPanel";
-import { useSeatKey } from "../notes/seatClient";
+import { makeSeatKey, useSeatKey } from "../notes/seatClient";
 import { inGame, oneName } from "../notes/sides";
 import { Button, Chip, kit, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import styles from "./dms.module.scss";
@@ -96,6 +96,16 @@ function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat:
 const draftKey = (gameId: string, seat: string, other: string) => `play-dm-draft-${gameId}-${oneName(seat)}-${oneName(other)}`;
 const readDraft = (key: string) => { try { return sessionStorage.getItem(key) ?? ""; } catch { return ""; } };
 const writeDraft = (key: string, text: string) => { try { text ? sessionStorage.setItem(key, text) : sessionStorage.removeItem(key); } catch { /* no storage: kept only while the sheet is open */ } };
+// The id of the message last sent from the box, kept next to the draft until it has gone: a send that seemed to fail may
+// have arrived, so the same words sent again (after a reload too) go as the same message. Emptying the box ends that.
+const idKey = (draft: string) => `${draft}-id`;
+const forgetId = (draft: string) => writeDraft(idKey(draft), "");
+const idFor = (draft: string, text: string): string => {
+  try { const last = JSON.parse(readDraft(idKey(draft)) || "null"); if (last?.text === text && typeof last.id === "string") return last.id; } catch { /* unreadable: a new one */ }
+  const id = makeSeatKey(); // random, and nothing to do with a seat
+  writeDraft(idKey(draft), JSON.stringify({ id, text }));
+  return id;
+};
 // The last message sent in each conversation, until it has gone: a thread that was left and opened again shows it's
 // still on its way, and hears how it ended. `error` is there once it has failed.
 type Sending = { text: string; done: Promise<{ ok: true } | { ok: false; error: string }>; error?: string };
@@ -105,7 +115,7 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
   const { short, factions } = ctx;
   const draft = draftKey(ctx.gameId, seat, other);
   const [text, setTextState] = useState(() => readDraft(draft));
-  const setText = (t: string) => { setTextState(t); writeDraft(draft, t); if (sending.get(draft)?.error) sending.delete(draft); };
+  const setText = (t: string) => { setTextState(t); writeDraft(draft, t); if (!t.trim()) forgetId(draft); if (sending.get(draft)?.error) sending.delete(draft); };
   const [out, setOut] = useState(() => sending.get(draft));
   const [error, setError] = useState(out?.error);
   const busy = !!out && !error;
@@ -129,9 +139,9 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
   const send = () => {
     const t = text.trim();
     if (!t || busy) return;
-    const next: Sending = { text, done: dm.send(other, t).then((r) => {
+    const next: Sending = { text, done: dm.send(other, t, idFor(draft, t)).then((r) => {
       if (!r.ok) next.error = r.error;
-      else { sending.delete(draft); if (readDraft(draft) === text) writeDraft(draft, ""); }
+      else { sending.delete(draft); forgetId(draft); if (readDraft(draft) === text) writeDraft(draft, ""); }
       return r;
     }) };
     sending.set(draft, next);

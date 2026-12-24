@@ -16,7 +16,9 @@ export const DM_OPEN_GRACE_MS = 10 * 60 * 1000;
 export const dmsOpen = (ended: boolean, endedAt: number | undefined, now = Date.now()) =>
   ended && typeof endedAt === "number" && now - endedAt >= DM_OPEN_GRACE_MS;
 
-export type Msg = { f: string; t: string; at: number }; // as stored: from, text, sent at (ms)
+// As stored: from, text, sent at (ms), and the id the phone gave it (a page from before December 2026 gives none).
+export type Msg = { f: string; t: string; at: number; id?: string };
+export const validMsgId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(id);
 export type Line = { from: string; to: string; text: string; at: number }; // as the API returns it
 
 // A conversation has one document, whichever way round the two seats are.
