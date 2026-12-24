@@ -31,9 +31,12 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
   const dirty = useRef(false);
   const saving = useRef(false);
   const alive = useRef(true);
+  const isLoaded = useRef(false); // `loaded`, for the callbacks
 
   const save = useCallback(async (): Promise<void> => {
     clearTimeout(timer.current);
+    // Until the server's copy has been read there is nothing of the player's here to save, only blank notes that would replace it.
+    if (!isLoaded.current) return;
     if (saving.current) { timer.current = setTimeout(save, 300); return; }
     saving.current = true;
     const sent = version.current;
@@ -84,7 +87,7 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
         if (dead) return;
         if (!r.ok) throw new Error(String(r.status));
         const n = draft ?? ((await r.json()).notes as Notes);
-        latest.current = n; setNotesState(n); setLoaded(true);
+        latest.current = n; setNotesState(n); isLoaded.current = true; setLoaded(true);
         if (draft) { dirty.current = true; save(); } else setState("saved");
       } catch {
         if (dead) return;
@@ -109,5 +112,8 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
     };
   }, [save]);
 
-  return { notes, edit, state, error, loaded, retry: save };
+  // "Try again": loads what couldn't be loaded, or saves what couldn't be saved.
+  const retry = useCallback(() => { if (isLoaded.current) void save(); else setReload((x) => x + 1); }, [save]);
+
+  return { notes, edit, state, error, loaded, retry };
 }
