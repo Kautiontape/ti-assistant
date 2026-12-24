@@ -127,13 +127,15 @@ export default function RestorePage({ gameId }: { gameId: string }) {
         {failed ? <p role="alert">{failed}</p> : null}
         {cut && game?.underway && !busy ? <p className={kit.sub} role="status">{cut.by} is putting the game back to {when(momentAt(cut.to) ?? cut.at)} right now.</p> : null}
         {cut && !game?.underway ? (
-          <div className={kit.banner} role="alert">
-            <span className={kit.grow}>
+          <div className={kit.banner} role="alert" style={{ display: "grid" }}>
+            <span>
               A restore to {when(momentAt(cut.to) ?? cut.at)} by {cut.by} didn't finish, and nothing can be saved until {canCancel(cut) ? "it is finished or cancelled. It hadn't changed anything yet." : "it is finished. It can't be cancelled: part of the log is already changed."}
               {info?.bucket === false ? " It can't be finished while the copies can't be reached." : ""}
             </span>
-            {canCancel(cut) ? <Button size="small" disabled={busy} onClick={() => void cancel()}>Cancel the restore</Button> : null}
-            <Button size="small" kind="primary" disabled={busy || !cutTo} onClick={() => { if (cutTo) setAsking(cutTo); }}>Finish it</Button>
+            <span className={kit.line}>
+              {canCancel(cut) ? <Button size="small" disabled={busy} onClick={() => void cancel()}>Cancel the restore</Button> : null}
+              <Button size="small" kind="primary" disabled={busy || !cutTo} onClick={() => { if (cutTo) setAsking(cutTo); }}>Finish it</Button>
+            </span>
           </div>
         ) : null}
         {notCancelled ? <p role="alert">{notCancelled}</p> : null}
