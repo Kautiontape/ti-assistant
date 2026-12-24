@@ -59,6 +59,7 @@ export default function NewGame() {
   const [sheet, setSheet] = useState<"events" | number>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [asking, setAsking] = useState(false); // Start over, asked first
   const [discordStatus] = useDiscordStatus();
   const [discord, setDiscord] = useState<DiscordChoice>();
   // A game made whose Discord choice didn't save: the page says so instead of moving on.
@@ -166,7 +167,7 @@ export default function NewGame() {
   function reset() {
     setCount(6); setSeats(Array.from({ length: 8 }, () => ({}))); setSpeaker(0);
     setExpansions(new Set(START_EXPANSIONS)); setEvents(new Set()); setHide(new Set(START_HIDE));
-    setVariant("normal"); setVp(10); setVp2(10); setMapStyle("standard"); setMapString(""); setPassword(""); setError("");
+    setVariant("normal"); setVp(10); setVp2(10); setMapStyle("standard"); setMapString(""); setPassword(""); setError(""); setAsking(false);
   }
 
   const missing = active.findIndex((s) => !s.id || !s.color || (alliance && s.alliancePartner === undefined));
@@ -325,7 +326,15 @@ export default function NewGame() {
               {blocker ? <p className={kit.sub}>{blocker}</p> : null}
               {error ? <p className={kit.sub} role="alert">{error}</p> : null}
               <Button kind="primary" size="tall" block disabled={!!blocker || pending} onClick={start}>{pending ? "Making the game…" : "Start the game"}</Button>
-              <Button kind="quiet" block onClick={reset}>Start over</Button>
+              {asking ? (
+                <>
+                  <p className={kit.confirm}>Clear every seat, the map and the options?</p>
+                  <div className={kit.buttons}>
+                    <Button onClick={reset}>Clear it all</Button>
+                    <Button onClick={() => setAsking(false)}>Keep it</Button>
+                  </div>
+                </>
+              ) : <Button kind="quiet" block onClick={() => setAsking(true)}>Start over</Button>}
             </>
           )}
         </section>
