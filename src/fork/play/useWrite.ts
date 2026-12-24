@@ -14,6 +14,8 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
+import { onTable } from "../actions/onTable";
+import type { Expect } from "../server/guard";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
@@ -61,11 +63,13 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 
 // What the phone saw when it was tapped, for the writes two phones tend to make
 // together (the server refuses a write whose game has moved on).
-function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, tfCards: StoredGameData, sent: GameUpdateData[], follow?: FactionId) {
+function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, tfCards: StoredGameData, sent: GameUpdateData[], follow?: FactionId): Optional<Expect> {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
   // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
   const since = () => (state.phase === "ACTION" ? turn : [...getCurrentTurnLogEntries(log)].reverse());
+  // The agenda this phone shows on the table (and not yet resolved): what a vote, a rider or a card on it belongs to.
+  const agenda = () => { const on = onTable(since()); return on ? { agenda: on, ...(agendas[on]?.resolved ? {} : { unresolved: on }) } : undefined; };
   switch (e.action) {
     case "ADVANCE_PHASE":
       return { phase: state.phase, round: state.round };
@@ -92,8 +96,19 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       const ev = e.event as { faction?: string; rider?: string };
       const now = since().find((x) => x.data.action === e.action && (e.action === "CAST_VOTES"
         ? (x.data.event as { faction?: string }).faction === ev.faction : (x.data.event as { rider?: string }).rider === ev.rider));
-      return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null };
+      return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null, ...agenda() };
     }
+    case "REVEAL_AGENDA":
+      // A second reveal, from a phone that still shows nothing on the table, would put two agendas there.
+      return { agenda: onTable(since()) };
+    case "START_VOTING":
+      return { ...agenda(), ...(state.votingStarted ? {} : { noVoting: true }) };
+    case "HIDE_AGENDA":
+    case "SELECT_ELIGIBLE_OUTCOMES":
+    case "PLAY_ACTION_CARD":
+    case "PLAY_PROMISSORY_NOTE":
+      // With an agenda on the table these belong to it; with none (a card in the action phase) nothing is said.
+      return agenda();
     case "REVEAL_OBJECTIVE":
       // A reveal tapped in one phase that arrives after the game moved on is refused.
       return { phase: state.phase, round: state.round };
@@ -110,7 +125,7 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "ADD_TECH": {
       // From a follow sheet: the follow must still stand (saved just before this, or already shown).
       const card = e.action === "ADD_TECH" && follow === e.event.faction ? cardOf(log) : undefined;
-      if (card) return { answer: { faction: follow, state: "DONE", card } };
+      if (card) return { answer: { faction: follow!, state: "DONE", card } };
       const picks = splicePicks(since(), e);
       // Who the phone showed holding the card: nobody, or the player it is taken from.
       if (e.action === "GAIN_TF_CARD") return { picks, owner: tfCard(e.event, tfCards).owner ?? null };

@@ -11,6 +11,7 @@ import { getHandler } from "../../util/api/gameLog";
 import { ORPHANS } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
+import { onTable } from "../actions/onTable";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf, type Answer } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
@@ -28,6 +29,8 @@ export type Expect = {
   newest?: number; // UNDO (and /play's own undos of a resolve): the server time of the entry the phone means to undo
   agendaNum?: number; // RESOLVE_AGENDA: the agenda the phone showed (1 or 2); resolving it in the agenda phase moves on to the next
   unresolved?: AgendaId; // RESOLVE_AGENDA: the phone showed this agenda not resolved yet (Executive Order doesn't move agendaNum)
+  agenda?: AgendaId | null; // a vote, a rider, a card, a veto, "Start voting", a reveal: the agenda the phone showed on the table (onTable), null for none
+  noVoting?: boolean; // START_VOTING: the phone showed the vote not started yet
   prior?: string | null; // CAST_VOTES / PLAY_RIDER / SWAP_MAP_TILES: the faction's vote (the rider, this turn's swap) the phone showed, as eventKey(), null for none
   noEdict?: boolean; // CHOOSE_EDICT: the phone showed no edict chosen yet for this slot (the tyrant's or Radiant Aur's)
   scored?: number; // SCORE_OBJECTIVE / UNSCORE_OBJECTIVE: how often the phone showed it scored (timesScored)
@@ -125,6 +128,12 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   if (ex.openCombat && !(await combatOpen(t, gameRef, turn))) throw new ForkConflict("no combat is open");
   if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`agenda ${s.agendaNum} is on now`);
   if (ex.unresolved && gameData.agendas?.[ex.unresolved]?.resolved) throw new ForkConflict(`${ex.unresolved} is already resolved`);
+  if (ex.agenda !== undefined) {
+    // Saved after its agenda was resolved, vetoed or taken back, it would count for the next agenda, or for none.
+    const now = onTable(turn);
+    if (now !== ex.agenda) throw new ForkConflict(!now ? `${ex.agenda} is no longer on the table` : ex.agenda ? `${now} is on the table now` : `${now} is already revealed`);
+  }
+  if (ex.noVoting && s.votingStarted) throw new ForkConflict("the vote has already started");
   if (ex.noEdict && data.action === "CHOOSE_EDICT") {
     // Choosing an edict ends a "turn", so the tyrant's isn't in this one: look back to the start of the phase.
     const entries = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").where("data.action", "in", ["ADVANCE_PHASE", "CHOOSE_EDICT"]).limit(5));
