@@ -11,6 +11,7 @@ import { getHandler } from "../../util/api/gameLog";
 import { ORPHANS } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
+import { splicePicks } from "../actions/splicePicks";
 import { turnMoved, type TurnShown } from "../actions/turnStart";
 
 export type Expect = {
@@ -25,7 +26,9 @@ export type Expect = {
   newest?: number; // UNDO (and /play's own undos of a resolve): the server time of the entry the phone means to undo
   agendaNum?: number; // RESOLVE_AGENDA: the agenda the phone showed (1 or 2); resolving it in the agenda phase moves on to the next
   unresolved?: AgendaId; // RESOLVE_AGENDA: the phone showed this agenda not resolved yet (Executive Order doesn't move agendaNum)
-  prior?: string | null; // CAST_VOTES / PLAY_RIDER: the faction's vote (or the rider) the phone showed, as eventKey(), null for none
+  prior?: string | null; // CAST_VOTES / PLAY_RIDER / SWAP_MAP_TILES: the faction's vote (the rider, this turn's swap) the phone showed, as eventKey(), null for none
+  noEdict?: boolean; // CHOOSE_EDICT: the phone showed no edict chosen yet for this slot (the tyrant's or Radiant Aur's)
+  picks?: number; // a splice pick: how many had been taken when the phone showed whose pick it is
   holders?: Record<string, string>; // SWAP_STRATEGY_CARDS: who the phone showed holding each of the two cards
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
 };
@@ -102,6 +105,22 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   if (ex.openCombat && !(await combatOpen(t, gameRef, turn))) throw new ForkConflict("no combat is open");
   if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`agenda ${s.agendaNum} is on now`);
   if (ex.unresolved && gameData.agendas?.[ex.unresolved]?.resolved) throw new ForkConflict(`${ex.unresolved} is already resolved`);
+  if (ex.noEdict && data.action === "CHOOSE_EDICT") {
+    // Choosing an edict ends a "turn", so the tyrant's isn't in this one: look back to the start of the phase.
+    const entries = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").where("data.action", "in", ["ADVANCE_PHASE", "CHOOSE_EDICT"]).limit(5));
+    for (const { data: d } of entries.docs.map((x) => x.data() as ActionLogEntry<GameUpdateData>)) {
+      if (d.action !== "CHOOSE_EDICT") break;
+      if (!!d.event.tyrant === !!data.event.tyrant) throw new ForkConflict(`${d.event.edictId} is already chosen`);
+    }
+  }
+  if (ex.picks !== undefined) {
+    const picks = splicePicks(turn, data);
+    if (picks !== undefined && picks !== ex.picks) throw new ForkConflict("someone just took a card in the splice, so the next player is up");
+  }
+  if (ex.prior !== undefined && data.action === "SWAP_MAP_TILES") {
+    const now = turn.find((e) => e.data.action === "SWAP_MAP_TILES");
+    if ((now ? eventKey((now.data as { event?: unknown }).event) : null) !== ex.prior) throw new ForkConflict("the map was just changed on another phone");
+  }
   if (ex.prior !== undefined && (data.action === "CAST_VOTES" || data.action === "PLAY_RIDER")) {
     // Two phones writing the same faction's vote (or the same rider): the one that didn't see the other's is refused.
     const vote = data.action === "CAST_VOTES";

@@ -13,6 +13,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
+import { splicePicks } from "../actions/splicePicks";
 import { turnShown } from "../actions/turnStart";
 import { updateGameData } from "../../util/api/handler";
 import { getOppositeHandler } from "../../util/api/opposite";
@@ -60,6 +61,8 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>) {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
+  // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
+  const since = () => (state.phase === "ACTION" ? turn : [...getCurrentTurnLogEntries(log)].reverse());
   switch (e.action) {
     case "ADVANCE_PHASE":
       return { phase: state.phase, round: state.round };
@@ -77,12 +80,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "CAST_VOTES":
     case "PLAY_RIDER": {
       // The faction's vote (or the rider) as this phone shows it; another phone's newer one refuses this write.
-      // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
-      const since: ActionLog = [];
-      if (state.phase === "ACTION") { for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; since.push(x); } }
-      else since.push(...getCurrentTurnLogEntries(log).reverse());
       const ev = e.event as { faction?: string; rider?: string };
-      const now = since.find((x) => x.data.action === e.action && (e.action === "CAST_VOTES"
+      const now = since().find((x) => x.data.action === e.action && (e.action === "CAST_VOTES"
         ? (x.data.event as { faction?: string }).faction === ev.faction : (x.data.event as { rider?: string }).rider === ev.rider));
       return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null };
     }
@@ -91,6 +90,18 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       return { phase: state.phase, round: state.round };
     case "PLAY_COMPONENT":
       return { noComponent: true };
+    case "SWAP_MAP_TILES": {
+      // "Take back" sends a swap too: each names the swap the phone showed, or none.
+      const now = since().find((x) => x.data.action === e.action);
+      return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null };
+    }
+    case "CHOOSE_EDICT":
+      return { phase: state.phase, round: state.round, noEdict: true };
+    case "GAIN_TF_CARD":
+    case "ADD_TECH": {
+      const picks = splicePicks(since(), e);
+      return picks === undefined ? undefined : { picks };
+    }
     case "START_COMBAT":
       return { noCombat: true };
     case "END_COMBAT":
@@ -258,8 +269,10 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     let ok = true;
     let conflict: Optional<string>;
     let done = from;
+    // A tie-break or hidden agenda sent with a resolve belongs to that agenda, and is refused with it.
+    const resolve = events.find((e) => e.action === "RESOLVE_AGENDA");
     for (const event of events.slice(from)) {
-      const own = expectFor(event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards);
+      const own = expectFor(resolve && (event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA") ? resolve : event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards);
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
       if (!res.ok) { ok = false; conflict = res.conflict; break; }
