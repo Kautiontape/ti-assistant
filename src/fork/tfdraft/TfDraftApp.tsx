@@ -17,6 +17,7 @@ import styles from "../play/play.module.scss";
 import { Button, Choices, cx, kit, More, RowAction, RowLink, Rows, Sheet, Swatch, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
 import { byPriority, KELERES, PRIORITY } from "./cards";
 import { holding, kingOf, presetOf, status, type SecretStep, type SnakeKind, type TfDraft } from "./draft";
+import { MapCodes } from "../play/MapCodes";
 import { boardLayout } from "./board";
 import { arrangeFor, STYLE_NAMES, type Layout } from "./layouts";
 import { KIND_NAMES, runThrough, stepName } from "./text";
@@ -615,6 +616,7 @@ function Live({ d }: { d: TfDraft }) {
         <div className={styles.board}><div className={styles.boardInner} style={{ cursor: "default" }}>
           <GameMap mapString={tokens.join(" ")} mapStyle={layout.mapStyle} factions={[]} expansions={["POK", "THUNDERS EDGE", "TWILIGHTS FALL"] as Expansion[]} hideLegend hideFracture />
         </div></div>
+        {!s.step ? <MapCodes mapString={tokens.join(" ")} expansions={["POK"]} homes={layout.homes.map((at, seat) => ({ number: tokens[at], who: nameOf(s.playerAt[seat]) }))} /> : null}
       </section>
     );
   }

@@ -11,6 +11,7 @@ import { Optional } from "../../util/types/types";
 import styles from "../play/play.module.scss";
 import { Button, Choices, Cite, cx, kit, RowLink, Rows, Sheet as KitSheet, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
 import { FactionPopouts } from "../home/FactionInfo";
+import { MapCodes } from "../play/MapCodes";
 import { layoutFor } from "./layout";
 import { buildMapString, drawFactions, holdings, newSeed, pickerAt, sliceStats, type Draft, type Layout, type PickKind, type TileInfo } from "./milty";
 import { draftableFactions, makeSlices } from "./NewDraft";
@@ -350,6 +351,7 @@ function MapPreview({ d, w, fname, nameOf }: { d: Draft; w: Layout; fname: (f: s
       <div className={styles.board}><div className={styles.boardInner} style={{ cursor: "default" }}>
         <GameMap mapString={mapString} mapStyle={w.style} factions={factionAt.map((f) => (f ? { id: f as FactionId } : {}))} expansions={d.expansions as Expansion[]} hideLegend hideFracture />
       </div></div>
+      {d.picks.length === n * 3 ? <MapCodes mapString={withSlices} expansions={d.expansions} homes={seated.map((p, pos) => ({ number: getFactionSystemNumber({ id: factionAt[pos] as FactionId }), who: `${fname(factionAt[pos]!)} (${nameOf(p)})` }))} /> : null}
       <ul className={styles.list}>
         {seated.map((p, pos) => (
           <li key={pos}><b className={kit.grow}>{POSITIONS[pos]}</b><span className={kit.sub}>{p >= 0 ? [nameOf(p), holdings(d.picks, p).faction ? fname(holdings(d.picks, p).faction!) : null, holdings(d.picks, p).slice !== undefined ? `Slice ${holdings(d.picks, p).slice! + 1}` : null].filter(Boolean).join(" · ") : "Open"}</span></li>
