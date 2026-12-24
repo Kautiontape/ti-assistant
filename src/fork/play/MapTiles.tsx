@@ -86,6 +86,18 @@ export function MapTileFollowUp({ played, active, ctx }: { played: string; activ
 }
 
 export function MapTileSheet(p: { component: string; faction: FactionId; close: () => void; ctx: Ctx }) {
+  const done = placed(useCurrentTurn());
+  // Once a component's map change is saved, from whichever phone, a second one would replace its log entry and
+  // leave neither to take back. While this phone's own save is under way the sheet stays as it is.
+  if (done && !p.ctx.w.pending) {
+    const swap = RIFTWALKER.has(p.component);
+    return (
+      <KitSheet title={`${p.component}: ${swap ? "swap two systems" : "add a system"}`} close={p.close}>
+        <p className={kit.sub}>Already recorded: {swap ? `systems ${done.oldItem.systemNumber} and ${done.newItem.systemNumber} were swapped` : `system ${done.newItem.systemNumber} was added`}. To change it, take it back on Now first.</p>
+        <Button block onClick={p.close}>Close</Button>
+      </KitSheet>
+    );
+  }
   return RIFTWALKER.has(p.component) ? <RiftwalkerSheet {...p} /> : <AddTileSheet {...p} />;
 }
 
