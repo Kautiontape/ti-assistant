@@ -100,8 +100,11 @@ export default function NowStatus(ctx: Ctx) {
               label: <span className={kit.line} style={{ width: "100%" }}>
                 <Chip faction={id} factions={factions} short={short} small />
                 <span className={kit.grow} />
-                <Tag tone={s.publics.length ? "done" : undefined}>{s.publics.length ? "Public ✓" : "Public"}</Tag>
-                <Tag tone={s.secrets.length ? "done" : undefined}>{s.secrets.length ? "Secret ✓" : "Secret"}</Tag>
+                {/* Only what is scored, one above the other: side by side the second was cut off on a 360 px phone. */}
+                <span style={{ display: "grid", gap: 4, justifyItems: "end" }}>
+                  {s.publics.length ? <Tag tone="done">Public ✓</Tag> : null}
+                  {s.secrets.length ? <Tag tone="done">Secret ✓</Tag> : null}
+                </span>
               </span>,
             };
           })} />
