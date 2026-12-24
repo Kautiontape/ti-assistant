@@ -9,7 +9,7 @@ import "server-only";
 // hand or make its secret and home picks. Public picks and undo stay open to anyone.
 // The game's Discord choice waits beside them, in private/discord (../draft/server).
 // Once the game exists only the seats' key hashes are left in that document.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { POST as dataUpdate } from "../../../app/api/[gameId]/dataUpdate/route";
 import { POST as createGame } from "../../../app/api/create-game/route";
@@ -246,6 +246,26 @@ export function tfGamePayload(d: TfDraft, baseFactions: Record<string, { color?:
 
 const CLAIM_MS = 60_000;
 
+// The game create-game makes from this body: the one an earlier start of this
+// draft made and couldn't finish setting up, or a new one. Remembered on the
+// draft (made) as soon as it exists, so a retry doesn't leave another half-made
+// game, and another Discord thread, behind. Picks changed since (an undo) make
+// a different body, so a new game. The setup saves can all be sent again: each
+// replaces its own earlier one.
+async function madeGame(ref: FirebaseFirestore.DocumentReference, d: TfDraft, body: string) {
+  const hash = createHash("sha256").update(body).digest("hex");
+  if (d.made?.hash === hash) {
+    const db = await getFirestoreAdmin();
+    if ((await db.collection("games").doc(d.made.gameId).get()).get("state.phase") === "SETUP") return d.made.gameId;
+  }
+  // Upstream's own create-game handler, called in-process.
+  const res = await createGame(new Request("http://localhost/api/create-game", { method: "POST", headers: { "Content-Type": "application/json" }, body }));
+  const { gameid } = (await res.json()) as { gameid?: string };
+  if (!res.ok || !gameid) throw new Error(`create-game answered ${res.status}`);
+  await ref.update({ made: { gameId: gameid, hash } });
+  return gameid;
+}
+
 // discordSaved is false only when the draft's Discord choice didn't reach the game.
 export async function startTfGame(id: string): Promise<{ gameId: string; discordSaved?: false }> {
   const db = await getFirestoreAdmin();
@@ -262,14 +282,10 @@ export async function startTfGame(id: string): Promise<{ gameId: string; discord
   try {
     const intl = await getIntl("en");
     const { factions, speaker, options, choices } = tfGamePayload(claimed.draft, getFactions(intl) as Record<string, { color?: string }>);
-    // Upstream's own create-game and dataUpdate handlers, called in-process.
-    const res = await createGame(new Request("http://localhost/api/create-game", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factions, speaker, options }),
-    }));
-    const { gameid } = (await res.json()) as { gameid?: string };
-    if (!res.ok || !gameid) throw new Error(`create-game answered ${res.status}`);
+    const gameid = await madeGame(ref, claimed.draft, JSON.stringify({ factions, speaker, options }));
     // Before the first dataUpdate: each save posts to Discord by the settings it finds.
     const discordSaved = await applyDiscord(ref, gameid);
+    // Upstream's dataUpdate handler, called in-process.
     for (const event of choices) {
       const r = await dataUpdate(new Request(`http://localhost/api/${gameid}/dataUpdate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -277,7 +293,7 @@ export async function startTfGame(id: string): Promise<{ gameId: string; discord
       }), { params: Promise.resolve({ gameId: gameid }) });
       if (!r.ok) throw new Error(`CHOOSE_TF_FACTION for ${event.factionId} answered ${r.status}`);
     }
-    await ref.update({ gameId: gameid, creating: FieldValue.delete() });
+    await ref.update({ gameId: gameid, creating: FieldValue.delete(), made: FieldValue.delete() });
     await dropDiscord(ref);
     // The cards aren't needed once the game exists: everything is public now.
     // Only the seats' key hashes stay (no cards, Keleres seed or PIN hashes),

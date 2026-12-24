@@ -159,7 +159,11 @@ breaks it, look at:
 - Upstream's `dataUpdate` route, called in-process with `CHOOSE_TF_FACTION`
   (Planet, then Unit) for each King. The Planet choice gives the King that
   faction's home planets, and `getFactionSystemNumber` draws its home tile in
-  the King's P# spot.
+  the King's P# spot. If one of these saves fails, the draft remembers the game it
+  made (`made`: its id and a hash of what it was made from) and the next "Create
+  the game" finishes that one, so a retry doesn't leave another game and Discord
+  thread behind. This relies on a repeated `CHOOSE_TF_FACTION` replacing its own
+  earlier log entry. Picks changed in between make a new game.
 - `getDefaultMapString` for each player count (standard at 3 and 6, warp at
   4, 5, 7 and 8), through the Milty draft's `miltyLayout` in
   `src/fork/draft/milty.ts`, which throws if upstream's template stops matching

@@ -78,6 +78,7 @@ export interface TfDraft {
   updatedAt: number;
   gameId?: string;
   creating?: number;
+  made?: { gameId: string; hash: string }; // a game made by a start that failed before it was set up (startTfGame)
 }
 
 // Kept server-side only (a subcollection browsers can't read).
