@@ -15,6 +15,7 @@ import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
 import { timesScored } from "../actions/scored";
+import { answerOf, cardOf } from "../actions/secondary";
 import { splicePicks } from "../actions/splicePicks";
 import { turnShown } from "../actions/turnStart";
 import { updateGameData } from "../../util/api/handler";
@@ -60,7 +61,7 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 
 // What the phone saw when it was tapped, for the writes two phones tend to make
 // together (the server refuses a write whose game has moved on).
-function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, sent: GameUpdateData[]) {
+function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, sent: GameUpdateData[], follow?: FactionId) {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
   // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
@@ -77,7 +78,13 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "MARK_SECONDARY": {
       // A Follow/Skip that arrives after End turn must not land on the next player's card.
       const card = (turn.find((x) => x.data.action === "SELECT_ACTION")?.data as { event?: { action?: string } } | undefined)?.event?.action;
-      return { phase: state.phase, active: state.activeplayer, ...(card ? { card } : {}) };
+      return { phase: state.phase, active: state.activeplayer, ...(card ? { card, answer: { faction: e.event.faction, state: answerOf(log, e.event.faction), card } } : {}) };
+    }
+    case "JOIN_SPLICE":
+    case "LEAVE_SPLICE": {
+      // The splice's own switches: on or off for the answer the phone shows.
+      const card = cardOf(log);
+      return card ? { answer: { faction: e.event.factionId, state: answerOf(log, e.event.factionId), card } } : undefined;
     }
     case "CAST_VOTES":
     case "PLAY_RIDER": {
@@ -101,6 +108,9 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       return { phase: state.phase, round: state.round, noEdict: true };
     case "GAIN_TF_CARD":
     case "ADD_TECH": {
+      // From a follow sheet: the follow must still stand (saved just before this, or already shown).
+      const card = e.action === "ADD_TECH" && follow === e.event.faction ? cardOf(log) : undefined;
+      if (card) return { answer: { faction: follow, state: "DONE", card } };
       const picks = splicePicks(since(), e);
       return picks === undefined ? undefined : { picks };
     }
@@ -198,7 +208,8 @@ function useCheckedUndo() {
   };
 }
 
-export type Seen = { state: GameState; log: ActionLog; agendas: Partial<Record<AgendaId, Agenda>> };
+// `follow`: the player a follow sheet answers for, so its technology is refused if they skipped meanwhile.
+export type Seen = { state: GameState; log: ActionLog; agendas: Partial<Record<AgendaId, Agenda>>; follow?: FactionId };
 
 // `waiting`: a stand-in shown while another save is running. `as`: the player this phone just saved it for.
 // `head`: a first line in bold. A refused save has one, so what was tapped ("Creuss ended their turn") can't
@@ -226,6 +237,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const lastId = useRef<Optional<string>>(undefined);
   const partial = useRef<Optional<{ key: string; done: number; id: string; at: number }>>(undefined);
   const saving = useRef<Optional<string>>(undefined); // the save under way
+  const ids = useRef(new Set<string>()); // the actor ids of this phone's saves
   const missed = useRef<Optional<string>>(undefined); // another change tapped while it ran
 
   const show = (t: Omit<Toast, "id">) => setToast({ ...t, id: Date.now() });
@@ -300,6 +312,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
         return false;
       }
     }
+    ids.current.add(id);
     const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
     let ok = true;
     let conflict: Optional<string>;
@@ -307,8 +320,11 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     let replaced = false; // a vote or rider that stood before this one
     // A tie-break or hidden agenda sent with a resolve belongs to that agenda, and is refused with it.
     const resolve = events.find((e) => e.action === "RESOLVE_AGENDA");
+    // Joining or leaving a splice belongs to the answer it is sent with, and is refused with it too.
+    const answer = events.find((e) => e.action === "MARK_SECONDARY");
     for (const event of events.slice(from)) {
-      const own = expectFor(resolve && (event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA") ? resolve : event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, events.slice(from, done));
+      const lead = event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA" ? resolve : event.action === "JOIN_SPLICE" || event.action === "LEAVE_SPLICE" ? answer : undefined;
+      const own = expectFor(lead ?? event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, events.slice(from, done), opened?.follow);
       replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
@@ -412,5 +428,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     }
   }
 
-  return { write, undoNewest, pending, toast, setToast, seen, savedFor };
+  // Whether this phone saved that entry (a refused save leaves none).
+  const saidHere = (e: ActionLogEntry<GameUpdateData>) => ids.current.has(actorOf(e)?.id ?? "");
+
+  return { write, undoNewest, pending, toast, setToast, seen, savedFor, saidHere };
 }

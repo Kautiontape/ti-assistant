@@ -286,7 +286,7 @@ export function ResearchSheet({ faction: factionId, follow, close, ctx }: { fact
   const { short, w } = ctx;
   // A follow says whose turn and card it answers as the sheet showed them when it opened, so a sheet
   // left open across End turn can't follow the next player's card (src/fork/server/guard.ts).
-  const [opened] = useState(w.seen);
+  const [opened] = useState(() => ({ ...w.seen(), follow: follow ? factionId : undefined }));
   // The follow goes first: if only it saves, the technology is still on the list to tap again. Once it's
   // saved, a tap records only the technology. (While a save runs the sheet stays as it was.)
   const done = !!follow && ctx.factions[factionId]?.secondary === "DONE";

@@ -230,12 +230,15 @@ function RidersSheet({ d, faction, rider: card, close, ctx }: { d: AgendaData; f
   const [who, setWho] = useState<Optional<FactionId>>(first);
   const [rider, setRider] = useState<Optional<string>>(first && card && ridersFor(first, d.currentTurn, factions, d.options, d.state.phase).includes(card) ? card : undefined);
   const [outcome, setOutcome] = useState<Optional<string>>();
+  // Done with a choice that isn't confirmed says so once; `left` is the choice it was said about.
+  const [left, setLeft] = useState<string>();
   const played = getPlayedRiders(d.currentTurn).filter((r) => r.faction);
   const can = players(ctx).filter((id) => canFactionPredict(id, d.currentTurn));
   const riders = who ? ridersFor(who, d.currentTurn, factions, d.options, d.state.phase) : [];
   const targets = getTargets(d.ballot, factions, d.strategyCards, d.planets, d.agendas, d.objectives, d.options, d.intl).filter((t) => t.id !== "Abstain");
   const label = (o: string) => outcomeLabel(d, ctx, o);
   const name = (r: string) => riderString(r, d.intl);
+  const choice = who && riders.length && !w.pending ? [who, rider, outcome].join("|") : undefined;
   return (
     <KitSheet title="Riders" close={close}>
       {played.length ? (
@@ -263,7 +266,8 @@ function RidersSheet({ d, faction, rider: card, close, ctx }: { d: AgendaData; f
           }}>Confirm</Button>
         </>
       ) : null}
-      <Button block onClick={close}>Done</Button>
+      {choice && left === choice ? <p className={kit.confirm} role="alert">{short(who)}&apos;s choice isn&apos;t recorded yet. {rider && outcome ? "Tap Confirm to record it" : rider ? "Pick the outcome, then Confirm" : "Pick the rider and the outcome, then Confirm"}, or tap Done again to leave it out.</p> : null}
+      <Button block onClick={() => (choice && left !== choice ? setLeft(choice) : close())}>Done</Button>
     </KitSheet>
   );
 }
