@@ -210,7 +210,7 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
             {ended ? null : <div className={draftStyles.stageHead}>
               <div className={kit.line}>
                 <h1 className={draftStyles.heading}>
-                  {done ? "What everyone took" : acting === undefined ? `${nameOf(up)} is picking` : `${acting === me ? "Your" : `${nameOf(acting)}'s`} pick: ${oneOf(need)}`}
+                  {done ? "What everyone took" : acting === undefined ? `${nameOf(up)} is picking` : `${acting === me ? "Your" : `${nameOf(acting)}'s`} pick: a ${oneOf(need)}`}
                 </h1>
                 {helpingOut ? <Button kind="quiet" onClick={() => setHelping(undefined)}>Stop</Button>
                   : !done && acting === undefined ? <Button forOther size="small" onClick={() => setHelping(up)}>Pick for {nameOf(up)}</Button> : null}
@@ -317,7 +317,7 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
             <section className={cx(kit.card, styles.hero)} aria-label="Your pick">
               {acting !== me ? <div className={kit.banner}><span className={kit.grow}>You're picking for <b>{nameOf(acting)}</b>.</span><Button size="small" onClick={() => setHelping(undefined)}>Stop</Button></div> : null}
               <p className={kit.eyebrow}><span>{acting === me ? "Your pick" : `${nameOf(acting)}'s pick`}</span></p>
-              <h2 className={kit.title}>Take {oneOf(need)}</h2>
+              <h2 className={kit.title}>Take a {oneOf(need)}</h2>
               <Choices label="What to pick" hideLabel value={view} onChange={setView}
                 options={need.map((k) => ({ value: k as View, label: k === "slice" ? "Slices" : k === "faction" ? "Factions" : "Positions" }))} />
             </section>
@@ -420,8 +420,8 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
   );
 }
 
-// "a slice, a faction or a position"
-const oneOf = (kinds: PickKind[]) => `a ${kinds.join(", a ").replace(/, a ([^,]*)$/, " or a $1")}`;
+// "slice, a faction or a position"
+const oneOf = (kinds: PickKind[]) => kinds.join(", a ").replace(/, a ([^,]*)$/, " or a $1");
 
 function badges(st: ReturnType<typeof sliceStats>, spell = false) {
   return [
