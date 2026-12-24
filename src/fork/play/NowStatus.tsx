@@ -240,7 +240,7 @@ function GiveSheet({ giver, close, ctx }: { giver: FactionId; close: () => void;
   const holder = throneHolder(objectives, giver);
   const [to, setTo] = useState<Optional<FactionId>>();
   const g = short(giver), t = to ? short(to) : "", h = holder ? short(holder) : "";
-  const sentence = !to ? null
+  const sentence = !to || to === holder ? null // the holder: another phone just recorded it
     : to === giver ? `${h} returns Support for the Throne to ${g}, losing 1 victory point?`
     : holder ? `${g} moves Support for the Throne from ${h} to ${t}: ${h} loses 1 victory point and ${t} gains 1?`
     : `${g} gives ${t} Support for the Throne, granting ${t} +1 victory point?`;
