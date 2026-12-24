@@ -3,14 +3,23 @@
 // number first, and the string Tabletop Simulator's TI4 mod builds the map
 // from (tileList.ts). Used by the Map tab and both drafts.
 import { useRef, useState } from "react";
-import { Button, cx, kit, More } from "../ui/kit";
-import styles from "./MapCodes.module.scss";
+import { Button, kit, More } from "../ui/kit";
 import { tilesToPull, ttsString, type Home, type Tile } from "./tileList";
+
+// Styled here rather than in a module of its own: how Next groups the stylesheets depends on how many there are and
+// their sizes, and one more changed which of the kit's and play.module.scss's rules win on /play.
+const LIST: React.CSSProperties = { listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: "6px 14px" };
+const TILE: React.CSSProperties = { display: "inline-flex", alignItems: "baseline", gap: 5, minWidth: "2.4ch" };
+// Whole and selectable, for copying by hand; it wraps between tiles.
+const STRING = {
+  width: "100%", minWidth: 0, boxSizing: "border-box", resize: "none", fieldSizing: "content", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 10,
+  background: "var(--bg)", color: "var(--ink)", fontSize: 16, lineHeight: 1.5, overflow: "auto",
+} as React.CSSProperties;
 
 function Tiles({ tiles }: { tiles: Tile[] }) {
   return (
-    <ul className={styles.tiles}>
-      {tiles.map((t) => <li key={t.label}><b className={kit.num}>{t.label}</b>{t.count > 1 ? <span className={kit.sub}>×{t.count}</span> : null}{t.who ? <span className={kit.sub}>{t.who}</span> : null}</li>)}
+    <ul style={LIST}>
+      {tiles.map((t) => <li key={t.label} style={TILE}><b className={kit.num} style={{ fontSize: "calc(var(--fs) * 1.12)" }}>{t.label}</b>{t.count > 1 ? <span className={kit.sub}>×{t.count}</span> : null}{t.who ? <span className={kit.sub}>{t.who}</span> : null}</li>)}
     </ul>
   );
 }
@@ -50,7 +59,7 @@ export function MapCodes({ mapString, homes, expansions }: { mapString: string; 
       </div>
       <div className={kit.section} role="group" aria-label="Tabletop Simulator string">
         <p className={kit.label}>Tabletop Simulator string</p>
-        <textarea ref={text} className={cx(kit.num, styles.string)} readOnly rows={4} value={tts} aria-label="Tabletop Simulator string" onFocus={(e) => e.currentTarget.select()} />
+        <textarea ref={text} className={kit.num} style={STRING} readOnly rows={4} value={tts} aria-label="Tabletop Simulator string" onFocus={(e) => e.currentTarget.select()} />
         <Button block onClick={copy}>Copy the TTS string</Button>
         <p className={kit.sub} role="status">{(said.of === tts && said.text) || "0 is a home system. The mod moves each player's home marker there."}</p>
       </div>
