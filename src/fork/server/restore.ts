@@ -25,7 +25,7 @@ import { FieldValue, type DocumentData, type DocumentReference, type Firestore }
 import { getFirestoreAdmin } from "../../util/server";
 import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, readPrivateThings, recentMoments, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
 import { saveLine } from "./saveLine";
-import { KEEP_MS, REBUILD_AHEAD, restoredTimers, batches, canCancel, enc, expiresNoSooner, lastWrite, logPlan, restoredGame, restoringMark, validMoment, type EncStamp, type Restored, type Restoring } from "./savesModel";
+import { REBUILD_AHEAD, restoredTimers, batches, canCancel, enc, expiresNoSooner, expiryFor, lastWrite, logPlan, restoredGame, restoringMark, validMoment, type EncStamp, type Restored, type Restoring } from "./savesModel";
 import { storageReady } from "./storage";
 
 const BATCH = 400;
@@ -106,12 +106,12 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
       if (!g.exists) return undefined;
       const mark = restoringMark(g.get("state.forkRestore") as Restoring | undefined, { id, to, by });
       tx.update(gameRef, { "state.forkRestore": mark });
-      return { ...mark, expires: enc(g.get("deleteAt")) as EncStamp | undefined };
+      return { ...mark, expires: enc(g.get("deleteAt")) };
     })));
     const kind = marked ? "rewind" : "rebuild";
-    // What is written expires no sooner than this: a rebuilt game gets a new game's 30 days, and
-    // going back to an older moment of it later keeps them.
-    const until = marked ? marked.expires : { __ts: [Math.floor((id + KEEP_MS) / 1000), 0] } satisfies EncStamp;
+    // What is written expires no sooner than this: a rebuilt game gets a new game's 30 days (so does one the
+    // database has begun to delete), and going back to an older moment of it later keeps them.
+    const { until, extend } = expiryFor(marked?.expires, id);
 
     step = "the copy of the game as it is";
     // 2. The game as it is now, unless a restore cut short already kept it.
@@ -148,7 +148,7 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     else await hard(() => timersRef.delete());
 
     // A rebuild's private things, each only where the database has none.
-    const privateThings = marked ? undefined : await writePrivateThings(db, gameId, until!);
+    const privateThings = extend ? await writePrivateThings(db, gameId, until) : undefined;
 
     step = "the game document";
     // A rebuild has no live game to read the number from: above the newest copy's, with room for a phone's taps since.

@@ -58,7 +58,8 @@ export function batches<T>(items: T[], size: number): T[][] {
 
 // Two marks in the game document's `state`, both the fork's own. In `state` because
 // that is the one part of the game the phone's store hands to the screens untouched
-// (buildCompleteState), and upstream only ever writes single fields of it.
+// (buildCompleteState), and upstream writes single fields of it, but for one case: undoing a phase change puts
+// the whole state back as it was then, and with it the forkRestored of that time (or none).
 // - state.forkRestore, while a restore runs (and after one that was cut short, until
 //   it is run again): saves are refused, and the phones say so.
 // - state.forkRestored, from the last restore that finished: its id is what a
@@ -73,10 +74,10 @@ type Game = Record<string, unknown> & { state?: Record<string, unknown> };
 // with `before`; a try after one that got that far has both from its first moment, since the log may be half old.
 export function restoringMark(prev: Partial<Restoring> | undefined, { id, to, by }: { id: number; to: string; by: string }): Restoring {
   const cut = prev?.running ? prev : undefined;
-  return { id, to, by, at: id, running: true, kind: "rewind", ...(cut?.before ? { before: cut.before } : {}), ...(cut?.writing ? { writing: true } : {}) };
+  return { id, to, by, at: id, running: true, kind: "rewind", ...(cut?.before ? { before: cut.before } : {}), ...(cut?.writing || cut?.before ? { writing: true } : {}) };
 }
 // Until then nothing in the game has changed, so the restore can simply be dropped.
-export const canCancel = (mark: Partial<Restoring> | undefined) => !!mark?.running && !mark.writing;
+export const canCancel = (mark: Partial<Restoring> | undefined) => !!mark?.running && !mark.writing && !mark.before; // both are set in one write
 
 // What a restore's last write (the game document) finds. It is tried again when its answer didn't come, and
 // by then it may have landed: the mark is gone and the game names this restore. That is done, not failed.
@@ -131,8 +132,8 @@ export function expiresNoSooner<T extends Record<string, unknown>>(data: T, unti
   return sooner ? { ...data, deleteAt: until } : data;
 }
 
-// Which moments look damaged: the log only grows, except that Undo takes entries off one by one and a
-// restore puts a shorter log back. So a moment with far fewer entries than the last good one is marked,
+// Which moments look damaged: the log only grows, except that Undo takes entries off one by one, choosing another
+// action takes a turn's off at once, and a restore puts a shorter log back. So a moment with far fewer entries (a quarter gone) than the last good one is marked,
 // and so are the ones after it, until the entries are back or another moment is put back (`restored`: that
 // restore's id, `restoredTo`: the moment, whose own mark the game then has). `list` is newest first.
 type Counted = { name: string; entries?: number; restored?: string; restoredTo?: string };
@@ -145,10 +146,20 @@ export function markDamaged<T extends Counted>(list: T[]): (T & { damaged?: true
     const putBack = m.restored !== restored;
     restored = m.restored;
     const lost = (good ?? 0) - m.entries;
-    if (putBack ? bad.has(m.restoredTo ?? "") : lost >= 20 && lost >= (good ?? 0) / 10) bad.add(m.name);
+    if (putBack ? bad.has(m.restoredTo ?? "") : lost >= 20 && lost >= (good ?? 0) / 4) bad.add(m.name);
     else good = m.entries;
   }
   return list.map((m) => (bad.has(m.name) ? { ...m, damaged: true } : m));
+}
+
+// What a restore on a game that is still there may not expire sooner than: the game's own date. But a game whose
+// day has passed, or nearly, is being deleted piece by piece, and one whose date is damaged has none to go by:
+// those get 30 days like a rebuilt one, and `extend` says its private things need them too.
+export function expiryFor(live: unknown, now: number): { until: EncStamp; extend: boolean } {
+  const ts = (live as { __ts?: unknown } | undefined)?.__ts;
+  const own = Array.isArray(ts) && ts.length === 2 && ts.every(Number.isFinite) ? (live as EncStamp) : undefined;
+  if (own && own.__ts[0] * 1000 > now + 2 * 24 * 60 * 60 * 1000) return { until: own, extend: false };
+  return { until: { __ts: [Math.floor((now + KEEP_MS) / 1000), 0] }, extend: true };
 }
 
 // Which copies to delete: those older than `keepMs`, by the time in their name, except
