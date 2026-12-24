@@ -155,6 +155,9 @@ export function CovertOutcomes({ d, ctx }: { d: AgendaData; ctx: Ctx }) {
   const { w, short, seat } = ctx;
   const types = [...new Set(Object.values(d.agendas).filter((a): a is Agenda => !!a && !a.target && a.elect !== "???").map((a) => a.elect))];
   const [pick, setPick] = useState<Optional<OutcomeType>>(d.outcomes);
+  // Another phone's answer replaces a pick not confirmed here: confirming it would overwrite theirs and drop the riders played since.
+  const [seen, setSeen] = useState(d.outcomes);
+  if (seen !== d.outcomes && !w.pending) { setSeen(d.outcomes); setPick(d.outcomes); }
   const helpSpeaker = d.speaker !== seat;
   const name = (t: OutcomeType) => (t === "For/Against" ? "For or against" : outcomeString(t, d.intl));
   return (
