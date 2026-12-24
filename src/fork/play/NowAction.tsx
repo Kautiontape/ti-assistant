@@ -146,7 +146,7 @@ export default function NowAction(ctx: Ctx) {
                 {tactical ? <FrontierRow active={active} ctx={ctx} /> : null}
                 {actor ? <SingularityRow active={actor} ctx={ctx} /> : null}
                 {actor ? <BaalRow active={actor} ctx={ctx} /> : null}
-                {tactical && ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true })} title="Scored a secret?" detail="Action-phase secrets, up to 4 a turn" /> : null}
+                {tactical && ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true })} title="Scored a secret?" detail="Action-phase secrets" /> : null}
                 {actor ? <MartyrRows actor={actor} ctx={ctx} /> : null}
                 <ExpeditionButton active={active} ctx={ctx} />
                 <RowLink href={factionPage} external title="More controls" detail="Upstream's full page" />
