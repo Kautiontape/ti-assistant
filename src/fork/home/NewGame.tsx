@@ -114,11 +114,11 @@ export default function NewGame() {
     }));
   }
   function processed(str: string, style = mapStyle, n = count) {
-    return str ? processMapString(str, style, n, has("THUNDERS EDGE")) : "";
+    return str ? processMapString(str.replace(/\s+/g, " "), style, n, has("THUNDERS EDGE")) : "";
   }
   function readMap(str: string, style: MapStyle) {
     if (!str.trim() || !MAP_STRING.test(str.trim())) return;
-    const ids = extractFactionIds(str.trim(), style, count, has("THUNDERS EDGE"));
+    const ids = extractFactionIds(str.trim().replace(/\s+/g, " "), style, count, has("THUNDERS EDGE"));
     if (ids && Object.keys(ids).length) assign(ids);
   }
   function changeCount(n: number) {
