@@ -5,6 +5,7 @@ import {
   getTimersInTransaction,
 } from "../../../../server/util/fetch";
 import { saveLine } from "../../../../src/fork/server/saveLine"; // ktn seam S16
+import { timersFromBefore } from "../../../../src/fork/server/savesModel"; // ktn seam S16
 import { getFirestoreAdmin } from "../../../../src/util/server";
 
 export async function POST(
@@ -34,6 +35,11 @@ export async function POST(
         return new Response("Missing info", {
           status: 422,
         });
+      }
+
+      // ktn seam S16: nor does a clock from before a restore (docs/ktn/recovery.md).
+      if (timersFromBefore(timers, data.timers)) {
+        return NextResponse.json(timers);
       }
 
       if ((timers.game ?? 0) > (data.timers.game ?? 0)) {

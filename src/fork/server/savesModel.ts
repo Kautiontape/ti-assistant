@@ -101,6 +101,16 @@ export function restoreRefusal(game: { state?: object }, data: { restored?: unkn
   if (seen !== restoreSeen(state)) return `the game was put back to an earlier moment${last?.by ? ` by ${last.by}` : ""}, and this screen was from before that`;
 }
 
+// The timers a restore writes: the copy's, stamped with the restore. A phone keeps
+// whichever clock is further on (seam S15) and sends it every few seconds, so without
+// the stamp every open phone would put the old time straight back.
+export const restoredTimers = (timers: Record<string, unknown>, id: number) => ({ ...timers, restored: id });
+
+// Whether `theirs` (a phone's clock) is from before the restore `ours` (the timers
+// document) carries. Such a clock doesn't count, however far ahead it is.
+export const timersFromBefore = (ours: object | undefined, theirs: object | undefined) =>
+  ((ours as { restored?: unknown } | undefined)?.restored ?? 0) !== ((theirs as { restored?: unknown } | undefined)?.restored ?? 0);
+
 // One run at a time per key. A request that arrives during a run asks for one more
 // run after it and gets that run's result, so the last run always starts after the
 // last request: runs can't finish out of order (as exportGame.ts does for exports).

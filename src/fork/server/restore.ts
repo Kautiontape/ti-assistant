@@ -21,7 +21,7 @@ import "server-only";
 import { FieldValue, type DocumentData, type DocumentReference, type Firestore } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
-import { batches, enc, logPlan, restoredGame, validMoment, type Restored, type Restoring } from "./savesModel";
+import { restoredTimers, batches, enc, logPlan, restoredGame, validMoment, type Restored, type Restoring } from "./savesModel";
 import { storageReady } from "./storage";
 
 const BATCH = 400;
@@ -77,7 +77,7 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
 
     // 4. The timers.
     const timersRef = db.collection("timers").doc(gameId);
-    if (copy.timers) await timersRef.set(fromCopy(copy.timers));
+    if (copy.timers) await timersRef.set(fromCopy(restoredTimers(copy.timers, id)));
     else await timersRef.delete();
 
     // A rebuild's private things, each only where the database has none.
