@@ -163,7 +163,8 @@ export async function changeTfDraft(id: string, body: Record<string, unknown>, s
     const secret = seeded ? { ...stored, keleresSeed: newKeleresSeed() } : stored;
     if ((checked.action === "secret" || checked.action === "home") && !seatOpens(secret, seatKey, checked.player)) throw new TfDraftError(403, `Enter ${nameOf(d, checked.player)}'s PIN on this phone to pick for them.`, { needKey: true });
     if (checked.action !== "secret" && body.seen !== d.log.length) throw new TfDraftError(409, "Someone picked since. The draft has been updated; check it and try again.");
-    if (checked.action === "undo" && d.creating) throw new TfDraftError(409, "The game is being created.");
+    // Past CLAIM_MS nobody is creating it any more (a restart cut it off), as startTfGame has it.
+    if (checked.action === "undo" && d.creating && Date.now() - d.creating < CLAIM_MS) throw new TfDraftError(409, "The game is being created.");
     // `by`: whose phone made a pick for another player. Kept only when this
     // request's key opens seat `by`; the phone's word for it isn't enough.
     const byOk = checked.action !== "undo" && typeof body.by === "number" && body.by !== checked.player && seatOpens(secret, seatKey, body.by);
@@ -179,7 +180,7 @@ export async function changeTfDraft(id: string, body: Record<string, unknown>, s
       const who = Object.keys(secret.seats ?? {}).map(Number).find((p) => seatOpens(secret, seatKey, p));
       undoLog = { undoLog: [...(d.undoLog ?? []), { at: Date.now(), took, ...(who !== undefined ? { by: who } : {}) }].slice(-UNDO_LOG_KEPT) };
     }
-    tx.update(ref, { log: r.log, updatedAt: Date.now(), ...undoLog });
+    tx.update(ref, { log: r.log, updatedAt: Date.now(), ...undoLog, ...(checked.action === "undo" && d.creating ? { creating: FieldValue.delete() } : {}) });
     const restaged = JSON.stringify(r.secret.staged) !== JSON.stringify(secret.staged);
     if (restaged || seeded) tx.update(hands, { ...(restaged ? { staged: r.secret.staged } : {}), ...(seeded ? { keleresSeed: secret.keleresSeed } : {}) });
     return { log: r.log.length };

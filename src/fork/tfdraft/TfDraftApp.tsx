@@ -234,7 +234,8 @@ function Live({ d }: { d: TfDraft }) {
               {playersInOrder().map(playerRow)}
             </ul>
             {last && !d.gameId ? (
-              <Button block disabled={api.pending || !!d.creating} onClick={() => (undoReveals ? setSheet({ kind: "undo", step: undoReveals, seen: d.log.length }) : undo(d.log.length))}>Undo: {undoLabel()}</Button>
+              // Not off while `creating`: the server refuses then, and it alone knows when that has run out.
+              <Button block disabled={api.pending} onClick={() => (undoReveals ? setSheet({ kind: "undo", step: undoReveals, seen: d.log.length }) : undo(d.log.length))}>Undo: {undoLabel()}</Button>
             ) : null}
             <p className={kit.sub}>Draft code <b className={kit.num}>{d.id}</b>. Others join at /draft/tf with this code.</p>
           </section>

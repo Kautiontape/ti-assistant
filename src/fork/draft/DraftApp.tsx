@@ -252,7 +252,8 @@ function Live({ draft: d }: { draft: Draft }) {
               })}
             </ul>
             {last && !d.gameId ? (
-              <Button block disabled={api.pending || !!d.creating} onClick={() => api.act({ action: "undo", seen: d.picks.length }, `Undid: ${nameOf(last.player)} took ${describe(last.kind, last.value)}`)}>
+              // Not off while `creating`: the server refuses then, and it alone knows when that has run out.
+              <Button block disabled={api.pending} onClick={() => api.act({ action: "undo", seen: d.picks.length }, `Undid: ${nameOf(last.player)} took ${describe(last.kind, last.value)}`)}>
                 Undo: {nameOf(last.player)} took {describe(last.kind, last.value)}
               </Button>
             ) : null}

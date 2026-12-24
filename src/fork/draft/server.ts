@@ -181,8 +181,9 @@ export async function changeDraft(id: string, body: Record<string, unknown>) {
       }
       case "undo": {
         if (!d.picks.length) throw new DraftError(409, "Nothing to undo.");
-        if (d.creating) throw new DraftError(409, "The game is being created.");
-        tx.update(ref, { picks: d.picks.slice(0, -1) });
+        // Past CLAIM_MS nobody is creating it any more (a restart cut it off), as startGame has it.
+        if (d.creating && Date.now() - d.creating < CLAIM_MS) throw new DraftError(409, "The game is being created.");
+        tx.update(ref, { picks: d.picks.slice(0, -1), ...(d.creating ? { creating: FieldValue.delete() } : {}) });
         return { picks: d.picks.length - 1 };
       }
       case "reroll": {
