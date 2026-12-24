@@ -9,7 +9,7 @@ import { BASE_OPTIONS } from "../../../server/data/options";
 import FactionIcon from "../../components/FactionIcon/FactionIcon";
 import { DiscordChoice, DiscordFields, useDiscordStatus, WEBHOOK } from "../play/DiscordSettings";
 import styles from "../play/play.module.scss";
-import { Button, Choices, cx, kit, More, Stepper, Switch, rootAttrs, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, cx, kit, More, RowLink, Rows, Sheet, Stepper, Switch, rootAttrs, useDevicePrefs, useMedia, WIDE } from "../ui/kit";
 import draftStyles from "./draft.module.scss";
 import { layoutFor, needsPok } from "./layout";
 import { DEFAULT_LIMITS, draftOrder, drawFactions, generateSlices, MAX_SLICES, MILTY_SLOTS, newSeed, parseSlices, PLAYER_COUNTS, sliceLimit, sliceStats, slicesProblems, tilePool, type DraftLimits } from "./milty";
@@ -40,6 +40,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 export default function NewDraft() {
   const router = useRouter();
   const { prefs } = useDevicePrefs();
+  const wide = useMedia(WIDE);
+  const [sheet, setSheet] = useState<"join" | "game" | "slices" | "discord">(); // desktop only
   const base = useBase();
   const [players, setPlayers] = useState(6);
   const [names, setNames] = useState<string[]>(Array(8).fill(""));
@@ -144,6 +146,162 @@ export default function NewDraft() {
     : picked.length === factions ? `Exactly these ${picked.length} are in the draft.`
     : `${factions} of these ${picked.length} are drawn at random. Set Factions to ${picked.length} to use them all.`;
 
+  // The form's parts: one long page on a phone, behind the three rows on a desktop.
+  const joinField = (
+    <div className={kit.line}>
+      <input className={kit.search} placeholder="Draft code" value={code} onChange={(e) => setCode(e.target.value.trim())} aria-label="Draft code" autoCapitalize="off" autoCorrect="off" />
+      <Button size="small" disabled={!code} onClick={() => router.push(`/draft/${code}`)}>Join</Button>
+    </div>
+  );
+  const nameField = (
+    <input className={kit.search} placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} aria-label="Draft name" />
+  );
+  const countField = (
+    <>
+      <Choices label="How many players?" value={String(players)} onChange={(v) => choosePlayers(Number(v))}
+        options={PLAYER_COUNTS.map((n) => ({ value: String(n), label: String(n), name: `${n} players`, disabled: !pok && needsPok(n) }))} />
+      {!pok ? <p className={kit.sub}>Without Prophecy of Kings, only 6 players: the other maps use its hyperlanes.</p> : null}
+    </>
+  );
+  const nameFields = (
+    <div className={styles.grid2}>
+      {names.slice(0, players).map((n, i) => (
+        <input key={i} className={kit.search} placeholder={`Player ${i + 1}`} value={n} aria-label={`Player ${i + 1}`}
+          onChange={(e) => setNames(names.map((x, k) => (k === i ? e.target.value : x)))} />
+      ))}
+    </div>
+  );
+  const gameFields = (
+    <>
+      {toggle("Prophecy of Kings", pok, choosePok)}
+      {wide && !pok ? <p className={kit.sub}>Without it, only 6 players: the other maps use its hyperlanes.</p> : null}
+      {toggle("Thunder's Edge", te, setTe)}
+      <Choices label="Victory points" value={String(vp)} onChange={(v) => setVp(Number(v))} options={[10, 14].map((v) => ({ value: String(v), label: `${v} points` }))} />
+    </>
+  );
+  const draftFields = (
+    <>
+      {custom ? <p className={kit.sub}>{entered.length} slice{entered.length === 1 ? "" : "s"}{wide ? " entered by hand." : " entered by hand (in Advanced options)."}</p>
+        : num("Slices", sliceCount, setSlices, players, sliceMax)}
+      {num("Factions", factions, setFactionCount, players, factionMax, 1,
+        <Button size="small" disabled={factions >= factionMax} onClick={() => setFactionCount(factionMax)} aria-label={`Max: ${factionMax} factions`}>Max</Button>)}
+    </>
+  );
+  const advancedFields = (
+    <>
+      <p className={kit.eyebrow}><span>Slice limits</span></p>
+      <p className={kit.sub}>{custom ? "Not used for slices entered by hand. " : ""}Optimal value counts each planet's higher number, or half of each when they're equal, as on milty.shenanigans.be.</p>
+      {num("Minimum optimal influence", limits.minInfluence, (v) => setLimits({ ...limits, minInfluence: v }), 0, 10, 0.5)}
+      {num("Minimum optimal resources", limits.minResources, (v) => setLimits({ ...limits, minResources: v }), 0, 10, 0.5)}
+      {num("Minimum optimal total", limits.minTotal, (v) => setLimits({ ...limits, minTotal: v }), 0, 20, 0.5)}
+      {num("Maximum optimal total", limits.maxTotal, (v) => setLimits({ ...limits, maxTotal: v }), 5, 25, 0.5)}
+      {num("Legendary planets, at least", used.minLegendaries, (v) => setLimits({ ...limits, minLegendaries: v }), 0, Math.min(7, legendaryMax))}
+      {toggle("At least 2 alpha and 2 beta wormholes", limits.wormholePairs, (b) => setLimits({ ...limits, wormholePairs: b }))}
+      {toggle("At most 1 wormhole per slice", limits.oneWormhole, (b) => setLimits({ ...limits, oneWormhole: b }))}
+      <p className={kit.eyebrow}><span>Order</span></p>
+      {toggle("Keep the players' order", keepOrder, setKeepOrder, wide ? "Draft in the order of the names instead of a random one" : "Draft in the order above instead of a random one")}
+      <input className={kit.search} placeholder="Seed (optional)" value={seed} onChange={(e) => setSeed(e.target.value)} aria-label="Seed" />
+
+      <p className={kit.eyebrow}><span>Slices by hand</span></p>
+      {toggle("Enter the slices by hand", custom, setCustom, "Instead of generating them")}
+      {custom ? (
+        <>
+          <div className={draftStyles.guide}>
+            <SliceArt tiles={[]} canonical={MILTY_SLOTS} size={20} labels={["1", "2", "3", "4", "5"]} />
+            <p className={kit.sub}>One slice per line: five tile numbers separated by commas, in this order, with the home at the bottom. That's Milty's order, so slices copied from milty.shenanigans.be work as they are.</p>
+          </div>
+          <textarea className={cx(kit.search, draftStyles.slicesInput)} value={sliceText} onChange={(e) => setSliceText(e.target.value)} aria-label="Slices, one per line"
+            placeholder={"26, 39, 65, 47, 73\n25, 40, 64, 46, 72"} rows={Math.max(players + 1, 4)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          {problems.length ? (
+            <ul className={cx(kit.sub, draftStyles.problems)} aria-label="Problems with the slices">{problems.slice(0, 6).map((p) => <li key={p}>{p}</li>)}</ul>
+          ) : (
+            <div className={styles.slices} aria-label="Slices entered">
+              {entered.map((tiles, i) => {
+                const st = sliceStats(tiles.map(base.info));
+                return (
+                  <div key={i} className={styles.slice} style={{ cursor: "default" }}>
+                    <b>Slice {i + 1}</b>
+                    <SliceArt tiles={tiles} canonical={layout.canonical} size={18} />
+                    <span className={kit.num}>{st.optimal.resources} / {st.optimal.influence}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      ) : null}
+
+      <p className={kit.eyebrow}><span>Factions by hand</span></p>
+      {toggle("Choose the factions", choose, setChoose, "Only these can be drafted")}
+      {choose ? (
+        <>
+          <p className={kit.sub} aria-live="polite">{poolSummary}</p>
+          <div className={kit.line}>
+            <Button size="small" onClick={() => setChosen([...available])}>Choose all</Button>
+            <Button size="small" disabled={!picked.length} onClick={() => setChosen([])}>Clear</Button>
+          </div>
+          <div className={draftStyles.factionGrid}>
+            {[...available].sort(byName).map((f) => (
+              <Switch key={f} checked={picked.includes(f)} onChange={(b) => setChosen(b ? [...picked, f] : picked.filter((x) => x !== f))}
+                label={<span className={draftStyles.factionName}><FactionIcon factionId={f as FactionId} size={22} />{fname(f)}</span>} />
+            ))}
+          </div>
+        </>
+      ) : null}
+    </>
+  );
+  const discordFields = discordStatus && discordChoice ? <DiscordFields value={discordChoice} onChange={setDiscord} serverWebhook={discordStatus.serverWebhook} /> : null;
+  const makeButton = (
+    <>
+      {blocker ? <p className={kit.sub}>{blocker}</p> : null}
+      {error ? <p className={kit.banner} role="alert">{error}</p> : null}
+      <Button kind="primary" size="tall" block disabled={pending || !!blocker} onClick={make}>Make the draft</Button>
+    </>
+  );
+
+  if (wide) {
+    const sameLimits = (Object.keys(DEFAULT_LIMITS) as (keyof DraftLimits)[]).every((k) => limits[k] === DEFAULT_LIMITS[k]);
+    const say = (...parts: (string | false)[]) => parts.filter(Boolean).join(", ");
+    // Every rare choice in use is named, or it's hidden and forgotten.
+    const gameSays = say(name.trim(), `${vp} points`, pok && "Prophecy of Kings", te && "Thunder's Edge", !pok && !te && "base game only");
+    const slicesSay = say(custom ? `${entered.length} slice${entered.length === 1 ? "" : "s"} by hand` : `${sliceCount} slices`, `${factions} factions`,
+      !custom && (sameLimits ? "usual limits" : "limits changed"), choose && picked.length > 0 && "factions chosen", keepOrder && "players' order kept", !!seed.trim() && "seed set");
+    const closeSheet = () => setSheet(undefined);
+    return (
+      <div className={cx(kit.root, styles.root, draftStyles.root, draftStyles.desk)} {...rootAttrs(prefs)}>
+        <header className={styles.top}>
+          <div className={styles.phase}><span className={styles.phaseName}>Milty draft</span><span className={styles.round}>New</span></div>
+          <span className={kit.grow} />
+          <Button size="small" onClick={() => setSheet("join")}>Join a draft</Button>
+        </header>
+        <main className={cx(draftStyles.wide, draftStyles.form)}>
+          <h1 className={draftStyles.heading}>Who&apos;s playing?</h1>
+          <section className={cx(kit.card, draftStyles.roomy)} aria-label="Who's playing?">
+            {countField}
+            <div className={draftStyles.names}>
+              <p className={kit.label}>Names</p>
+              {nameFields}
+              <p className={kit.sub}>Leave any blank. {keepOrder ? "They draft in this order." : "The draft order is random."}</p>
+            </div>
+          </section>
+          <section className={cx(kit.card, draftStyles.quietCard)} aria-label="This draft">
+            <p className={kit.eyebrow}><span>This draft</span></p>
+            <Rows flush>
+              <RowLink onClick={() => setSheet("game")} title="Game" detail={gameSays} />
+              <RowLink onClick={() => setSheet("slices")} title="Slices and factions" detail={slicesSay} />
+              {discordFields ? <RowLink onClick={() => setSheet("discord")} title="Discord" detail={discordChoice?.on ? "Posts to your channel" : "Off"} /> : null}
+            </Rows>
+            {makeButton}
+          </section>
+        </main>
+        {sheet === "join" ? <Sheet title="Join a draft" close={closeSheet}>{joinField}</Sheet>
+          : sheet === "game" ? <Sheet title="Game" close={closeSheet}>{gameFields}{nameField}</Sheet>
+          : sheet === "slices" ? <Sheet title="Slices and factions" close={closeSheet}>{draftFields}{advancedFields}</Sheet>
+          : sheet === "discord" ? <Sheet title="Discord" close={closeSheet}>{discordFields}</Sheet> : null}
+      </div>
+    );
+  }
+
   return (
     <div className={cx(kit.root, styles.root, draftStyles.root)} {...rootAttrs(prefs)}>
       <header className={styles.top}>
@@ -152,107 +310,32 @@ export default function NewDraft() {
       <main className={styles.main}>
         <section className={kit.card} aria-label="Join a draft">
           <p className={kit.eyebrow}><span>Join a draft</span></p>
-          <div className={kit.line}>
-            <input className={kit.search} placeholder="Draft code" value={code} onChange={(e) => setCode(e.target.value.trim())} aria-label="Draft code" autoCapitalize="off" autoCorrect="off" />
-            <Button size="small" disabled={!code} onClick={() => router.push(`/draft/${code}`)}>Join</Button>
-          </div>
+          {joinField}
         </section>
 
         <section className={kit.card} aria-label="New draft">
           <p className={kit.eyebrow}><span>New draft</span></p>
           <p className={kit.sub}>Each player picks a slice of the map, a faction and a seat, one at a time in snake order, from their own phone or someone else's. When everyone has all three, the game is created with the map built.</p>
-          <input className={kit.search} placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} aria-label="Draft name" />
-          <Choices label="How many players?" value={String(players)} onChange={(v) => choosePlayers(Number(v))}
-            options={PLAYER_COUNTS.map((n) => ({ value: String(n), label: String(n), name: `${n} players`, disabled: !pok && needsPok(n) }))} />
-          {!pok ? <p className={kit.sub}>Without Prophecy of Kings, only 6 players: the other maps use its hyperlanes.</p> : null}
+          {nameField}
+          {countField}
           <p className={kit.eyebrow}><span>Players</span><span>{keepOrder ? "Draft in this order" : "Draft order is random"}</span></p>
-          <div className={styles.grid2}>
-            {names.slice(0, players).map((n, i) => (
-              <input key={i} className={kit.search} placeholder={`Player ${i + 1}`} value={n} aria-label={`Player ${i + 1}`}
-                onChange={(e) => setNames(names.map((x, k) => (k === i ? e.target.value : x)))} />
-            ))}
-          </div>
+          {nameFields}
           <p className={kit.eyebrow}><span>Game</span></p>
-          {toggle("Prophecy of Kings", pok, choosePok)}
-          {toggle("Thunder's Edge", te, setTe)}
-          <Choices label="Victory points" value={String(vp)} onChange={(v) => setVp(Number(v))} options={[10, 14].map((v) => ({ value: String(v), label: `${v} points` }))} />
+          {gameFields}
           <p className={kit.eyebrow}><span>Draft</span></p>
-          {custom ? <p className={kit.sub}>{entered.length} slice{entered.length === 1 ? "" : "s"} entered by hand (in Advanced options).</p>
-            : num("Slices", sliceCount, setSlices, players, sliceMax)}
-          {num("Factions", factions, setFactionCount, players, factionMax, 1,
-            <Button size="small" disabled={factions >= factionMax} onClick={() => setFactionCount(factionMax)} aria-label={`Max: ${factionMax} factions`}>Max</Button>)}
+          {draftFields}
           <More title="Advanced options">
             <div className={draftStyles.advanced}>
-            <p className={kit.eyebrow}><span>Slice limits</span></p>
-            <p className={kit.sub}>{custom ? "Not used for slices entered by hand. " : ""}Optimal value counts each planet's higher number, or half of each when they're equal, as on milty.shenanigans.be.</p>
-            {num("Minimum optimal influence", limits.minInfluence, (v) => setLimits({ ...limits, minInfluence: v }), 0, 10, 0.5)}
-            {num("Minimum optimal resources", limits.minResources, (v) => setLimits({ ...limits, minResources: v }), 0, 10, 0.5)}
-            {num("Minimum optimal total", limits.minTotal, (v) => setLimits({ ...limits, minTotal: v }), 0, 20, 0.5)}
-            {num("Maximum optimal total", limits.maxTotal, (v) => setLimits({ ...limits, maxTotal: v }), 5, 25, 0.5)}
-            {num("Legendary planets, at least", used.minLegendaries, (v) => setLimits({ ...limits, minLegendaries: v }), 0, Math.min(7, legendaryMax))}
-            {toggle("At least 2 alpha and 2 beta wormholes", limits.wormholePairs, (b) => setLimits({ ...limits, wormholePairs: b }))}
-            {toggle("At most 1 wormhole per slice", limits.oneWormhole, (b) => setLimits({ ...limits, oneWormhole: b }))}
-            <p className={kit.eyebrow}><span>Order</span></p>
-            {toggle("Keep the players' order", keepOrder, setKeepOrder, "Draft in the order above instead of a random one")}
-            <input className={kit.search} placeholder="Seed (optional)" value={seed} onChange={(e) => setSeed(e.target.value)} aria-label="Seed" />
-
-            <p className={kit.eyebrow}><span>Slices by hand</span></p>
-            {toggle("Enter the slices by hand", custom, setCustom, "Instead of generating them")}
-            {custom ? (
-              <>
-                <div className={draftStyles.guide}>
-                  <SliceArt tiles={[]} canonical={MILTY_SLOTS} size={20} labels={["1", "2", "3", "4", "5"]} />
-                  <p className={kit.sub}>One slice per line: five tile numbers separated by commas, in this order, with the home at the bottom. That's Milty's order, so slices copied from milty.shenanigans.be work as they are.</p>
-                </div>
-                <textarea className={cx(kit.search, draftStyles.slicesInput)} value={sliceText} onChange={(e) => setSliceText(e.target.value)} aria-label="Slices, one per line"
-                  placeholder={"26, 39, 65, 47, 73\n25, 40, 64, 46, 72"} rows={Math.max(players + 1, 4)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-                {problems.length ? (
-                  <ul className={cx(kit.sub, draftStyles.problems)} aria-label="Problems with the slices">{problems.slice(0, 6).map((p) => <li key={p}>{p}</li>)}</ul>
-                ) : (
-                  <div className={styles.slices} aria-label="Slices entered">
-                    {entered.map((tiles, i) => {
-                      const st = sliceStats(tiles.map(base.info));
-                      return (
-                        <div key={i} className={styles.slice} style={{ cursor: "default" }}>
-                          <b>Slice {i + 1}</b>
-                          <SliceArt tiles={tiles} canonical={layout.canonical} size={18} />
-                          <span className={kit.num}>{st.optimal.resources} / {st.optimal.influence}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            ) : null}
-
-            <p className={kit.eyebrow}><span>Factions by hand</span></p>
-            {toggle("Choose the factions", choose, setChoose, "Only these can be drafted")}
-            {choose ? (
-              <>
-                <p className={kit.sub} aria-live="polite">{poolSummary}</p>
-                <div className={kit.line}>
-                  <Button size="small" onClick={() => setChosen([...available])}>Choose all</Button>
-                  <Button size="small" disabled={!picked.length} onClick={() => setChosen([])}>Clear</Button>
-                </div>
-                <div className={draftStyles.factionGrid}>
-                  {[...available].sort(byName).map((f) => (
-                    <Switch key={f} checked={picked.includes(f)} onChange={(b) => setChosen(b ? [...picked, f] : picked.filter((x) => x !== f))}
-                      label={<span className={draftStyles.factionName}><FactionIcon factionId={f as FactionId} size={22} />{fname(f)}</span>} />
-                  ))}
-                </div>
-              </>
-            ) : null}
+            {advancedFields}
             </div>
           </More>
-          {discordStatus && discordChoice ? (
+          {discordFields ? (
             <div className={kit.section} role="group" aria-label="Discord">
               <p className={kit.eyebrow}><span>Discord</span></p>
-              <DiscordFields value={discordChoice} onChange={setDiscord} serverWebhook={discordStatus.serverWebhook} />
+              {discordFields}
             </div>
           ) : null}
-          {blocker ? <p className={kit.sub}>{blocker}</p> : null}
-          {error ? <p className={kit.banner} role="alert">{error}</p> : null}
-          <Button kind="primary" size="tall" block disabled={pending || !!blocker} onClick={make}>Make the draft</Button>
+          {makeButton}
         </section>
       </main>
     </div>

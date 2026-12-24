@@ -11,12 +11,17 @@ import FactionIcon from "../../components/FactionIcon/FactionIcon";
 import GameMap from "../../components/Map/GameMap";
 import { getFactionSystemNumber } from "../../util/map";
 import { Optional } from "../../util/types/types";
+import { badges } from "../draft/badges";
+import draft from "../draft/draft.module.scss";
+import { cell, DraftStrip, snakeRows, type StripRow } from "../draft/DraftStrip";
+import { HomeNames } from "../draft/HomeNames";
 import { ANOMALIES, sliceStats, toPixel } from "../draft/milty";
 import { useBase } from "../draft/useDraft";
 import styles from "../play/play.module.scss";
-import { Button, Choices, cx, kit, More, RowAction, RowLink, Rows, Sheet, Swatch, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, cx, kit, More, RowAction, RowLink, Rows, Sheet, Swatch, Tag, rootAttrs, useDevicePrefs, DockContext, useMedia, WIDE } from "../ui/kit";
 import { byPriority, KELERES, PRIORITY } from "./cards";
-import { holding, kingOf, presetOf, status, type SecretStep, type SnakeKind, type TfDraft } from "./draft";
+import { holding, kingOf, presetOf, status, type Entry, type SecretStep, type SnakeKind, type TfDraft } from "./draft";
+import { MapCodes } from "../play/MapCodes";
 import { boardLayout } from "./board";
 import { arrangeFor, STYLE_NAMES, type Layout } from "./layouts";
 import { KIND_NAMES, runThrough, stepName } from "./text";
@@ -25,12 +30,16 @@ import { claimDraftSeat, useDraftKeys, useHand, useMe, useTfApi, useTfDraft, typ
 
 const SEATS = ["Seat 1", "Seat 2", "Seat 3", "Seat 4", "Seat 5", "Seat 6", "Seat 7", "Seat 8"];
 type View = "slice" | "seat" | "pack" | "king" | "map";
+const TABS: Record<View, string> = { slice: "Slices", seat: "Seats", pack: "Packs", king: "Kings", map: "Map" };
+const SECRETS: Record<SecretStep, string> = { cards1: "Cards", cards2: "Cards", priority: "Priority", home: "Homes" };
 // What getting a seat's key is for: this phone's own seat, a secret pick for someone, or helping with a home pick.
 type SeatUse = "me" | "peek" | "help";
 // pin: a PIN shown once; others (from the owner's new PIN) is how many other phones are on the seat, and signOut the open "Sign out other phones" confirm.
 // claim: the question before this phone sets up a seat as its own, so a tap on the wrong name takes nobody's seat.
 type SheetState = { kind: "me"; error?: string } | { kind: "claim"; player: number } | { kind: "peek"; player: number } | { kind: "join"; player: number; then: SeatUse; error?: string } | { kind: "pin"; player: number; pin: string; others?: number; signOut?: boolean; error?: string }
-  | { kind: "replace"; player: number; step: SecretStep; value: string } | { kind: "undo"; step: SecretStep; seen: number } | { kind: SnakeKind; value: number | string };
+  | { kind: "replace"; player: number; step: SecretStep; value: string } | { kind: "undo"; step: SecretStep; seen: number } | { kind: "who" } | { kind: "how" } | { kind: SnakeKind; value: number | string };
+
+const isThing = (x: SheetState): x is { kind: SnakeKind; value: number | string } => x.kind === "slice" || x.kind === "seat" || x.kind === "pack" || x.kind === "king";
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { prefs } = useDevicePrefs();
@@ -40,16 +49,17 @@ function Shell({ children }: { children: React.ReactNode }) {
 export default function TfDraftApp({ id }: { id: string }) {
   const { draft, missing, error, milty } = useTfDraft(id);
   const router = useRouter();
+  const wide = useMedia(WIDE);
   // A Milty code typed into the Twilight's Fall page goes to its own draft.
   useEffect(() => { if (milty) router.replace(`/draft/${id}`); }, [milty, id, router]);
   if (error) return <Shell><section className={kit.card}><h2 className={kit.title}>The draft couldn&apos;t be read</h2><p className={kit.sub}>The server refused to send it. On a new install this usually means the Firestore rules for drafts haven&apos;t been deployed yet (docs/ktn/ci-cd.md).</p><Rows><RowLink href="/draft/tf" title="Make or join a Twilight's Fall draft" /></Rows></section></Shell>;
   if (milty) return <Shell><section className={kit.card}><h2 className={kit.title}>{id} is a Milty draft</h2><Rows><RowLink href={`/draft/${id}`} title="Open the Milty draft" /></Rows></section></Shell>;
   if (missing) return <Shell><section className={kit.card}><h2 className={kit.title}>No draft with the code {id}</h2><Rows><RowLink href="/draft/tf" title="Make or join a Twilight's Fall draft" /></Rows></section></Shell>;
   if (!draft) return <Shell><p className={kit.sub}>Loading the draft…</p></Shell>;
-  return <Live d={draft} />;
+  return <Live d={draft} wide={wide} />;
 }
 
-function Live({ d }: { d: TfDraft }) {
+function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   const router = useRouter();
   const { prefs } = useDevicePrefs();
   const base = useBase();
@@ -87,9 +97,12 @@ function Live({ d }: { d: TfDraft }) {
   // for someone else lasts until their pick is in: others picking at the same
   // time mustn't switch this phone back to its own cards.
   useEffect(() => setHelping(undefined), [d.log.length]);
+  useEffect(() => { if (wide) setHelping(undefined); }, [wide, me]); // someone else at the screen: the hand it was helping with goes away
   const peekDone = peek !== undefined && s.ready.includes(peek);
   useEffect(() => setPeek(undefined), [step?.id, peekDone]);
-  useEffect(() => { if (meLoaded && me === undefined && step) setSheet((x) => x ?? { kind: "me" }); }, [meLoaded, me, step]);
+  // First time on a phone: ask who's holding it. Once, so "just watching" is an answer.
+  const running = !!step, asked = useRef(false);
+  useEffect(() => { if (!meLoaded || asked.current) return; asked.current = true; if (me === undefined && running) setSheet((x) => x ?? { kind: "me" }); }, [meLoaded, me, running]);
   // This phone's own seat: claimed once it's chosen, and on load by a phone that chose before seats had keys.
   const claimedFor = useRef<Optional<number>>(undefined);
   useEffect(() => {
@@ -100,7 +113,21 @@ function Live({ d }: { d: TfDraft }) {
   }, [meLoaded, me, d.gameId]);
   // Once everyone has picked, the finished map is what people want to see.
   const finished = !step;
-  useEffect(() => { if (finished) setView("map"); }, [finished]);
+  const wasFinished = useRef(false);
+  useEffect(() => {
+    if (finished) setView("map");
+    if (wide && finished) setSheet((x) => (x && isThing(x) ? undefined : x)); // what was open gives way to "Create the game"
+    if (wide && !finished && wasFinished.current) setView((v) => (v === "map" ? "slice" : v));
+    wasFinished.current = finished;
+  }, [wide, finished]);
+  const made = !!d.gameId;
+  useEffect(() => { if (wide && made) setSheet((x) => (x && isThing(x) ? undefined : x)); }, [wide, made]); // and to "Open the game"
+  // On a desktop: the Kings show when it's time to choose one, and closing what's open in the rail gives the focus back to its card.
+  const choosingKing = step?.id === "kings";
+  useEffect(() => { if (wide && choosingKing) setView("king"); }, [wide, choosingKing]);
+  const opener = useRef<HTMLElement>(null);
+  useEffect(() => { if (wide && !sheet) { opener.current?.focus({ preventScroll: true }); opener.current = null; } }, [wide, sheet]);
+  const large = useMedia("(min-width: 1400px)"), huge = useMedia("(min-width: 1800px)");
 
   const by = me !== undefined && me !== acting ? { by: me } : {};
   const forThem = me !== undefined && acting !== undefined && me !== acting ? " (you picked for them)" : "";
@@ -193,11 +220,90 @@ function Live({ d }: { d: TfDraft }) {
   const took = (kind: SnakeKind, value: number | string): Optional<number> => { const e = d.log.find((x) => x.kind === kind && "value" in x && x.value === value); return e && "player" in e ? e.player : undefined; };
   const last = d.log.at(-1);
   const preset = presetOf(d.rules);
+  const rulesName = preset === "rulebook" ? "Rulebook" : preset === "tidraft" ? "tidraft" : "Mixed rules";
   // An undo that takes back a reveal lets whoever picks again do it knowing
   // everyone's picks, so it asks first. The phone's own key goes with it, so
   // the draft records who undid it.
   const undoReveals = last ? d.log.filter((e) => e.act === last.act).flatMap((e) => (e.kind === "reveal" ? [e.step] : []))[0] : undefined;
   const undo = (seen: number) => void api.act({ action: "undo", seen }, "Undone", me);
+
+  const toast = api.toast ? <div className={cx(kit.toast, api.toast.error && kit.toastError)} role="status"><span>{api.toast.text}</span></div> : null;
+  const dialogs = sheet?.kind === "me" ? (
+    <Sheet title={`Who's holding this ${wide ? "screen" : "phone"}?`} close={() => setSheet(undefined)}>
+      <Choices list label={`Who's holding this ${wide ? "screen" : "phone"}?`} hideLabel value={me === undefined ? "watching" : String(me)}
+        onChange={(v) => {
+          const p = v === "watching" ? undefined : Number(v);
+          if (p !== undefined && p !== me && !d.gameId && !hasKey(p)) return setSheet({ kind: "claim", player: p });
+          setMe(p); setPeek(undefined); setSheet(undefined);
+        }}
+        options={[...d.players.map((_, p) => ({ value: String(p), label: nameOf(p) })), { value: "watching", label: "Nobody: just watching" }]} />
+      {me !== undefined && !d.gameId && !hasKey(me) ? <Button block disabled={seatBusy} onClick={() => takeSeat(me, "me")}>Use {nameOf(me)}&apos;s seat on this phone</Button> : null}
+      {/* Every seat this phone holds, its own and any it picked for, so a seat claimed for someone can still let them in. */}
+      {!d.gameId && d.players.some((_, p) => hasKey(p)) ? (
+        <Rows label="Show a PIN for another phone">
+          {d.players.map((_, p) => p).filter((p) => hasKey(p)).map((p) => <RowAction key={p} disabled={seatBusy} onClick={() => showPin(p)} title={nameOf(p)} verb="Show a PIN" />)}
+        </Rows>
+      ) : null}
+      {sheet.error ? <p className={kit.sub} role="alert">{sheet.error}</p> : null}
+    </Sheet>
+  ) : sheet?.kind === "claim" ? (
+    <Sheet title={`Is this ${nameOf(sheet.player)}'s phone?`} close={() => setSheet(undefined)}>
+      <p className={kit.confirm}>Keep {nameOf(sheet.player)}&apos;s seat and cards on this phone?</p>
+      <p className={kit.sub}>Another phone then needs a PIN from this one to see {nameOf(sheet.player)}&apos;s cards. If the seat is already on another phone, this one asks for its PIN.</p>
+      <Button kind="primary" size="tall" block disabled={seatBusy} onClick={() => { const p = sheet.player; claimedFor.current = p; setMe(p); setPeek(undefined); setSheet(undefined); void takeSeat(p, "me"); }}>Set up {nameOf(sheet.player)} on this phone</Button>
+      <Button block onClick={() => setSheet({ kind: "me" })}>Back</Button>
+    </Sheet>
+  ) : sheet?.kind === "peek" ? (
+    <Sheet title={`Pick for ${nameOf(sheet.player)}?`} close={() => setSheet(undefined)}>
+      <p className={kit.confirm}>You&apos;ll see {nameOf(sheet.player)}&apos;s cards on this phone. Pick for them?</p>
+      <Button kind="primary" size="tall" block forOther disabled={seatBusy} onClick={() => { if (hasKey(sheet.player)) { setPeek(sheet.player); setSheet(undefined); } else void takeSeat(sheet.player, "peek"); }}>Show {nameOf(sheet.player)}&apos;s cards</Button>
+    </Sheet>
+  ) : sheet?.kind === "join" ? (
+    <Sheet title={`${nameOf(sheet.player)}'s PIN`} close={() => setSheet(undefined)}>
+      <form style={{ display: "grid", gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (/^\d{6}$/.test(pinText)) void joinSeat(sheet); }}>
+        <p className={kit.confirm}>{nameOf(sheet.player)}&apos;s seat is on another phone. {sheet.then === "me" ? "Enter its PIN to use it here too." : "Enter its PIN to see their cards and pick for them here."}</p>
+        <input className={kit.search} inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} placeholder="PIN" aria-label={`PIN for ${nameOf(sheet.player)}`}
+          value={pinText} onChange={(e) => { setPinText(e.target.value.replace(/\D/g, "")); if (sheet.error) setSheet({ ...sheet, error: undefined }); }} />
+        {sheet.error ? <p className={kit.sub} role="alert">{sheet.error}</p> : null}
+        <Button kind="primary" size="tall" block forOther={sheet.then !== "me"} type="submit" disabled={seatBusy || pinText.length !== 6}>{sheet.then === "me" ? "Use this PIN" : `Show ${nameOf(sheet.player)}'s cards`}</Button>
+      </form>
+    </Sheet>
+  ) : sheet?.kind === "pin" ? (
+    <Sheet title={`${nameOf(sheet.player)}'s PIN`} close={() => setSheet(undefined)}>
+      <p className={kit.confirm} role="status">{nameOf(sheet.player)}&apos;s seat is on this phone. Its PIN is <b className={kit.num}>{sheet.pin}</b>: another phone joins this seat with it.</p>
+      <p className={kit.sub}>It&apos;s shown once. Anyone with it can see {nameOf(sheet.player)}&apos;s cards. For a new PIN later, tap &ldquo;You&rdquo; at the top; a new PIN doesn&apos;t sign out phones that already joined.</p>
+      {sheet.player !== me ? <p className={kit.sub}>This phone set up {nameOf(sheet.player)}&apos;s seat, so only this phone can show a new PIN or sign other phones out. {nameOf(sheet.player)}&apos;s own phone joins with the PIN.</p> : null}
+      {(sheet.others ?? 0) > 0 && !sheet.signOut ? <Button block disabled={seatBusy} onClick={() => setSheet({ ...sheet, signOut: true, error: undefined })}>Sign out other phones</Button> : null}
+      {sheet.signOut ? (
+        <>
+          <p className={kit.confirm}>Sign out every other phone on {nameOf(sheet.player)}&apos;s seat? They&apos;ll need the new PIN to come back.</p>
+          <Button kind="primary" block disabled={seatBusy} onClick={() => signOutOthers(sheet.player)}>Sign them out</Button>
+          <Button block onClick={() => setSheet({ ...sheet, signOut: false })}>Keep them</Button>
+        </>
+      ) : null}
+      {sheet.error ? <p className={kit.sub} role="alert">{sheet.error}</p> : null}
+      {!sheet.signOut ? <Button kind="primary" block onClick={() => setSheet(undefined)}>Done</Button> : null}
+    </Sheet>
+  ) : sheet?.kind === "replace" ? (
+    <Sheet title="Replace their pick?" close={() => setSheet(undefined)}>
+      <p className={kit.confirm}>{nameOf(sheet.player)} has already picked. Replace their pick with {fname(sheet.value)}?</p>
+      <Button kind="primary" size="tall" block forOther={sheet.player !== me} disabled={api.pending} onClick={() => { setSheet(undefined); void pickSecret(sheet.step, sheet.value, true, sheet.player); }}>Replace their pick</Button>
+    </Sheet>
+  ) : sheet?.kind === "undo" ? (
+    <Sheet title="Take back the reveal?" close={() => setSheet(undefined)}>
+      <p className={kit.confirm}>{sheet.step.startsWith("cards")
+        ? "This takes back the reveal: the cards everyone was passed will be hidden again, and whoever picks again has already seen theirs."
+        : `This takes back the reveal: everyone's ${sheet.step === "priority" ? "priority" : "home system"} picks will be hidden again, and whoever picks again has seen them.`}</p>
+      {me !== undefined && hasKey(me) ? <p className={kit.sub}>The draft notes that {nameOf(me)}&apos;s phone undid it.</p> : null}
+      <Button kind="primary" size="tall" block disabled={api.pending} onClick={() => { setSheet(undefined); undo(sheet.seen); }}>Take back the reveal</Button>
+    </Sheet>
+  ) : sheet?.kind === "who" ? (
+    <Sheet title="What everyone has" close={() => setSheet(undefined)}>{everyone()}</Sheet>
+  ) : sheet?.kind === "how" ? (
+    <Sheet title="How this draft runs" close={() => setSheet(undefined)}>{howItRuns()}</Sheet>
+  ) : sheet ? pickSheet(sheet) : null;
+
+  if (wide) return desktop();
 
   return (
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)} data-log={d.log.length}>
@@ -216,23 +322,16 @@ function Live({ d }: { d: TfDraft }) {
         <div className={styles.col}>
           {now()}
           {step?.type === "snake" || (step?.id === "kings" && acting !== undefined) || !step ? (
-            <Choices label="Show" hideLabel value={view} onChange={setView} options={kinds.map((v) => ({ value: v, label: v === "slice" ? "Slices" : v === "seat" ? "Seats" : v === "pack" ? "Packs" : v === "king" ? "Kings" : "Map" }))} />
+            <Choices label="Show" hideLabel value={view} onChange={setView} options={kinds.map((v) => ({ value: v, label: TABS[v] }))} />
           ) : null}
           {(step?.type === "snake" || !step || step.id === "kings") ? pool() : mapPreview()}
         </div>
 
         <div className={styles.col}>
-          {me !== undefined && myCards.length ? (
-            <section className={kit.card} aria-label="Your cards">
-              <p className={kit.eyebrow}><span>Your cards</span><span>{d.gameId ? "Everyone can see them now" : "Only on your phone until shown"}</span></p>
-              <ul className={styles.list}>{myCards.map((c) => <li key={c}><RefCard f={c} name={fname(c)} /><span className={kit.grow} />{roleOf(me, c)}</li>)}</ul>
-            </section>
-          ) : null}
+          {myCardsCard()}
           <section className={kit.card} aria-label="Players">
-            <p className={kit.eyebrow}><span>{s.speaker !== undefined ? "Seats, speaker first" : "Snake order"}</span><span>{preset === "rulebook" ? "Rulebook" : preset === "tidraft" ? "tidraft" : "Mixed rules"}</span></p>
-            <ul className={tf.who}>
-              {playersInOrder().map(playerRow)}
-            </ul>
+            <p className={kit.eyebrow}><span>{s.speaker !== undefined ? "Seats, speaker first" : "Snake order"}</span><span>{rulesName}</span></p>
+            {everyone()}
             {last && !d.gameId ? (
               // Not off while `creating`: the server refuses then, and it alone knows when that has run out.
               <Button block disabled={api.pending} onClick={() => (undoReveals ? setSheet({ kind: "undo", step: undoReveals, seen: d.log.length }) : undo(d.log.length))}>Undo: {undoLabel()}</Button>
@@ -240,92 +339,201 @@ function Live({ d }: { d: TfDraft }) {
             <p className={kit.sub}>Draft code <b className={kit.num}>{d.id}</b>. Others join at /draft/tf with this code.</p>
           </section>
           <More title="How this draft runs" className={kit.card}>
-            <ol className={tf.steps}>{runThrough(d.style, d.rules).map(([t, x]) => <li key={t}><b>{t}</b><span>{x}</span></li>)}</ol>
+            {howItRuns()}
           </More>
         </div>
       </main>
 
-      {api.toast ? <div className={cx(kit.toast, api.toast.error && kit.toastError)} role="status"><span>{api.toast.text}</span></div> : null}
+      {toast}
 
-      {sheet?.kind === "me" ? (
-        <Sheet title="Who's holding this phone?" close={() => setSheet(undefined)}>
-          <Choices list label="Who's holding this phone?" hideLabel value={me === undefined ? "watching" : String(me)}
-            onChange={(v) => {
-              const p = v === "watching" ? undefined : Number(v);
-              if (p !== undefined && p !== me && !d.gameId && !hasKey(p)) return setSheet({ kind: "claim", player: p });
-              setMe(p); setPeek(undefined); setSheet(undefined);
-            }}
-            options={[...d.players.map((_, p) => ({ value: String(p), label: nameOf(p) })), { value: "watching", label: "Nobody: just watching" }]} />
-          {me !== undefined && !d.gameId && !hasKey(me) ? <Button block disabled={seatBusy} onClick={() => takeSeat(me, "me")}>Use {nameOf(me)}&apos;s seat on this phone</Button> : null}
-          {/* Every seat this phone holds, its own and any it picked for, so a seat claimed for someone can still let them in. */}
-          {!d.gameId && d.players.some((_, p) => hasKey(p)) ? (
-            <Rows label="Show a PIN for another phone">
-              {d.players.map((_, p) => p).filter((p) => hasKey(p)).map((p) => <RowAction key={p} disabled={seatBusy} onClick={() => showPin(p)} title={nameOf(p)} verb="Show a PIN" />)}
-            </Rows>
-          ) : null}
-          {sheet.error ? <p className={kit.sub} role="alert">{sheet.error}</p> : null}
-        </Sheet>
-      ) : sheet?.kind === "claim" ? (
-        <Sheet title={`Is this ${nameOf(sheet.player)}'s phone?`} close={() => setSheet(undefined)}>
-          <p className={kit.confirm}>Keep {nameOf(sheet.player)}&apos;s seat and cards on this phone?</p>
-          <p className={kit.sub}>Another phone then needs a PIN from this one to see {nameOf(sheet.player)}&apos;s cards. If the seat is already on another phone, this one asks for its PIN.</p>
-          <Button kind="primary" size="tall" block disabled={seatBusy} onClick={() => { const p = sheet.player; claimedFor.current = p; setMe(p); setPeek(undefined); setSheet(undefined); void takeSeat(p, "me"); }}>Set up {nameOf(sheet.player)} on this phone</Button>
-          <Button block onClick={() => setSheet({ kind: "me" })}>Back</Button>
-        </Sheet>
-      ) : sheet?.kind === "peek" ? (
-        <Sheet title={`Pick for ${nameOf(sheet.player)}?`} close={() => setSheet(undefined)}>
-          <p className={kit.confirm}>You&apos;ll see {nameOf(sheet.player)}&apos;s cards on this phone. Pick for them?</p>
-          <Button kind="primary" size="tall" block forOther disabled={seatBusy} onClick={() => { if (hasKey(sheet.player)) { setPeek(sheet.player); setSheet(undefined); } else void takeSeat(sheet.player, "peek"); }}>Show {nameOf(sheet.player)}&apos;s cards</Button>
-        </Sheet>
-      ) : sheet?.kind === "join" ? (
-        <Sheet title={`${nameOf(sheet.player)}'s PIN`} close={() => setSheet(undefined)}>
-          <form style={{ display: "grid", gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (/^\d{6}$/.test(pinText)) void joinSeat(sheet); }}>
-            <p className={kit.confirm}>{nameOf(sheet.player)}&apos;s seat is on another phone. {sheet.then === "me" ? "Enter its PIN to use it here too." : "Enter its PIN to see their cards and pick for them here."}</p>
-            <input className={kit.search} inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} placeholder="PIN" aria-label={`PIN for ${nameOf(sheet.player)}`}
-              value={pinText} onChange={(e) => { setPinText(e.target.value.replace(/\D/g, "")); if (sheet.error) setSheet({ ...sheet, error: undefined }); }} />
-            {sheet.error ? <p className={kit.sub} role="alert">{sheet.error}</p> : null}
-            <Button kind="primary" size="tall" block forOther={sheet.then !== "me"} type="submit" disabled={seatBusy || pinText.length !== 6}>{sheet.then === "me" ? "Use this PIN" : `Show ${nameOf(sheet.player)}'s cards`}</Button>
-          </form>
-        </Sheet>
-      ) : sheet?.kind === "pin" ? (
-        <Sheet title={`${nameOf(sheet.player)}'s PIN`} close={() => setSheet(undefined)}>
-          <p className={kit.confirm} role="status">{nameOf(sheet.player)}&apos;s seat is on this phone. Its PIN is <b className={kit.num}>{sheet.pin}</b>: another phone joins this seat with it.</p>
-          <p className={kit.sub}>It&apos;s shown once. Anyone with it can see {nameOf(sheet.player)}&apos;s cards. For a new PIN later, tap &ldquo;You&rdquo; at the top; a new PIN doesn&apos;t sign out phones that already joined.</p>
-          {sheet.player !== me ? <p className={kit.sub}>This phone set up {nameOf(sheet.player)}&apos;s seat, so only this phone can show a new PIN or sign other phones out. {nameOf(sheet.player)}&apos;s own phone joins with the PIN.</p> : null}
-          {(sheet.others ?? 0) > 0 && !sheet.signOut ? <Button block disabled={seatBusy} onClick={() => setSheet({ ...sheet, signOut: true, error: undefined })}>Sign out other phones</Button> : null}
-          {sheet.signOut ? (
-            <>
-              <p className={kit.confirm}>Sign out every other phone on {nameOf(sheet.player)}&apos;s seat? They&apos;ll need the new PIN to come back.</p>
-              <Button kind="primary" block disabled={seatBusy} onClick={() => signOutOthers(sheet.player)}>Sign them out</Button>
-              <Button block onClick={() => setSheet({ ...sheet, signOut: false })}>Keep them</Button>
-            </>
-          ) : null}
-          {sheet.error ? <p className={kit.sub} role="alert">{sheet.error}</p> : null}
-          {!sheet.signOut ? <Button kind="primary" block onClick={() => setSheet(undefined)}>Done</Button> : null}
-        </Sheet>
-      ) : sheet?.kind === "replace" ? (
-        <Sheet title="Replace their pick?" close={() => setSheet(undefined)}>
-          <p className={kit.confirm}>{nameOf(sheet.player)} has already picked. Replace their pick with {fname(sheet.value)}?</p>
-          <Button kind="primary" size="tall" block forOther={sheet.player !== me} disabled={api.pending} onClick={() => { setSheet(undefined); void pickSecret(sheet.step, sheet.value, true, sheet.player); }}>Replace their pick</Button>
-        </Sheet>
-      ) : sheet?.kind === "undo" ? (
-        <Sheet title="Take back the reveal?" close={() => setSheet(undefined)}>
-          <p className={kit.confirm}>{sheet.step.startsWith("cards")
-            ? "This takes back the reveal: the cards everyone was passed will be hidden again, and whoever picks again has already seen theirs."
-            : `This takes back the reveal: everyone's ${sheet.step === "priority" ? "priority" : "home system"} picks will be hidden again, and whoever picks again has seen them.`}</p>
-          {me !== undefined && hasKey(me) ? <p className={kit.sub}>The draft notes that {nameOf(me)}&apos;s phone undid it.</p> : null}
-          <Button kind="primary" size="tall" block disabled={api.pending} onClick={() => { setSheet(undefined); undo(sheet.seen); }}>Take back the reveal</Button>
-        </Sheet>
-      ) : sheet ? pickSheet(sheet) : null}
+      {dialogs}
     </div>
   );
 
   // ---------- pieces (closures over the draft) ----------
 
+  // ---------- A desktop: the strip, the stage and the rail, as in the Milty draft ----------
+
+  function desktop() {
+    const ended = !step && view === "map";
+    const thing = sheet && isThing(sheet) ? sheet : undefined;
+    const rows = stripRows();
+    // Tabs where there's something to choose from; the other steps have one thing to show.
+    const tabs = step?.type === "snake" || choosingKing || (!step && !ended);
+    const waitsForSeats = d.style !== "nucleus" && s.speaker === undefined; // slices go on when priority sets the seats
+    const emptyMap = waitsForSeats && !d.fixed.length; // nothing on it but Mecatol Rex
+    const mapOnStage = tabs ? view === "map" : ended || (step?.type === "turns" && acting === undefined);
+    return (
+      <div className={cx(kit.root, styles.root, draft.desk, draft.live)} style={{ "--rows": rows.length } as React.CSSProperties} {...rootAttrs(prefs)} data-log={d.log.length}>
+        <header className={styles.top}>
+          <div className={styles.phase}><span className={styles.phaseName}>Twilight&apos;s Fall draft</span><span className={styles.round}>Code <b className={kit.num}>{d.id}</b> · {STYLE_NAMES[d.style]} · {rulesName}</span></div>
+          <div className={styles.turn} />
+          <button className={styles.seatBtn} onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "me" }); }} aria-label="Change who you are">
+            <span><small>You</small><b>{me !== undefined ? nameOf(me) : "Watching"}</b></span>
+          </button>
+        </header>
+        <DraftStrip names={d.order.map(nameOf)} you={me !== undefined ? d.order.indexOf(me) : undefined} rows={rows} />
+
+        <main className={cx(draft.wide, draft.run)}>
+          <div className={cx(draft.stage, tabs && kinds.length > 4 && draft.stacked)}>
+            {ended ? null : <div className={draft.stageHead}>{stageTitle()}{tabs ? <Choices label="Show" hideLabel value={view} onChange={setView} options={kinds.map((v) => ({ value: v, label: TABS[v] }))} /> : null}</div>}
+            {mapOnStage ? <>{waitsForSeats ? <p className={kit.sub}>Slices go on the map when priority sets the seats.</p> : null}{board(cx(draft.stageMap, ended && draft.whole), ended)}</> : tabs ? cards() : hands()}
+          </div>
+          <aside className={cx(draft.rail, !step && draft.tight)} aria-label="Details">
+            {thing ? <DockContext.Provider value={true}>{pickSheet(thing)}</DockContext.Provider> : (
+              <>
+                {!step ? now() : null}
+                {last && !d.gameId ? (
+                  <section className={cx(kit.card, draft.quietCard, draft.lastPick)} aria-label="Last pick">
+                    <p className={kit.eyebrow}><span>Last pick</span></p>
+                    <p className={kit.confirm}>{undoLabel().replace(/^the /, "The ")}</p>
+                    <Button size="small" disabled={api.pending} onClick={() => (undoReveals ? setSheet({ kind: "undo", step: undoReveals, seen: d.log.length }) : undo(d.log.length))}>Undo</Button>
+                  </section>
+                ) : null}
+                {myCardsCard(draft.quietCard)}
+                {!step ? <section className={cx(kit.card, draft.quietCard, draft.slim)} aria-label="Map codes">{codes()}</section> : null}
+                {step && !mapOnStage && !emptyMap ? (
+                  <section className={cx(kit.card, draft.quietCard)} aria-label="Map so far">
+                    <p className={kit.eyebrow}><span>Map so far</span></p>
+                    {board(cx(draft.soFar, me !== undefined && myCards.length > 0 && draft.snug))}
+                  </section>
+                ) : null}
+                <div className={draft.own}>
+                  {ended ? <Button kind="quiet" onClick={() => setView("slice")}>Slices and Kings</Button> : null}
+                  <Button kind="quiet" onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "who" }); }}>What everyone has</Button>
+                  {!ended ? <Button kind="quiet" onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "how" }); }}>How this draft runs</Button> : null}
+                </div>
+              </>
+            )}
+          </aside>
+        </main>
+        {toast}
+        {thing ? null : dialogs}
+      </div>
+    );
+  }
+
+  // The board across the top: this step's turns, or who has chosen in a secret one (never what). Once it's done, what everyone got.
+  function stripRows(): StripRow[] {
+    const say = (e: Entry | undefined) => (!e ? "" : e.kind === "king" ? short(String(e.value)) : "value" in e ? describe(e.kind as SnakeKind, e.value) : "");
+    if (!step) {
+      return ([["Slice", (p) => { const x = holding(d.log, p, "slice"); return x !== undefined ? describe("slice", x) : ""; }], ["King", (p) => short(kingOf(d, p))], ["Home", (p) => short(s.homes[p]?.drawn ?? s.homes[p]?.card)]] as [string, (p: number) => string][])
+        .map(([label, of]) => ({ label, cells: d.order.map((p) => ({ text: of(p) })) }));
+    }
+    if (step.type === "secret") return [{ label: SECRETS[step.id], now: true, cells: d.order.map((p) => (s.ready.includes(p) ? { text: "Chosen" } : { text: "Waiting", state: "waiting" })) }];
+    if (step.type === "snake") {
+      const made = d.log.filter((e) => step.kinds.includes(e.kind as SnakeKind));
+      return snakeRows(n, step.kinds.length, made.length, (i) => say(made[i]));
+    }
+    const kind = step.id === "home" ? "home" : "king", made = d.log.filter((e) => e.kind === kind), first = s.speaker !== undefined ? s.seatOf[s.speaker]! : 0;
+    const turns = step.seats.map((seat) => s.playerAt[(first + seat) % n]);
+    return [{ label: kind === "home" ? "Homes" : "Kings", now: true, cells: d.order.map((p) => cell(turns.indexOf(p), made.length, () => (kind === "home" ? short(s.homes[p]?.drawn ?? s.homes[p]?.card) : short(kingOf(d, p))))) }];
+  }
+
+  function stageTitle() {
+    const helpingOut = acting !== undefined && acting !== me;
+    const whose = acting === me ? "Your" : `${nameOf(acting)}'s`;
+    const secretly = secret === "cards1" ? "keep 1 of 3 cards" : secret === "cards2" ? "keep 1 of 2 cards" : secret === "priority" ? "a priority card" : "a home system";
+    const need = step?.type === "snake" && acting !== undefined ? step.kinds.filter((k) => holding(d.log, acting, k) === undefined).map((k) => KIND_NAMES[k]).join(", ").replace(/, ([^,]*)$/, " or $1") : choosingKing ? "a King" : secret ? secretly : "a home system";
+    return (
+      <div className={kit.line}>
+        <h1 className={draft.heading}>{!step ? "What everyone took" : acting !== undefined ? `${whose} pick: ${need}` : secret ? `Everyone picks in secret: ${secretly}` : `${nameOf(s.up)} is picking${step.type === "snake" ? "" : ` ${need}`}`}</h1>
+        {helpingOut ? <Button kind="quiet" onClick={() => (secret ? setPeek(undefined) : setHelping(undefined))}>Stop</Button>
+          : step && !secret && acting === undefined ? <Button forOther size="small" disabled={seatBusy} onClick={helpNow}>Pick for {nameOf(s.up)}</Button> : null}
+      </div>
+    );
+  }
+
+  function helpNow() {
+    if (step?.id === "home" && s.up !== undefined && !hasKey(s.up)) void takeSeat(s.up, "help");
+    else setHelping(s.up);
+  }
+
+  // A secret step, or a home system in turn: the hand of whoever this screen picks for, as cards. Nobody's seat, no hand.
+  function hands() {
+    const home = step?.id === "home";
+    const waiting = secret ? d.order.filter((p) => !s.ready.includes(p) && p !== acting) : [];
+    const onPick = (c: string, replacing?: boolean) => (!secret ? pickHome(c) : replacing && acting !== undefined && acting !== me ? setSheet({ kind: "replace", player: acting, step: secret, value: c }) : pickSecret(secret, c, replacing));
+    const verb = !secret ? "Use" : secret.startsWith("cards") ? "Keep" : "Pick";
+    const h = hand;
+    return (
+      <>
+        {acting !== undefined ? <p className={kit.sub}>{secret ? secretSub(secret) : "That faction's home system is yours. The other card sets your starting units."}</p> : null}
+        {acting === undefined ? null : h && "choose" in h ? (
+          <div className={cx(draft.cards, draft.three)} role="group" aria-label={`${nameOf(acting)}'s cards`}>
+            {h.choose.map((c) => (
+              <button key={c} className={cx(styles.slice, draft.big, draft.crest)} data-open={h.staged === c || undefined} disabled={api.pending} onClick={() => onPick(c, !!h.staged && h.staged !== c)}>
+                <span className={draft.crestIcon}><FactionIcon factionId={c as FactionId} size="100%" /></span>
+                <b>{fname(c)}</b>
+                <span className={kit.sub}>{home && c === KELERES ? "The app draws a faction no one holds and gives you its home" : `Priority ${PRIORITY[c]}`}</span>
+                <span className={draft.verb}>{h.staged === c ? "Picked" : h.staged ? `${verb} instead` : verb}</span>
+              </button>
+            ))}
+          </div>
+        ) : <section className={cx(kit.card, draft.quietCard)} aria-label={`${nameOf(acting)}'s cards`}>{cardRows(h, acting, verb, onPick, home)}</section>}
+        {secret ? (
+          <section className={cx(kit.card, draft.quietCard)} aria-label="Waiting for">
+            <p className={kit.sub}>{waiting.length ? `Waiting for ${waiting.map(nameOf).join(", ")}. It's all shown when everyone has picked.` : acting !== undefined && !s.ready.includes(acting) ? `Waiting for ${nameOf(acting)}.` : "Everyone has picked."}</p>
+            {waiting.length ? <div className={tf.waiting}>{waiting.map((p) => <Button key={p} size="small" forOther onClick={() => setSheet({ kind: "peek", player: p })}>Pick for {nameOf(p)}</Button>)}</div> : null}
+          </section>
+        ) : null}
+      </>
+    );
+  }
+
+  // What there is to take: slices as pictures, the rest as big cards.
+  function cards() {
+    const look = (kind: SnakeKind, value: number | string) => (e: React.MouseEvent<HTMLElement>) => { opener.current = e.currentTarget; setSheet({ kind, value }); };
+    const state = (kind: SnakeKind, value: number | string) => ({ "data-taken": took(kind, value) !== undefined || undefined, "data-open": (sheet?.kind === kind && "value" in sheet && sheet.value === value) || undefined, onClick: look(kind, value), "aria-haspopup": "dialog" as const });
+    const owner = (kind: SnakeKind, value: number | string) => { const p = took(kind, value); return p !== undefined ? <Tag tone="done">{nameOf(p)}</Tag> : null; };
+    if (view === "slice") {
+      return (
+        <>
+          <div className={draft.cards} role="group" aria-label="Slices">
+            {d.slices.map((tiles, i) => {
+              const st = sliceStats(tiles.map(base.info));
+              return (
+                <button key={i} className={cx(styles.slice, draft.big)} {...state("slice", i)} aria-label={`Slice ${i + 1}`} aria-description={`${st.optimal.resources} resources, ${st.optimal.influence} influence. ${badges(st, true)}.${took("slice", i) !== undefined ? ` ${nameOf(took("slice", i))} has this.` : ""}`}>
+                  <span className={draft.bigTop}><b>Slice {i + 1}</b><span className={kit.num}>{st.optimal.resources} / {st.optimal.influence}</span></span>
+                  <SliceArt tiles={tiles} layout={layout} size={huge ? 51 : large ? 37 : 31} />
+                  {owner("slice", i) ?? <span className={kit.sub}>{badges(st, true)}</span>}
+                </button>
+              );
+            })}
+          </div>
+          <p className={kit.sub}>Best resources / influence. R, B, G, Y: technology skips. ★ legendary planet.</p>
+        </>
+      );
+    }
+    const things: { value: number | string; body: React.ReactNode }[] = view === "seat" ? Array.from({ length: n }, (_, i) => ({ value: i, body: <><b className={draft.place}>{SEATS[i]}</b><span className={kit.sub}>{nucleusSeatDetail(i)}</span></> }))
+      : view === "pack" ? d.packs.map((cs, i) => ({ value: i, body: <><b className={draft.place}>Pack {i + 1}</b><span className={kit.sub}>{cs.map((c) => `${PRIORITY[c]} ${short(c)}`).join(" · ")}</span></> }))
+      : d.kings.map((k) => ({ value: k, body: <><Swatch faction={k as FactionId} color={base.factions[k]?.color} large /><b>{fname(k)}</b><span className={kit.sub}>{base.factions[k]?.color}</span></> }));
+    const kind = view as SnakeKind;
+    return (
+      <div className={cx(draft.cards, draft.three)} role="group" aria-label={TABS[view]}>
+        {things.map(({ value, body }) => <button key={value} className={cx(styles.slice, draft.big, draft.crest)} {...state(kind, value)}>{body}{owner(kind, value)}</button>)}
+      </div>
+    );
+  }
+
+  function myCardsCard(className?: string) {
+    return me !== undefined && myCards.length ? (
+      <section className={cx(kit.card, className)} aria-label="Your cards">
+        <p className={kit.eyebrow}><span>Your cards</span><span>{d.gameId ? "Everyone can see them now" : wide ? (step ? "Secret for now" : "Now public") : "Only on your phone until shown"}</span></p>
+        <ul className={styles.list}>{myCards.map((c) => <li key={c}><RefCard f={c} name={fname(c)} /><span className={kit.grow} />{roleOf(me, c)}</li>)}</ul>
+      </section>
+    ) : null;
+  }
+
+  function everyone() { return <ul className={tf.who}>{playersInOrder().map(playerRow)}</ul>; }
+  function howItRuns() { return <ol className={tf.steps}>{runThrough(d.style, d.rules).map(([t, x]) => <li key={t}><b>{t}</b><span>{x}</span></li>)}</ol>; }
+
+  function short(f: Optional<string>) { return f ? base.factions[f]?.shortname ?? f : ""; }
+
   function roleOf(p: number, card: string) {
     if (s.priority[p] === card) return <Tag>Priority</Tag>;
     if (s.homes[p]?.card === card) return <Tag>Home</Tag>;
-    if (s.units[p] === card) return <Tag>Starting units</Tag>;
+    if (s.units[p] === card) return <Tag>{wide ? "Units" : "Starting units"}</Tag>;
     if (myHand?.staged === card) return <Tag tone="now">Picked</Tag>;
     return null;
   }
@@ -449,14 +657,18 @@ function Live({ d }: { d: TfDraft }) {
     );
   }
 
+  function secretSub(stepId: SecretStep) {
+    return stepId === "cards1" ? `The other 2 go to ${nameOf((acting! + 1) % n)}.`
+      : stepId === "cards2" ? `${nameOf((acting! - 1 + n) % n)} passed you these. The other goes to ${nameOf((acting! + 1) % n)}, and you'll get one more.`
+      : stepId === "priority" ? (d.style === "nucleus" ? "Lowest number is speaker. Everyone's pick is shown when all have picked." : "Lowest number is speaker, and players sit clockwise in priority order. Shown when all have picked.")
+      : "That faction's home system is yours; the other card sets your starting units. Shown when all have picked.";
+  }
+
   function secretNow(stepId: SecretStep) {
     const mine = acting !== undefined;
     const waiting = Array.from({ length: n }, (_, p) => p).filter((p) => !s.ready.includes(p));
     const title = stepId === "cards1" ? "Keep 1 of your 3 cards" : stepId === "cards2" ? "Keep 1 of these 2 cards" : stepId === "priority" ? "Pick your priority card" : "Pick your home system";
-    const sub = stepId === "cards1" ? `The other 2 go to ${nameOf((acting! + 1) % n)}.`
-      : stepId === "cards2" ? `${nameOf((acting! - 1 + n) % n)} passed you these. The other goes to ${nameOf((acting! + 1) % n)}, and you'll get one more.`
-      : stepId === "priority" ? (d.style === "nucleus" ? "Lowest number is speaker. Everyone's pick is shown when all have picked." : "Lowest number is speaker, and players sit clockwise in priority order. Shown when all have picked.")
-      : "That faction's home system is yours; the other card sets your starting units. Shown when all have picked.";
+    const sub = secretSub(stepId);
     return (
       <section className={cx(kit.card, styles.hero)} aria-label={title}>
         {mine && acting !== me ? <div className={kit.banner}><span className={kit.grow}>You&apos;re picking for <b>{nameOf(acting)}</b>.</span><Button size="small" onClick={() => setPeek(undefined)}>Stop</Button></div> : null}
@@ -579,11 +791,14 @@ function Live({ d }: { d: TfDraft }) {
     const title = kind === "slice" ? `Slice ${Number(value) + 1}` : kind === "seat" ? SEATS[Number(value)]! : kind === "pack" ? `Pack ${Number(value) + 1}` : fname(String(value));
     const sentence = acting === undefined ? "" : kind === "king" ? `${nameOf(acting)} plays ${fname(String(value))}?` : `${nameOf(acting)} takes ${title}?`;
     const tiles = kind === "slice" ? d.slices[Number(value)]! : [];
+    const ask = owner !== undefined ? <p className={kit.sub}>{nameOf(owner)} has this.</p>
+      : can ? (<><p className={kit.confirm}>{sentence}</p><Button kind="primary" size="tall" block disabled={api.pending} onClick={() => pick(kind, value)}>Take it</Button></>)
+      : null;
     return (
-      <Sheet title={title} close={() => setSheet(undefined)}>
+      <Sheet title={title} close={() => setSheet(undefined)} dock={wide}>
         {kind === "slice" ? (
           <>
-            <SliceArt tiles={tiles} layout={layout} size={40} />
+            <SliceArt tiles={tiles} layout={layout} size={!wide ? 40 : huge ? 56 : 36} />
             <ul className={styles.list}>{tiles.map((t) => <li key={t}><span className={kit.grow}><b>{(base.systems[t]?.planets ?? []).map((p) => base.planets[p]?.name ?? p).join(", ") || (base.info(t).wormholes.length ? `${base.info(t).wormholes.join(" and ").toLowerCase()} wormhole` : "No planets")}</b><br /><span className={kit.sub}>{[base.info(t).red ? "Red" : "Blue", base.info(t).legendary ? "legendary" : "", base.info(t).skips.length ? `${base.info(t).skips.join(", ")} skip` : "", `tile ${t}`].filter(Boolean).join(" · ")}</span></span><span className={kit.num}>{base.info(t).total.resources}/{base.info(t).total.influence}</span></li>)}</ul>
           </>
         ) : kind === "pack" ? (
@@ -591,14 +806,12 @@ function Live({ d }: { d: TfDraft }) {
         ) : kind === "king" ? (
           <div className={kit.line}><Swatch faction={String(value) as FactionId} color={base.factions[String(value)]?.color} large /><span className={kit.sub}>{base.factions[String(value)]?.color} pieces, its own flagship and mech, and the two King technologies.</span></div>
         ) : <p className={kit.sub}>{nucleusSeatDetail(Number(value))}.</p>}
-        {owner !== undefined ? <p className={kit.sub}>{nameOf(owner)} has this.</p>
-          : can ? (<><p className={kit.confirm}>{sentence}</p><Button kind="primary" size="tall" block disabled={api.pending} onClick={() => pick(kind, value)}>Take it</Button></>)
-          : null}
+        {wide ? <div className={draft.takeBar}>{ask}</div> : ask}
       </Sheet>
     );
   }
 
-  function mapPreview() {
+  function mapTokens() {
     const tokens = [...layout.template];
     layout.fixed.forEach((at, i) => { tokens[at] = d.fixed[i]!; });
     for (let seat = 0; seat < n; seat++) {
@@ -609,12 +822,30 @@ function Live({ d }: { d: TfDraft }) {
       const homeFaction = home?.drawn ?? home?.card;
       tokens[layout.homes[seat]!] = homeFaction ? getFactionSystemNumber({ id: homeFaction as FactionId }) : "0";
     }
+    return tokens;
+  }
+
+  function board(className?: string, names?: boolean) {
+    const tokens = mapTokens();
+    return (
+      <div className={cx(styles.board, className)}><div className={styles.boardInner} style={{ cursor: "default" }}>
+        <GameMap mapString={tokens.join(" ")} mapStyle={layout.mapStyle} factions={[]} expansions={["POK", "THUNDERS EDGE", "TWILIGHTS FALL"] as Expansion[]} hideLegend hideFracture />
+        {names ? <HomeNames places={tokens.length} homes={layout.homes} label={(seat) => { const p = s.playerAt[seat]; return p !== undefined ? <><b>{nameOf(p)}</b>{short(kingOf(d, p))}</> : null; }} /> : null}
+      </div></div>
+    );
+  }
+
+  function codes() {
+    const tokens = mapTokens();
+    return <MapCodes mapString={tokens.join(" ")} expansions={["POK"]} homes={layout.homes.map((at, seat) => ({ number: tokens[at], who: nameOf(s.playerAt[seat]) }))} />;
+  }
+
+  function mapPreview() {
     return (
       <section className={kit.card} aria-label="Map">
         <p className={kit.eyebrow}><span>Map so far</span><span>{d.style === "nucleus" ? "Seat 1 at the top" : s.speaker !== undefined ? "Speaker at the top" : "Slices go on when priority sets the seats"}</span></p>
-        <div className={styles.board}><div className={styles.boardInner} style={{ cursor: "default" }}>
-          <GameMap mapString={tokens.join(" ")} mapStyle={layout.mapStyle} factions={[]} expansions={["POK", "THUNDERS EDGE", "TWILIGHTS FALL"] as Expansion[]} hideLegend hideFracture />
-        </div></div>
+        {board()}
+        {!s.step ? codes() : null}
       </section>
     );
   }
