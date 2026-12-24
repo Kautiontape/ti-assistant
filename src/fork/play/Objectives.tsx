@@ -203,7 +203,7 @@ function Secrets({ who, all, ctx, back }: { who: FactionId; all: Objective[]; ct
         </Rows>
       ) : <p className={kit.sub}>{short(who)} hasn't scored a secret.</p>}
       <p className={kit.label}>Score a secret for {short(who)}</p>
-      {full ? <p className={kit.sub} role="note">{full}</p> : null}
+      {full && !ask?.score ? <p className={kit.sub} role="note">{full}</p> : null}
       <input className={kit.search} type="search" placeholder="Find a secret" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a secret" />
       <Rows label="Unscored secrets">
         {left.slice(0, 60).map((x) => <RowAction key={x.id} verb="Score" disabled={w.pending} title={x.name} detail={x.description} onClick={() => setAsk({ x, score: true })} />)}
