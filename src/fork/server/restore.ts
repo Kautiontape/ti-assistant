@@ -234,7 +234,7 @@ async function writeLog(db: Firestore, gameRef: DocumentReference, then: SaveCop
 // A document that is there (a note written since, one the expiry hasn't reached yet) is left as it is, except
 // that it stays as long as the restored game. What is missing comes back only in a rebuild, and only to whom it
 // belonged: seats go back where nobody has sat down since, and a seat somebody else has taken doesn't get the
-// notes and messages of the player who had it. A game that is still there gets nothing back, for the same reason.
+// notes and messages of the player who had it; those of a free seat aren't kept longer either. A game that is still there gets nothing back, for the same reason.
 async function writePrivateThings(db: Firestore, gameId: string, until: EncStamp, rebuild: boolean): Promise<boolean> {
   type Doc = Record<string, unknown>;
   const p = rebuild ? await readNewestPrivate(gameId) : undefined;
@@ -255,13 +255,13 @@ async function writePrivateThings(db: Firestore, gameId: string, until: EncStamp
   const had = (p?.priv?.seats ?? {}) as Seats;
   const priv = await put(db.collection("forkPrivate").doc(gameId), p?.priv, (now) => (p?.priv?.seats ? { seats: { ...had, ...(now.seats as Seats | undefined) } } : {}));
   const has = (priv?.seats ?? {}) as Seats;
-  const same = (seat: unknown) => has[String(seat)]?.keyHash === had[String(seat)]?.keyHash;
   await put(db.collection("passwords").doc(gameId), p?.password);
   for (const [collection, now, then] of [["forkNotes", live.notes, p?.notes], ["forkMessages", live.messages, p?.messages]] as const) {
     for (const docId of new Set([...Object.keys(now), ...Object.keys(then ?? {})])) {
       if (!docId.startsWith(`${gameId}__`)) continue;
       const seats = docId.slice(gameId.length + 2).split("__"); // a note's seat, or the two of a conversation
-      await put(db.collection(collection).doc(docId), seats.every(same) ? (then?.[docId] as Doc | undefined) : undefined);
+      if (!seats.every((s) => has[s]?.keyHash)) continue; // a free seat goes to whoever sits down first
+      await put(db.collection(collection).doc(docId), seats.every((s) => has[s]!.keyHash === had[s]?.keyHash) ? (then?.[docId] as Doc | undefined) : undefined);
     }
   }
   return !!p;
