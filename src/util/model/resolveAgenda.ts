@@ -582,7 +582,8 @@ export class RepealAgendaHandler implements Handler {
           if (!agenda || !agenda.target) {
             return {};
           }
-          const repealHandler = new ResolveAgendaHandler(this.gameData, {
+          // ktn seam S14: the undone vote's riders don't pay again for the laws coming back.
+          const repealHandler = new ResolveAgendaHandler(withoutRiders(this.gameData), {
             action: "RESOLVE_AGENDA",
             event: {
               agenda: agenda.id,
