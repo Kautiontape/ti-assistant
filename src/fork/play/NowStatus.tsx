@@ -129,7 +129,7 @@ export default function NowStatus(ctx: Ctx) {
           <ol className={kit.sub} style={{ margin: 0, paddingLeft: 22, display: "grid", gap: 4 }}>
             <li>Score objectives, in initiative order.</li>
             <li>The speaker reveals an objective.</li>
-            <li>Draw action cards: 1 each, 2 with Neural Motivator; Yssaril draws 3 and discards 1.</li>
+            <li>Draw action cards: 1 each, 2 with Neural Motivator; Yssaril draws 1 more and discards 1.</li>
             <li>Remove command tokens from the board.</li>
             <li>Gain 2 command tokens (Sol 3; 1 more with Hyper Metabolism) and redistribute.</li>
             <li>Ready cards.</li>
