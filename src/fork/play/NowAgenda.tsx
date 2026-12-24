@@ -241,7 +241,7 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
         </div>
       ) : null}
       {many ? <input className={kit.search} type="search" placeholder="Find an outcome" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find an outcome" /> : null}
-      <Choices label="For which outcome?" value={target} onChange={setTarget}
+      <Choices label={d.ballot?.elect === "Player" ? "Who should be elected?" : "For which outcome?"} value={target} onChange={setTarget}
         options={shown.map((t) => ({ value: t.id, label: ctx.isFaction(t.id) ? <Chip faction={t.id as FactionId} factions={factions} short={short} small player={false} /> : label(t.id) }))} />
       <p className={kit.label}>How many votes?</p>
       {/* Upstream's softMax: going over what's available warns but isn't blocked (an attachment or planet not entered). */}
@@ -266,7 +266,7 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
       ) : null}
       <Button kind="primary" size="tall" block disabled={w.pending || !target || n < 1} onClick={() => cast(n)}
         detail={target && total !== n ? `${n} from planets, ${total - n} extra${faction === "Argent Flight" && !d.repGov ? " (with Zeal)" : ""}` : undefined}>
-        {!target ? "Choose an outcome" : `Cast ${total} vote${s(total)} for ${label(target)}`}
+        {!target ? "Choose an outcome" : `Cast ${faction === seat ? "" : `${short(faction)}'s `}${total} vote${s(total)} for ${label(target)}`}
       </Button>
       <Button block disabled={w.pending} onClick={() => cast(0)}>Abstain</Button>
       <p className={kit.sub}>
@@ -307,7 +307,7 @@ export function VotesCard({ d, ctx, order }: { d: AgendaData; ctx: Ctx; order: F
           );
         })}
       </Rows>
-      <p className={kit.sub}>Choose a player to vote for them or change their vote.</p>
+      <p className={kit.sub}>Tap a player to enter or change the votes they cast.</p>
     </section>
   );
 }
@@ -352,7 +352,7 @@ export function AgendaSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kin
     const voting = can || d.votes.has(sheet.faction) || allowed === sheet.faction;
     return (
       <KitSheet title={`${ctx.short(sheet.faction)} votes`} close={close}>
-        {sheet.faction !== ctx.seat ? <p className={kit.sub}>You're voting for {ctx.short(sheet.faction)}. It's logged as you, for them.</p> : null}
+        {sheet.faction !== ctx.seat ? <p className={kit.sub}>You're casting {ctx.short(sheet.faction)}'s votes. The log says you entered them.</p> : null}
         {d.votes.has(sheet.faction) ? <p className={kit.sub}>This replaces their vote.</p> : null}
         {voting && d.agenda ? <VoteForm d={d} ctx={ctx} faction={sheet.faction} onDone={close} /> : (
           <>
