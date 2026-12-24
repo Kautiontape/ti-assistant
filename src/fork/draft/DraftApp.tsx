@@ -270,13 +270,13 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
                   </section>
                 ) : null}
                 {done ? (
-                  <section className={cx(kit.card, draftStyles.quietCard)} aria-label="Map codes"><Codes d={d} w={w} fname={fname} nameOf={nameOf} /></section>
+                  <section className={cx(kit.card, draftStyles.quietCard, draftStyles.slim)} aria-label="Map codes"><Codes d={d} w={w} fname={fname} nameOf={nameOf} /></section>
                 ) : null}
                 {ended ? <Button kind="quiet" className={draftStyles.own} onClick={() => setView("slice")}>See the slices and factions</Button> : null}
                 {view !== "map" && !done ? (
                   <section className={cx(kit.card, draftStyles.quietCard)} aria-label="Map so far">
                     <p className={kit.eyebrow}><span>Map so far</span></p>
-                    <Board d={d} w={w} />
+                    <Board d={d} w={w} className={draftStyles.soFar} />
                     <p className={kit.sub}>Slices go on once a player has a slice and a position.</p>
                   </section>
                 ) : null}
