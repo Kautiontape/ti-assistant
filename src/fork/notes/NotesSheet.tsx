@@ -163,7 +163,7 @@ function SeatNotes({ close, ctx, seat, gameId, short, factions }: { close: () =>
             </div>
           </div>
 
-          {open ? (
+          {open && loaded ? (
             <div className={kit.section}>
               <p className={kit.label}>{label(open, notes.sketches.indexOf(open))}</p>
               <SketchPad key={open.id} sketch={open} color={color} width={WIDTHS[width]} factions={factions} onStroke={addStroke} />
