@@ -14,7 +14,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
-import { onTable } from "../actions/onTable";
+import { onTable, votesIn } from "../actions/onTable";
 import { SAVED_ALREADY } from "../actions/repeat";
 import { entryKey, shownSame, showsTaken } from "../actions/sameSave";
 import type { Expect } from "../server/guard";
@@ -170,7 +170,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "RESOLVE_AGENDA":
       // The agenda number moves on in the agenda phase; an Executive Order's doesn't, so also the
       // agenda the phone showed unresolved (a law shown already resolved can be resolved again).
-      return { phase: state.phase, agendaNum: state.agendaNum, ...(agendas[e.event.agenda]?.resolved ? {} : { unresolved: e.event.agenda }) };
+      // And the votes the phone showed: the outcome it sends was worked out from those.
+      return { phase: state.phase, agendaNum: state.agendaNum, ...(agendas[e.event.agenda]?.resolved ? {} : { unresolved: e.event.agenda }), votes: votesIn(since()) };
   }
   // Every save with no guard of its own: the same one from another phone that this phone hasn't shown yet is refused.
   return same();
