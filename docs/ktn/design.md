@@ -54,6 +54,11 @@ so a chart never relies on colour alone: the legend lists every player with
 their value, tapping one highlights their line and labels it by name, and each
 chart has a table view.
 
+## Toasts
+
+A save shows a toast for 6 seconds, with Undo. A save that did not work says why in plain words, sits above an
+open sheet, and stays until it is tapped.
+
 ## Sheets
 
 `Sheet` is a bottom sheet on a phone and a centred dialog from 700px. On a

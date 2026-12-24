@@ -152,7 +152,7 @@ export default function PlayApp() {
   const [mapBig, setMapBig] = useState(false);
 
   useEffect(() => {
-    if (!w.toast) return;
+    if (!w.toast || w.toast.tone === "error") return; // an error stays until it's tapped
     const t = setTimeout(() => w.setToast(undefined), 6000);
     return () => clearTimeout(t);
   }, [w.toast?.id]);
@@ -236,9 +236,10 @@ export default function PlayApp() {
       {tab === "log" ? <main className={cx(styles.main, styles.wideLog)}><LogTab {...ctx} log={log} /></main> : null}
 
       {w.toast ? (
-        <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status">
+        <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status" onClick={w.toast.tone === "error" ? () => w.setToast(undefined) : undefined}>
           <span>{w.toast.text}</span>
-          {w.toast.undo ? <button onClick={() => w.undoNewest()} disabled={w.pending}>Undo</button> : null}
+          {w.toast.undo ? <button onClick={(e) => { e.stopPropagation(); w.undoNewest(); }} disabled={w.pending}>Undo</button> : null}
+          {w.toast.tone === "error" ? <button onClick={() => w.setToast(undefined)}>OK</button> : null}
         </div>
       ) : null}
 
