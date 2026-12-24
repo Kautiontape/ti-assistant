@@ -124,14 +124,19 @@ name. A game from before this rule, where both names were set up, keeps them as 
   (**run it once**; it's idempotent).
 - `GET`/`PUT /api/fork/notes/<gameId>` read and write the caller's own notes only, found
   from the key. No key, or a key that opens no seat, is a 403. A save names the seat its notes
-  are for (`?seat=`) and gets a 409 if the key is for another one.
+  are for (`?seat=`) and gets a 409 if the key is for another one. The writer's key is checked
+  against the seat in the same transaction as the write (`stillHolds` in `seats.ts`), so a seat
+  given up meanwhile can't be left with a note.
 - The phone saves 0.8 s after the last change and shows "Saved". If the server can't be
   reached, the latest version is kept in localStorage (`play-notes-draft-<gameId>`, one per seat) and
-  retried every 5 seconds and when the phone is back online. If two phones of one seat
-  edit at once, the later save wins. A version kept on the phone from earlier remembers which
-  saved copy it was made from (`base`, its `savedAt`); if the notes were saved again since (and
-  not by this phone's own save whose answer was lost, `sent`), the sheet asks which to keep
-  instead of putting the old version over them.
+  retried every 5 seconds and when the phone is back online. A save names the saved copy
+  it was made from (`?base=`, that copy's `savedAt`, or `none`). If another phone of the seat
+  has saved since, the server answers 409 with the copy that is there and the sheet asks which
+  to keep. A page that sends no `base` (one from before December 2026) saves as before: the
+  later save wins. A version kept on the phone from earlier remembers which saved copy it was
+  made from (`base`, its `savedAt`); if the notes were saved again since (and not by this
+  phone's own save whose answer was lost, `sent`), the sheet asks which to keep instead of
+  putting the old version over them.
 
 ## Direct messages
 
@@ -148,11 +153,15 @@ talk over the table in public, and only secrets go to a DM.
   per seat and game (in memory, like the PIN limit), 300 messages or 120,000 characters per
   conversation. No sending once the game is over.
 - **Stored in** `forkMessages/<gameId>__<a>__<b>` (the two factions, sorted), one document per
-  pair holding the conversation as an array `{f, t, at}`. Capped as above so it stays far
+  pair holding the conversation as an array `{f, t, at, id?}`. Capped as above so it stays far
   under Firestore's 1 MB limit. Like `forkNotes`, `firestore.rules` has no rule for it, and
   `deleteAt` is copied from the game; `setup-ttl.sh` turns on its TTL policy (**run it once**).
 - `GET`/`POST /api/fork/messages/<gameId>`: GET returns the caller's own conversations (one
-  read per other seat) and `claimed`, the seats that are set up; POST `{to, text}` sends. No key, or a key that opens no seat, is a 403.
+  read per other seat) and `claimed`, the seats that are set up; POST `{to, text, id}` sends. No key, or a key that opens no seat, is a 403.
+  `id` is made by the phone for each message: the same id from the same seat is stored once, and
+  a repeat (the first answer was lost) gets the stored line. It is never sent to a phone. The
+  writer's key is checked against the seat in the same transaction as the write, so a seat given
+  up meanwhile can't be left with a message.
 - **Live updates:** phones can't listen to server-only documents, so they poll: every 6 s
   while the Messages sheet is open, every 30 s otherwise (the unread count on the Table tab),
   not at all while the page is hidden. What a phone has read is kept in localStorage
