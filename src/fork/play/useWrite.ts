@@ -158,7 +158,11 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     }
     case "SWAP_STRATEGY_CARDS":
       // The same swap from two phones would swap the cards back.
-      return { holders: Object.fromEntries([e.event.cardOne, e.event.cardTwo].map((id) => [id, cards[id]?.faction ?? "None"])) };
+      // And in the phase it was tapped in: the next phase has worked out who is up from the cards as they were.
+      return { phase: state.phase, round: state.round, holders: Object.fromEntries([e.event.cardOne, e.event.cardTwo].map((id) => [id, cards[id]?.faction ?? "None"])) };
+    case "UNPASS":
+      // Unpass puts that player up: after the action phase it would put them up in the wrong phase.
+      return { phase: state.phase, round: state.round, ...same() };
     case "RESOLVE_AGENDA":
       // The agenda number moves on in the agenda phase; an Executive Order's doesn't, so also the
       // agenda the phone showed unresolved (a law shown already resolved can be resolved again).
