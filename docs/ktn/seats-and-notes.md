@@ -17,9 +17,14 @@ exactly the same. It just has no notes.
    is claimed, so a mis-tap costs nobody their seat.
 2. **Free seat:** the seat panel (in "This device", "Your notes" and "Messages") asks
    "Keep private notes and messages for X on this phone?". "Set up X on this phone"
-   claims it (`POST /api/fork/seat/<gameId>` with `{faction}`): the server makes a random
-   secret key and a 6-digit PIN, stores only their SHA-256 hashes, and returns the key and
-   PIN. The key goes in localStorage `play-seat-key-<gameId>`. The PIN is shown once:
+   claims it (`POST /api/fork/seat/<gameId>` with `{faction, newKey}`): the phone makes a random
+   secret key, the server a 6-digit PIN; the server stores only their SHA-256 hashes, and
+   returns the key and PIN. The key goes in localStorage `play-seat-key-<gameId>`. The phone
+   keeps the key (in the set-aside slot of step 5) *before* it asks, so if the claim is saved
+   but its answer is lost (a restart, a Wi-Fi drop), "Try again" or a second claim finds the
+   seat already opens to this phone, instead of asking it for a PIN nobody has seen; the PIN
+   then comes from "Show a PIN for another phone". A claim without `newKey` (a phone still
+   running an older app) gets a key made by the server, as before. The PIN is shown once:
    "Another phone can join this seat with PIN 123456". This phone is the seat's **owner**
    (its key is the record's `keyHash`). Once the seat is set up, the owner's seat panel
    offers "Show a PIN for another phone" if it was missed; that replaces the PIN (phones
@@ -87,7 +92,8 @@ The Twilight's Fall draft's seats (`src/fork/tfdraft/seats.ts`, state in
 `forkDrafts/<id>/private/hands.seats`; see `README.md`) use that module too, so
 everything in steps 3 and 4 above holds for them: the same limits (keyed
 `tfdraft:<id>:<player>`, so they never mix with a game's `play:<gameId>:<faction>`), the
-same daily cap and the same owner-only new PIN and "Sign out other phones". Only the
+same daily cap, the same key made by the phone before it claims (kept in
+`tfdraft-newkey-<id>-<player>` until the server answers) and the same owner-only new PIN and "Sign out other phones". Only the
 draft's checks, messages and PIN salt (`tfdraft:<id>`) differ, and a draft seat
 can't be given up. One difference in practice: a phone that opens someone else's free seat (to see
 their cards or pick for them) sets that seat up, so it is the seat's owner, and the

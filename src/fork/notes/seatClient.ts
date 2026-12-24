@@ -26,11 +26,17 @@ type Claim = { ok: true; key: string; pin?: string } | { ok: false; taken?: bool
 // claim already in flight is shared, so a claim that runs twice (React's dev
 // double-run, a double tap) doesn't claim twice and lose the PIN to the second 409.
 const claiming = new Map<string, Promise<Claim>>();
-type ClaimOpts = { pin?: string; newPin?: boolean; signOutOthers?: boolean; key?: string };
+type ClaimOpts = { pin?: string; newPin?: boolean; signOutOthers?: boolean; key?: string; newKey?: string };
+// A key for a seat this phone is about to claim, as keys.ts makes them (24 random bytes, base64url).
+export const makeSeatKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, "-").replace(/\//g, "_");
 function claimSeat(gameId: string, faction: string, opts: ClaimOpts = {}): Promise<Claim> {
   if (opts.pin || opts.newPin || opts.signOutOthers) return postClaim(gameId, faction, opts);
   const id = `${gameId}\n${faction}`;
-  const p = claiming.get(id) ?? postClaim(gameId, faction, opts).finally(() => claiming.delete(id));
+  // The key is on the phone before the server has it, so a lost answer can't lock the phone out:
+  // the next check, or the next claim, finds the seat already opens to it.
+  const newKey = getAside(gameId, faction) ?? makeSeatKey();
+  if (!claiming.has(id)) setAsideKey(gameId, faction, newKey);
+  const p = claiming.get(id) ?? postClaim(gameId, faction, { ...opts, newKey }).finally(() => claiming.delete(id));
   claiming.set(id, p);
   return p;
 }
@@ -75,7 +81,8 @@ async function deleteSeat(gameId: string, faction: string, key: string): Promise
 
 // Switching seats keeps the old seat: its key is set aside on this phone
 // (`play-seat-key-<gameId>-<faction>`) and comes back if the phone switches back,
-// so a mis-tap never costs the seat, its PIN or another phone's access.
+// so a mis-tap never costs the seat, its PIN or another phone's access. The same
+// slot holds the key made for a claim whose answer hasn't come (claimSeat).
 const asideKey = (gameId: string, faction: string) => `play-seat-key-${gameId}-${faction}`;
 const getAside = (gameId: string, faction: string) => { try { return localStorage.getItem(asideKey(gameId, faction)) || undefined; } catch { return undefined; } };
 const setAsideKey = (gameId: string, faction: string, key?: string) => {
@@ -143,7 +150,10 @@ export function useSeatKey(gameId: string, seat: Optional<string>) {
           setAsideKey(gameId, seat);
           return done({ status: "ready", busy: false, ...ownerOf(info) });
         }
-        setAsideKey(gameId, seat); // that seat was reset since
+        // It opens nothing: the seat was reset since, or this phone's claim hasn't reached the server
+        // (yet). Kept for the next claim, which it may already belong to.
+        if (info.faction) setAsideKey(gameId, seat);
+        return done({ status: info.claimed.includes(seat) ? "taken" : "free", busy: false });
       }
       const info = await seatInfo(gameId);
       if (dead) return;
@@ -158,7 +168,7 @@ export function useSeatKey(gameId: string, seat: Optional<string>) {
   // for that seat. Never overwrites another seat's key. False if set aside.
   const store = useCallback((faction: string, key: string) => {
     const cur = getSeatKey(gameId);
-    if (seatNow.current === faction && (!cur || cur === key)) { setSeatKey(gameId, key); return true; }
+    if (seatNow.current === faction && (!cur || cur === key)) { setSeatKey(gameId, key); setAsideKey(gameId, faction); return true; }
     setAsideKey(gameId, faction, key);
     return false;
   }, [gameId]);

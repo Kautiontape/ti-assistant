@@ -6,6 +6,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { useCallback, useEffect, useState } from "react";
 import DBConnection from "../../data/DBConnection";
 import { Optional } from "../../util/types/types";
+import { makeSeatKey } from "../notes/seatClient";
 import { fromStored, isTfDraft, type StoredTfDraft, type TfDraft } from "./draft";
 
 export function useTfDraft(id: string) {
@@ -39,6 +40,23 @@ function setDraftKey(id: string, player: number, key: string) {
   try { localStorage.setItem(keyName(id, player), key); } catch { /* private mode */ }
   keyListeners.forEach((f) => f());
 }
+// The key this phone made for a seat it is claiming, kept (`tfdraft-newkey-<id>-<player>`)
+// until the server says the seat is this phone's: if the answer to a claim is lost, the
+// next one is recognised by it. It opens nothing until then, so it isn't "this phone's key" yet.
+const newKeyName = (id: string, player: number) => `tfdraft-newkey-${id}-${player}`;
+function newKeyFor(id: string, player: number) {
+  const name = newKeyName(id, player);
+  let key = keysInMemory.get(name);
+  try { key ??= localStorage.getItem(name) || undefined; } catch { /* private mode */ }
+  key ??= makeSeatKey();
+  keysInMemory.set(name, key);
+  try { localStorage.setItem(name, key); } catch { /* private mode */ }
+  return key;
+}
+function dropNewKey(id: string, player: number) {
+  keysInMemory.delete(newKeyName(id, player));
+  try { localStorage.removeItem(newKeyName(id, player)); } catch { /* private mode */ }
+}
 export const seatHeaders = (id: string, player: Optional<number>): Record<string, string> => {
   const k = player === undefined ? undefined : getDraftKey(id, player);
   return k ? { "X-Seat-Key": k } : {};
@@ -46,7 +64,7 @@ export const seatHeaders = (id: string, player: Optional<number>): Record<string
 
 // others: with a new PIN from the seat's owner, how many other phones are on the seat.
 export type SeatClaim = { ok: true; pin?: string; others?: number } | { ok: false; taken?: boolean; offline?: boolean; error: string };
-type ClaimOpts = { pin?: string; newPin?: boolean; signOutOthers?: boolean };
+type ClaimOpts = { pin?: string; newPin?: boolean; signOutOthers?: boolean; newKey?: string };
 
 // Claims a free seat (a key and a PIN to show once), joins a taken one with its
 // PIN, or, from the phone that claimed the seat first (its owner), makes a new
@@ -57,7 +75,7 @@ const claiming = new Map<string, Promise<SeatClaim>>();
 export function claimDraftSeat(id: string, player: number, opts: ClaimOpts = {}): Promise<SeatClaim> {
   if (opts.pin || opts.newPin || opts.signOutOthers) return postClaim(id, player, opts);
   const k = `${id}\n${player}`;
-  const p = claiming.get(k) ?? postClaim(id, player, opts).finally(() => claiming.delete(k));
+  const p = claiming.get(k) ?? postClaim(id, player, { ...opts, newKey: newKeyFor(id, player) }).finally(() => claiming.delete(k));
   claiming.set(k, p);
   return p;
 }
@@ -67,6 +85,7 @@ async function postClaim(id: string, player: number, opts: ClaimOpts): Promise<S
     const j = await r.json().catch(() => ({}));
     if (!r.ok || typeof j.key !== "string") return { ok: false, taken: !!j.taken, error: j.error ?? "That didn't work. Try again." };
     setDraftKey(id, player, j.key);
+    dropNewKey(id, player);
     return { ok: true, pin: j.pin, ...(typeof j.others === "number" ? { others: j.others } : {}) };
   } catch {
     return { ok: false, offline: true, error: "Couldn't reach the server." };
