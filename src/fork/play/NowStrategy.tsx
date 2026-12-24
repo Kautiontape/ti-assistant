@@ -39,6 +39,7 @@ export default function NowStrategy(ctx: Ctx) {
                 detail={c.faction ? `${short(c.faction)} has it` : c.tradeGoods ? `${c.tradeGoods} trade good${c.tradeGoods > 1 ? "s" : ""} on it` : undefined} />
             ))}
           </Rows>
+          <HelpBack ctx={ctx} />
         </section>
       ) : null}
 

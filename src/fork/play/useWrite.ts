@@ -188,6 +188,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
+  // Who the last good save was for, apart from the toast: a tap that came too early rewrites that one.
+  const [savedFor, setSavedFor] = useState<{ as?: FactionId }>();
   const lastId = useRef<Optional<string>>(undefined);
   const partial = useRef<Optional<{ key: string; done: number; id: string; at: number }>>(undefined);
   const saving = useRef<Optional<string>>(undefined); // the save under way
@@ -273,6 +275,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       try { undoable = groupKey(newestGroup(await serverNewest())) === actor.id; } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
       show({ text: label, as: table ? undefined : actor.as, undo: undoable });
+      setSavedFor({ as: actor.as });
       return true;
     }
     // After a lost connection the same tap finishes it; after a refusal (the game moved on) it
@@ -351,5 +354,5 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     }
   }
 
-  return { write, undoNewest, pending, toast, setToast, seen };
+  return { write, undoNewest, pending, toast, setToast, seen, savedFor };
 }

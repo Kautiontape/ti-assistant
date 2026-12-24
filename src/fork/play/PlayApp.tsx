@@ -181,7 +181,7 @@ export default function PlayApp() {
   // One save for them and the phone is its own seat's again. A sheet with more steps (a splice, a component)
   // finishes first: some live inside the helped player's card and would go with it.
   const [helped, setHelped] = useState<Optional<FactionId>>();
-  useEffect(() => { if (w.toast?.as && w.toast.as === helping) setHelped(w.toast.as); }, [w.toast?.id]);
+  useEffect(() => { if (w.savedFor?.as && w.savedFor.as === helping) setHelped(helping); }, [w.savedFor]);
   useEffect(() => {
     if (!helped) return;
     const t = setInterval(() => {
