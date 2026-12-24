@@ -4,6 +4,7 @@ import {
   canEditGame,
   getTimersInTransaction,
 } from "../../../../server/util/fetch";
+import { saveLine } from "../../../../src/fork/server/saveLine"; // ktn seam S16
 import { getFirestoreAdmin } from "../../../../src/util/server";
 
 export async function POST(
@@ -26,7 +27,7 @@ export async function POST(
   const timersRef = db.collection("timers").doc(gameId);
 
   try {
-    await db.runTransaction(async (t) => {
+    const save = () => db.runTransaction(async (t) => { // ktn seam S16
       const timers = await getTimersInTransaction(timersRef, t);
 
       if (!data.timestamp) {
@@ -44,6 +45,7 @@ export async function POST(
 
       t.update(timersRef, data.timers);
     });
+    await saveLine(gameId)(save); // ktn seam S16
   } catch (e) {
     console.log("Transaction failed", e);
   }
