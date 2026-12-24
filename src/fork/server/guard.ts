@@ -12,6 +12,7 @@ import { ORPHANS } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
 import { timesScored } from "../actions/scored";
+import { answerOf, cardOf, type Answer } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
 import { turnMoved, type TurnShown } from "../actions/turnStart";
 
@@ -33,6 +34,7 @@ export type Expect = {
   picks?: number; // a splice pick: how many had been taken when the phone showed whose pick it is
   holders?: Record<string, string>; // SWAP_STRATEGY_CARDS: who the phone showed holding each of the two cards
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
+  answer?: { faction: string; state: Answer; card: string }; // a write that answers a secondary, or a technology that comes with a follow: the player's answer the phone showed
 };
 
 export class ForkConflict extends Error {}
@@ -107,6 +109,11 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     // The same player can be up again (everyone else passed): the card must still be this turn's.
     const card = turn.find((e) => e.data.action === "SELECT_ACTION")?.data as { event?: { action?: string } } | undefined;
     if (card?.event?.action !== ex.card) throw new ForkConflict(`${ex.card} is over`);
+  }
+  if (ex.answer && cardOf(turn) === ex.answer.card) {
+    // Someone else answered for this player meanwhile. (Once the card is over there is no answer to compare: `card` and `turn` say so.)
+    const { faction, state, card } = ex.answer, now = answerOf(turn, faction);
+    if (now !== state) throw new ForkConflict(now === "PENDING" ? `${faction}'s answer to ${card} was taken back` : `${faction} has already ${now === "DONE" ? "followed" : "skipped"} ${card}`);
   }
   const moved = Object.entries(ex.holders ?? {}).find(([id, who]) => (gameData.strategycards?.[id as StrategyCardId]?.faction ?? "None") !== who)?.[0];
   if (moved) throw new ForkConflict(`${moved} has already changed hands`);
