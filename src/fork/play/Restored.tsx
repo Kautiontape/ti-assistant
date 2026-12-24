@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useGameState } from "../../context/stateDataHooks";
 import { momentAt, restoreSeen, type Restored, type Restoring } from "../server/savesModel";
+import { useBackCloses } from "../ui/back";
 import { Button, kit } from "../ui/kit";
 
 export const clock = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "an earlier moment");
@@ -26,6 +27,8 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
     setTold(state.forkRestored);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+  // Back closes the notice, as OK does. While a restore runs there is nothing to close, and the phone stays in the game.
+  useBackCloses(() => { if (!running) setTold(undefined); }, !!running || !!told);
   useEffect(() => {
     if (!running) return;
     closeSheets();
