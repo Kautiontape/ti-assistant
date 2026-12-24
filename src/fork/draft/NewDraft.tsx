@@ -174,6 +174,7 @@ export default function NewDraft() {
   const gameFields = (
     <>
       {toggle("Prophecy of Kings", pok, choosePok)}
+      {wide && !pok ? <p className={kit.sub}>Without it, only 6 players: the other maps use its hyperlanes.</p> : null}
       {toggle("Thunder's Edge", te, setTe)}
       <Choices label="Victory points" value={String(vp)} onChange={(v) => setVp(Number(v))} options={[10, 14].map((v) => ({ value: String(v), label: `${v} points` }))} />
     </>
