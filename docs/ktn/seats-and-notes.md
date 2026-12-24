@@ -141,6 +141,9 @@ talk over the table in public, and only secrets go to a DM.
   while the Messages sheet is open, every 30 s otherwise (the unread count on the Table tab),
   not at all while the page is hidden. What a phone has read is kept in localStorage
   (`play-dm-seen-<gameId>-<seat>`), so the unread count is per phone.
+- **A half-written message** stays on the phone (`sessionStorage`,
+  `play-dm-draft-<gameId>-<seat>-<other>`) when the sheet closes or the page reloads, until
+  it is sent.
 - **A seat with messages is kept**: "Not my seat" is refused for it (like a seat with
   notes), so whoever claims it next can't read them.
 

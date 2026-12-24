@@ -88,9 +88,17 @@ function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat:
   );
 }
 
+// A half-written message, kept for this tab (sessionStorage) so closing the sheet, going back to the list or a
+// reload doesn't lose it; one per conversation, gone once it's sent.
+const draftKey = (gameId: string, seat: string, other: string) => `play-dm-draft-${gameId}-${seat}-${other}`;
+const readDraft = (key: string) => { try { return sessionStorage.getItem(key) ?? ""; } catch { return ""; } };
+const writeDraft = (key: string, text: string) => { try { text ? sessionStorage.setItem(key, text) : sessionStorage.removeItem(key); } catch { /* no storage: kept only while the sheet is open */ } };
+
 function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; other: FactionId; dm: ReturnType<typeof useMessages>; back: () => void }) {
   const { short, factions } = ctx;
-  const [text, setText] = useState("");
+  const draft = draftKey(ctx.gameId, seat, other);
+  const [text, setTextState] = useState(() => readDraft(draft));
+  const setText = (t: string) => { setTextState(t); writeDraft(draft, t); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const end = useRef<HTMLDivElement>(null);
