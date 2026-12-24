@@ -37,7 +37,7 @@ export default function ExecutiveOrder({ active, ctx }: { active: FactionId; ctx
     return (
       <section className={kit.card} aria-label="Executive Order agenda">
         <p className={kit.eyebrow}><span>Executive Order</span></p>
-        <p className={kit.sub}>Reveal the top agenda. Everyone votes on it now, then it resolves.</p>
+        <p className={kit.sub}>Reveal the top or bottom agenda of the deck. Everyone votes on it now, then it resolves.</p>
         <Button kind="primary" size="tall" block disabled={w.pending} onClick={() => open({ kind: "agenda", as: active })}>Reveal the agenda</Button>
       </section>
     );
