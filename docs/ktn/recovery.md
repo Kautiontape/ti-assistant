@@ -17,10 +17,10 @@ What to do when something breaks during a game is on one page: [emergency.md](em
 - **The name** is the game document's `updateTime` (Firestore's clock, in microseconds, 17 digits). A later state of the game always has a later name, whichever copy is written first, so the newest name is the newest game. The copy is written with "only if no such object exists", so a name is written once.
 - **What is read.** The game, the timers and the log are read in one read-only transaction, so a copy is one state of the game and never half of a save.
 - **Quick saves.** Copies of one game run one at a time. Saves that arrive while a copy is being written share one more copy afterwards, which holds all of them. So six phones answering at once make two or three copies, and the newest copy is at most one save behind while the bucket answers.
-- **The bucket is down.** The save goes through as usual. The copy is tried again after 20 seconds, then at the next save, for up to 15 minutes. The restore screen says when the last copy was made and whether the game has changed since. The next copy that works is a whole one.
+- **The bucket is down.** The save goes through as usual. The copy is tried again after 20 seconds, then at the next save, for up to 15 minutes. The retry is in the server's memory: after a restart the next save makes the copy. The restore screen says when the last copy was made and whether the game has changed since. The next copy that works is a whole one.
 - **Labels.** Each copy's object metadata holds the round, the phase, the number of log entries and the last change in words ("Sol scored Diversify Research"), so the list of moments is one bucket listing and needs no database.
 - **Not copied until the next save:** changes made through upstream's `changeOption` and `updateFaction` routes (game options, a faction's colour or name), and the clock between saves. A note or message written after the last save is in the private copy made with the next save.
-- **Size.** A copy is about 3 KB at the start of a game, 20 KB in round 3 (345 log entries, measured) and about 60 KB at the end of a six-player game (1,060 entries). A whole six-player game is about 33 MB of copies, less when quick saves share a copy. Copies older than 14 days are deleted by the app, at most twice a day, when a copy is made (`pruneOldCopies`); there is no bucket lifecycle rule to set.
+- **Size.** A copy is about 3 KB at the start of a game, 20 KB in round 3 (345 log entries, measured) and about 60 KB at the end of a six-player game (1,060 entries). A whole six-player game is about 33 MB of copies, less when quick saves share a copy. Copies older than 14 days are deleted by the app, at most twice a day, when a copy is made (`pruneOldCopies`), except each game's newest copy and newest private copy, which stay however old they are. There is no bucket lifecycle rule to set.
 - **Cost.** Each copy reads the whole log from Firestore, about 560,000 document reads over a six-player game, about 20 to 35 cents. Reading only the entries since the last copy would cut that to a few cents; it is not built, because a copy that depends on the one before it is harder to trust.
 
 ## Putting a moment back
@@ -36,13 +36,13 @@ The steps, in order. Each can be run again after a crash, and the screen offers 
 2. A copy of the game as it is now, labelled "Before the restore by <who>". Restoring that copy undoes the restore. If it can't be written, the mark is removed and nothing is changed.
 3. The log: entries the moment doesn't have are deleted, entries that differ are written, in batches of 400. A run cut short leaves a mix of the two logs, and the next run compares again and finishes.
 4. The timers, stamped with the restore's id (`restored`).
-5. The game document, last: the moment's, with `sequenceNum` one above both the live game's and the copy's, and `state.forkRestored = { id, to, by, at, kind, before }`. The mark is gone with it.
+5. The game document, last: the moment's, with `sequenceNum` one above both the live game's and the copy's (a rebuild has no live game: 1,000 above the newest copy's), and `state.forkRestored = { id, to, by, at, kind, before }`. The mark is gone with it.
 
 Then a normal copy is made, so the restored game is the newest moment.
 
 **How far Undo reaches, for comparison.** Undo takes back one change each time and can be repeated back to the start of the game (348 of 348 changes on a test game). A restore is for going back many changes at once, and for a game that is damaged or missing.
 
-**Who may.** Anyone who can change the game: the same check as a save (`canEditGame`, so a password game needs its password). There is no other key. A restore is safe to offer this widely because it is undone by restoring the "before" copy, and a rebuild only happens when the game is missing.
+**Who may.** Anyone who can change the game: the same check as a save (`canEditGame`, so a password game needs its password). There is no other key. A password game that is missing from the database has lost its password document too, so a rebuild of one is only taken from a device whose session had entered the password (`lostPasswordGame`). A restore is safe to offer this widely because it is undone by restoring the "before" copy, and a rebuild only happens when the game is missing.
 
 **The database isn't answering.** A restore asks the database one thing first and gives up after 6 seconds with "The database isn't answering, so nothing was changed". Without that its writes would wait and run whenever the database came back. The list of moments and the table sheet don't need the database.
 
