@@ -30,6 +30,16 @@ export default function DBListener({
     // ktn seam S15: the server's log. The store holds updates back while a tap
     // is being saved, and a log held back isn't sent again.
     let serverLog: Optional<ActionLog>;
+    let serverTimers: Optional<Timers>;
+
+    // ktn seam S15: the time never goes back, and a phone is usually a little
+    // ahead of the server. Whether the clock is paused is the server's to say.
+    function withServerTimers(timers: Timers): Timers {
+      if (!serverTimers) return timers;
+      return (timers.game ?? 0) > (serverTimers.game ?? 0)
+        ? { ...timers, paused: serverTimers.paused }
+        : serverTimers;
+    }
 
     const gameCollection = archive ? "archive" : "games";
     const timerCollection = archive ? "archiveTimers" : "timers";
@@ -58,13 +68,10 @@ export default function DBListener({
 
     unlistenFns.push(
       onSnapshot(doc(db, timerCollection, gameId), (doc) => {
-        const storedTimers = doc.data() as Timers;
+        serverTimers = doc.data() as Timers;
 
         databaseFns.update((storedData) => {
-          if ((storedData.timers?.game ?? 0) > (storedTimers.game ?? 0)) {
-            return storedData;
-          }
-          storedData.timers = storedTimers;
+          storedData.timers = withServerTimers(storedData.timers ?? {}); // ktn seam S15
           return storedData;
         }, "SERVER");
       }),
@@ -76,7 +83,7 @@ export default function DBListener({
 
         databaseFns.update((oldData) => {
           const actionLog = serverLog ?? oldData.actionLog ?? []; // ktn seam S15
-          const timers = oldData.timers ?? {};
+          const timers = withServerTimers(oldData.timers ?? {}); // ktn seam S15
           const newData = structuredClone(storedData);
           newData.actionLog = actionLog;
           newData.timers = timers;
