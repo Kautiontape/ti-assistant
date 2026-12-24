@@ -18,6 +18,16 @@ import {
 } from "./scoreObjective";
 import { SetSpeakerHandler } from "./setSpeaker";
 
+// ktn seam S14
+export function withoutRiders(gameData: StoredGameData): StoredGameData {
+  return {
+    ...gameData,
+    actionLog: (gameData.actionLog ?? []).filter(
+      (entry: ActionLogEntry<GameUpdateData>) => entry.data.action !== "PLAY_RIDER"
+    ),
+  };
+}
+
 export class ResolveAgendaHandler implements Handler {
   constructor(public gameData: StoredGameData, public data: ResolveAgendaData) {
     this.data.event.phase = this.gameData.state.phase;
@@ -294,7 +304,8 @@ export class ResolveAgendaHandler implements Handler {
         if (!subAgenda) {
           break;
         }
-        const handler = new ResolveAgendaHandler(this.gameData, {
+        // ktn seam S14: the vote's riders pay out once, below, not for the hidden agenda too.
+        const handler = new ResolveAgendaHandler(withoutRiders(this.gameData), {
           action: "RESOLVE_AGENDA",
           event: {
             agenda: subAgenda,
@@ -571,7 +582,8 @@ export class RepealAgendaHandler implements Handler {
           if (!agenda || !agenda.target) {
             return {};
           }
-          const repealHandler = new ResolveAgendaHandler(this.gameData, {
+          // ktn seam S14: the undone vote's riders don't pay again for the laws coming back.
+          const repealHandler = new ResolveAgendaHandler(withoutRiders(this.gameData), {
             action: "RESOLVE_AGENDA",
             event: {
               agenda: agenda.id,

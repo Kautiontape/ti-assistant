@@ -15,7 +15,7 @@ import { getBaseData } from "../../data/baseData";
 import { computeVPs } from "../../util/factions";
 import { getInitiativeForFaction } from "../../util/helpers";
 import { getFirestoreAdmin, getIntl } from "../../util/server";
-import { endTieBreak, gameResult, resultLine } from "../play/rules";
+import { endTieBreak, gameResult, resultLine, type SaidWinner } from "../play/rules";
 import { DISCORD_EVENTS, DiscordEvent, DiscordState, readPrivate, writePrivate } from "./private";
 import { getBucket, MAX_PHOTOS, PhotoMeta, photoPath } from "./storage";
 
@@ -161,8 +161,8 @@ function scoreboard(v: NonNullable<View>) {
 }
 
 // Who won, by the same rule and in the same words as the game-over screen
-// (NowEnd.tsx): gameResult, in initiative or speaker order.
-function winnerLine(v: NonNullable<View>) {
+// (NowEnd.tsx): gameResult, in initiative or speaker order. `said`: END_GAME's event.
+function winnerLine(v: NonNullable<View>, said: Partial<SaidWinner>) {
   const { factions, strategycards = {}, options, state } = v.gd;
   const rule = endTieBreak(state.finalPhase ?? "STATUS");
   const place = (id: FactionId) => (rule === "INITIATIVE" ? getInitiativeForFaction(strategycards, id) : factions[id]?.order ?? 0);
@@ -170,7 +170,7 @@ function winnerLine(v: NonNullable<View>) {
   const points = Object.fromEntries(v.ids.map((id) => [id, v.vps(id)]));
   const partners = Object.fromEntries(v.ids.map((id) => [id, factions[id]?.alliancePartner]));
   const variant = options["game-variant"];
-  const result = gameResult({ variant, points, partners, target: v.goal, secondary: options["secondary-victory-points"] ?? 0, order });
+  const result = gameResult({ variant, points, partners, target: v.goal, secondary: options["secondary-victory-points"] ?? 0, order, said });
   return resultLine(result, { variant, points, rule, name: v.name });
 }
 
@@ -233,7 +233,7 @@ function describe(entry: ActionLogEntry<GameUpdateData>, v: NonNullable<View>, e
     case "END_GAME": {
       if (!events.has("final")) return undefined;
       return {
-        content: `**Game over after ${v.gd.state.round} rounds.** ${winnerLine(v)}.\n${BASE()}/en/play/${v.id}`,
+        content: `**Game over after ${v.gd.state.round} rounds.** ${winnerLine(v, d.event ?? {})}.\n${BASE()}/en/play/${v.id}`,
         embeds: [scoreboard(v)],
       };
     }

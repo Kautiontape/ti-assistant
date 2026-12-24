@@ -69,7 +69,7 @@ export default function ExecutiveOrder({ active, ctx }: { active: FactionId; ctx
         <>
           {who && !d.votes.has(who) && canVote(d, ctx, who) ? (
             <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label="Your vote">
-              <VoteForm key={who} d={d} ctx={ctx} faction={who} />
+              <VoteForm key={`${agenda.id}:${who}`} d={d} ctx={ctx} faction={who} />
             </section>
           ) : null}
           <VotesCard d={d} ctx={ctx} order={order} />

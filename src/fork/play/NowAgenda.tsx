@@ -14,7 +14,7 @@ import type { Seen } from "./useWrite";
 import { bonusOffered, fmtDuration, hackedElection, riderPayoutText, ridersPaid, VOTE_BONUSES, votingOrder } from "./logic";
 import { useAgendaTimes } from "./Clock";
 import { BeforeVotingRows, DictatePolicyRows, ResolveFollowUps, StartOfAgendaRows } from "./AgendaCards";
-import { available, canVote, outcomeLabel, playedBonuses, remainingVotes, useAgendaData, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
+import { available, canVote, outcomeLabel, overcast, playedBonuses, remainingVotes, useAgendaData, useAgendaMoved, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
 import { voteOutlook } from "./agendaRules";
 import styles from "./play.module.scss";
 import type { Ctx, Sheet } from "./ui";
@@ -93,7 +93,7 @@ export default function NowAgenda(ctx: Ctx) {
         <>
           {who && !d.votes.has(who) && canVote(d, ctx, who) ? (
             <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label={upNext && upNext !== seat ? `Up next: ${short(upNext)} votes` : "Your vote"}>
-              <VoteForm key={who} d={d} ctx={ctx} faction={who} />
+              <VoteForm key={`${agenda.id}:${who}`} d={d} ctx={ctx} faction={who} />
             </section>
           ) : null}
           <VotesCard d={d} ctx={ctx} order={order} />
@@ -155,6 +155,9 @@ export function CovertOutcomes({ d, ctx }: { d: AgendaData; ctx: Ctx }) {
   const { w, short, seat } = ctx;
   const types = [...new Set(Object.values(d.agendas).filter((a): a is Agenda => !!a && !a.target && a.elect !== "???").map((a) => a.elect))];
   const [pick, setPick] = useState<Optional<OutcomeType>>(d.outcomes);
+  // Another phone's answer replaces a pick not confirmed here: confirming it would overwrite theirs and drop the riders played since.
+  const [seen, setSeen] = useState(d.outcomes);
+  if (seen !== d.outcomes && !w.pending) { setSeen(d.outcomes); setPick(d.outcomes); }
   const helpSpeaker = d.speaker !== seat;
   const name = (t: OutcomeType) => (t === "For/Against" ? "For or against" : outcomeString(t, d.intl));
   return (
@@ -203,6 +206,15 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
   const [bonuses, setBonuses] = useState<string[]>(played);
   const [extra, setExtra] = useState(before?.extraVotes ?? 0);
   const [showExtra, setShowExtra] = useState(played.length > 0 || extra > 0);
+  // A bonus recorded or taken back elsewhere while the form is open (Now's "Played an action card?", another
+  // phone) is followed; left as it was, casting would undo it. Not during this phone's own save, which plays them itself.
+  const [seenPlayed, setSeenPlayed] = useState(played);
+  const added = played.filter((id) => !seenPlayed.includes(id));
+  if (!w.pending && (added.length || seenPlayed.some((id) => !played.includes(id)))) {
+    setSeenPlayed(played);
+    setBonuses([...(showExtra ? bonuses : []).filter((id) => played.includes(id) || !seenPlayed.includes(id)), ...added.filter((id) => !showExtra || !bonuses.includes(id))]);
+    if (added.length && !showExtra) { setShowExtra(true); setExtra(0); }
+  }
   const offered = VOTE_BONUSES.filter((b) => played.includes(b.id) || bonusOffered(b, faction, target, d.currentTurn, { predictive: hasTech(factions[faction], d.techs["Predictive Intelligence"]), planets: d.planets }));
   const using = showExtra ? bonuses.filter((id) => offered.some((b) => b.id === id)) : [];
   const extraVotes = showExtra ? extra : 0;
@@ -235,7 +247,7 @@ export function VoteForm({ d, ctx, faction, onDone }: { d: AgendaData; ctx: Ctx;
           <Stepper value={have} min={0} max={99} less="One fewer vote available" more="One more vote available" onChange={(v) => { setHave(v); if (eo) setN(n === have ? v : n > have ? n : Math.min(n, v)); }} />
           {!eo && have !== max ? (
             <Button block disabled={w.pending} onClick={async () => {
-              await w.write([Events.ManualVoteUpdateEvent(faction, have - max)], `${short(faction)} has ${have} vote${s(have)} available`, faction);
+              await w.write([Events.ManualVoteUpdateEvent(faction, have - max + overcast(d, factions[faction]))], `${short(faction)} has ${have} vote${s(have)} available`, faction);
             }}>Save: {have} available</Button>
           ) : null}
         </div>
@@ -345,6 +357,7 @@ export function AgendaSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kin
   const d = useAgendaData();
   // "Let them vote anyway": on this device only, not saved (upstream's overrideVotingBlock).
   const [allowed, setAllowed] = useState<Optional<FactionId>>();
+  if (useAgendaMoved(d, ctx.w, close)) return null;
   if (sheet.kind === "agenda") return <RevealAgendaSheet d={d} as={sheet.as} close={close} ctx={ctx} />;
   if (sheet.kind === "vote") {
     const can = canVote(d, ctx, sheet.faction);

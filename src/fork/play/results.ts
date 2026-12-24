@@ -115,7 +115,8 @@ export function useReplay(enabled: boolean): { replay?: Replay; failed?: boolean
         const f = timerData.Firmament, o = timerData.Obsidian;
         if (f) timerData = { ...timerData, Obsidian: o ? { numTurns: f.numTurns + o.numTurns, longestTurn: Math.max(f.longestTurn, o.longestTurn) } : f };
       }
-      setState({ replay: { rounds, timerData, done } });
+      // Every save starts a new replay: the last finished one stays up until this one is done, not back to round 1.
+      setState((s) => (done || !s.replay?.done ? { replay: { rounds, timerData, done } } : s));
     };
     worker.onerror = () => setState((s) => (s.replay ? s : { failed: true }));
     worker.postMessage({ reversedActionLog: reversed, initialGameData: initial, baseData: getBaseData(intl) });

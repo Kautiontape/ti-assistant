@@ -13,7 +13,7 @@ import { computeVPs } from "../../util/factions";
 import { Events } from "../../util/api/events";
 import { riderString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
-import { burialSitesTarget, outcomeLabel, useAgendaData, type AgendaData } from "./agendaData";
+import { burialSitesTarget, outcomeLabel, useAgendaData, useAgendaMoved, type AgendaData } from "./agendaData";
 import { hackedElection, ridersFor, secretsAtLimit, secretsWarning } from "./logic";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
@@ -82,6 +82,8 @@ export function BeforeVotingRows({ ctx }: { ctx: Ctx }) {
 // faction, rider: who played which card, when the action card sheet opens this one (Veto and Riders only).
 export function AgendaCardSheet({ card, faction, rider, close, ctx }: { card: AgendaCardKind; faction?: FactionId; rider?: string; close: () => void; ctx: Ctx }) {
   const d = useAgendaData();
+  // Ancient Burial Sites and Maw of Worlds belong to the phase, not to one agenda.
+  if (useAgendaMoved(d, ctx.w, close, card !== "Ancient Burial Sites" && card !== "Maw of Worlds")) return null;
   switch (card) {
     case "Veto": return <VetoSheet d={d} faction={faction} close={close} ctx={ctx} />;
     case "Political Secret": return <PlayerCardSheet d={d} card={card} close={close} ctx={ctx} />;
@@ -353,9 +355,10 @@ export function DictatePolicyRows({ ctx }: { ctx: Ctx }) {
   const laws = Object.values(d.agendas).filter((a) => a?.passed && a.type === "LAW").length;
   const turn = getCurrentTurnLogEntries(d.actionLog);
   const current = getObjectiveScorers(turn, "Dictate Policy") as FactionId[];
-  if (!dictate || laws < 3 || !(current.length || !(dictate.scorers ?? []).length || dictate.type === "STAGE ONE")) return null;
+  // Scored this turn: Take back stays, even if a law has gone since.
+  if (!dictate || (laws < 3 && !current.length) || !(current.length || !(dictate.scorers ?? []).length || dictate.type === "STAGE ONE")) return null;
   const scorers = dictate.scorers ?? [];
-  const can = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).filter((id) => current.includes(id) || !scorers.includes(id));
+  const can = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id).filter((id) => current.includes(id) || (laws >= 3 && !scorers.includes(id)));
   const secret = dictate.type === "SECRET";
   return (
     <section className={kit.card} aria-label="Dictate Policy">
