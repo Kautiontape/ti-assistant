@@ -97,6 +97,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   // for someone else lasts until their pick is in: others picking at the same
   // time mustn't switch this phone back to its own cards.
   useEffect(() => setHelping(undefined), [d.log.length]);
+  useEffect(() => { if (wide) setHelping(undefined); }, [wide, me]); // someone else at the screen: the hand it was helping with goes away
   const peekDone = peek !== undefined && s.ready.includes(peek);
   useEffect(() => setPeek(undefined), [step?.id, peekDone]);
   // First time on a phone: ask who's holding it. Once, so "just watching" is an answer.
@@ -234,7 +235,6 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
           const p = v === "watching" ? undefined : Number(v);
           if (p !== undefined && p !== me && !d.gameId && !hasKey(p)) return setSheet({ kind: "claim", player: p });
           setMe(p); setPeek(undefined); setSheet(undefined);
-          if (wide) setHelping(undefined);
         }}
         options={[...d.players.map((_, p) => ({ value: String(p), label: nameOf(p) })), { value: "watching", label: "Nobody: just watching" }]} />
       {me !== undefined && !d.gameId && !hasKey(me) ? <Button block disabled={seatBusy} onClick={() => takeSeat(me, "me")}>Use {nameOf(me)}&apos;s seat on this phone</Button> : null}
