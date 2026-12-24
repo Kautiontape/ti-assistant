@@ -8,7 +8,7 @@ import { collection, getDocsFromServer, limit, orderBy, query } from "firebase/f
 import DBConnection from "../../data/DBConnection";
 import { use, useRef, useState } from "react";
 import { DatabaseFnsContext } from "../../context/contexts";
-import { useAbilities, useActionLog, useAgendas, useGameDataValue, useGameId, useGenomes, useParadigms, useStrategyCards, useUpgrades, useViewOnly } from "../../context/dataHooks";
+import { useAbilities, useActionLog, useAgendas, useGameDataValue, useGameId, useGenomes, useParadigms, useRelics, useStrategyCards, useUpgrades, useViewOnly } from "../../context/dataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
@@ -135,10 +135,16 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       if (card) return { answer: { faction: follow!, state: "DONE", card } };
       const picks = splicePicks(since(), e);
       // Who the phone showed holding the card: nobody, or the player it is taken from.
-      if (e.action === "GAIN_TF_CARD") return { picks, owner: tfCard(e.event, game).owner ?? null };
+      // And whether it showed the card face up in this turn's splice: put back meanwhile, it isn't there to take.
+      const id = e.action === "GAIN_TF_CARD" ? tfCard(e.event).id : undefined;
+      const faceUp = !!id && since().some((x) => x.data.action === "REVEAL_TF_CARD" && tfCard(x.data.event).id === id);
+      if (e.action === "GAIN_TF_CARD") return { picks, owner: tfCard(e.event, game).owner ?? null, ...(faceUp ? { faceUp } : {}) };
       if (picks !== undefined) return { picks };
       break;
     }
+    case "GAIN_RELIC":
+      // Who the phone showed holding the relic: given to two players at once, it goes to the first.
+      return { owner: game.relics?.[e.event.relic]?.owner ?? null, ...same() };
     case "START_COMBAT":
       return { noCombat: true };
     case "END_COMBAT":
@@ -258,7 +264,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const cards = useStrategyCards();
   const objectives = useObjectives();
   const sequenceNum = useGameDataValue<number>("sequenceNum", 0);
-  const tfCards = { abilities: useAbilities(), genomes: useGenomes(), paradigms: useParadigms(), upgrades: useUpgrades(), actionLog: log, sequenceNum } as unknown as StoredGameData; // what expectFor reads of the game: tfCard()'s, the newest log, the save count
+  const tfCards = { abilities: useAbilities(), genomes: useGenomes(), paradigms: useParadigms(), upgrades: useUpgrades(), relics: useRelics(), actionLog: log, sequenceNum } as unknown as StoredGameData; // what expectFor reads of the game: tfCard()'s, who holds a relic, the newest log, the save count
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();

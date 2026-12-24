@@ -40,7 +40,8 @@ export type Expect = {
   noEdict?: boolean; // CHOOSE_EDICT: the phone showed no edict chosen yet for this slot (the tyrant's or Radiant Aur's)
   scored?: number; // SCORE_OBJECTIVE / UNSCORE_OBJECTIVE: how often the phone showed it scored (timesScored)
   picks?: number; // a splice pick: how many had been taken when the phone showed whose pick it is
-  owner?: string | null; // GAIN_TF_CARD: who the phone showed holding the card, null for nobody
+  owner?: string | null; // GAIN_TF_CARD / GAIN_RELIC: who the phone showed holding the card or relic, null for nobody
+  faceUp?: boolean; // GAIN_TF_CARD: the phone showed the card face up in this turn's splice
   holders?: Record<string, string>; // SWAP_STRATEGY_CARDS: who the phone showed holding each of the two cards
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
   answer?: { faction: string; state: Answer; card: string }; // a write that answers a secondary, or a technology that comes with a follow: the player's answer the phone showed
@@ -193,6 +194,13 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     // A card two players' phones both showed as free goes to the first; taking it from its holder has to name them.
     const { id, owner } = tfCard(data.event, gameData);
     if (owner && owner !== ex.owner) throw new ForkConflict(`${owner} has already taken ${id}`);
+    // Put back while this phone still showed it face up: taken now, it would be theirs but not from this splice.
+    if (ex.faceUp && !turn.some((e) => e.data.action === "REVEAL_TF_CARD" && tfCard(e.data.event).id === id)) throw new ForkConflict(`${id} was put back`);
+  }
+  if (ex.owner !== undefined && data.action === "GAIN_RELIC") {
+    // One relic given to two players from two phones: the second would take it from the first without a word.
+    const now = gameData.relics?.[data.event.relic]?.owner;
+    if (now && now !== ex.owner) throw new ForkConflict(`${now} already has ${data.event.relic}`);
   }
   if (ex.prior !== undefined && data.action === "SWAP_MAP_TILES") {
     const now = turn.find((e) => e.data.action === "SWAP_MAP_TILES");
