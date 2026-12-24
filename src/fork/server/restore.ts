@@ -148,7 +148,7 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     else await hard(() => timersRef.delete());
 
     // A rebuild's private things, each only where the database has none.
-    const privateThings = extend ? await writePrivateThings(db, gameId, until) : undefined;
+    const privateThings = extend ? await writePrivateThings(db, gameId, until, before) : undefined;
 
     step = "the game document";
     // A rebuild has no live game to read the number from: above the newest copy's, with room for a phone's taps since.
@@ -232,9 +232,10 @@ async function writeLog(db: Firestore, gameRef: DocumentReference, then: SaveCop
 }
 
 // A document that is there (a seat claimed since, a note written since, one the expiry hasn't reached
-// yet) is left as it is, except that it stays as long as the rebuilt game.
-async function writePrivateThings(db: Firestore, gameId: string, until: EncStamp): Promise<boolean> {
-  const p = await readNewestPrivate(gameId);
+// yet) is left as it is, except that it stays as long as the rebuilt game. `before`: this restore's own copy of the
+// game as it was, which has only what the expiry had left; what is missing is in the one before it.
+async function writePrivateThings(db: Firestore, gameId: string, until: EncStamp, before?: string): Promise<boolean> {
+  const p = await readNewestPrivate(gameId, before);
   const live = await readPrivateThings(gameId);
   const put = async (ref: DocumentReference, copied: unknown) => {
     await db.runTransaction(async (tx) => {

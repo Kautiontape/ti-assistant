@@ -239,10 +239,10 @@ async function writePrivateCopy(gameId: string, name: string) {
 }
 
 // The newest private copy. For restore.ts's rebuild only: what it returns is
-// written to the database and never sent to anyone.
-export async function readNewestPrivate(gameId: string): Promise<PrivateCopy | undefined> {
+// written to the database and never sent to anyone. `before`: only one from before that moment.
+export async function readNewestPrivate(gameId: string, before?: string): Promise<PrivateCopy | undefined> {
   const [files] = await within(BUCKET_MS / 2, "the bucket", getBucket().getFiles({ prefix: `saves-private/${gameId}/` }));
-  const newest = files.map((f) => f.name).filter((n) => validMoment(n.slice(`saves-private/${gameId}/`.length).replace(/\.json\.gz$/, ""))).sort().pop();
+  const newest = files.map((f) => f.name).filter((n) => validMoment(n.slice(`saves-private/${gameId}/`.length).replace(/\.json\.gz$/, "")) && (!before || n < privatePath(gameId, before))).sort().pop();
   if (!newest) return;
   const [data] = await within(BUCKET_MS, "the bucket", getBucket().file(newest).download());
   const body = JSON.parse(gunzipSync(data).toString("utf8")) as PrivateCopy;
