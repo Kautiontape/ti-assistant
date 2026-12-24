@@ -11,6 +11,7 @@ import { getHandler } from "../../util/api/gameLog";
 import { ORPHANS } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
+import { timesScored } from "../actions/scored";
 import { splicePicks } from "../actions/splicePicks";
 import { turnMoved, type TurnShown } from "../actions/turnStart";
 
@@ -28,6 +29,7 @@ export type Expect = {
   unresolved?: AgendaId; // RESOLVE_AGENDA: the phone showed this agenda not resolved yet (Executive Order doesn't move agendaNum)
   prior?: string | null; // CAST_VOTES / PLAY_RIDER / SWAP_MAP_TILES: the faction's vote (the rider, this turn's swap) the phone showed, as eventKey(), null for none
   noEdict?: boolean; // CHOOSE_EDICT: the phone showed no edict chosen yet for this slot (the tyrant's or Radiant Aur's)
+  scored?: number; // SCORE_OBJECTIVE / UNSCORE_OBJECTIVE: how often the phone showed it scored (timesScored)
   picks?: number; // a splice pick: how many had been taken when the phone showed whose pick it is
   holders?: Record<string, string>; // SWAP_STRATEGY_CARDS: who the phone showed holding each of the two cards
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
@@ -58,31 +60,34 @@ async function combatOpen(t: Transaction, gameRef: DocumentReference<DocumentDat
 }
 
 // The same point scored, or taken back, from two phones. Upstream logs both, so one Undo removes the point and
-// leaves it logged; a second "take back" removes the last scorer's point, whoever that is; and a player's one
-// Support for the Throne (its `key` is whose it is) counts twice. What the rules let repeat still does.
-function scoredAlready(gameData: StoredGameData, data: ScoreObjectiveData | UnscoreObjectiveData): string | undefined {
+// leaves it logged; a second "take back" removes the last scorer's point, whoever that is; and a giver's one
+// Support for the Throne (`key`) counts twice. A phone says how often it showed the point scored; upstream's
+// pages don't, and theirs move a Support by scoring it before they take it back.
+function scoredAlready(gameData: StoredGameData, data: ScoreObjectiveData | UnscoreObjectiveData, shown?: number): string | undefined {
   const { faction, objective: id, key } = data.event;
   const o = buildObjectives(gameData, createIntl({ locale: "en" }))[id];
-  const has = !!o?.scorers?.includes(faction);
-  const holders = key ? o?.keyedScorers?.[key] ?? [] : [];
-  if (data.action === "UNSCORE_OBJECTIVE") return has || holders.includes(faction) ? undefined : `${faction} doesn't have ${id} any more`;
-  if (holders.length) return `${key}'s ${id} is already with ${holders[0]}`;
-  return has && !o?.repeatable ? `${faction} has already scored ${id}` : undefined;
+  const times = timesScored(o, data.event);
+  if (data.action === "UNSCORE_OBJECTIVE" ? !times : times && (key || !o?.repeatable)) return times ? `${faction} has already scored ${id}` : `${faction} doesn't have ${id} any more`;
+  if (shown === undefined) return undefined;
+  if (times !== shown) return `${faction}'s ${id} was just changed on another phone`;
+  const holder = key && data.action === "SCORE_OBJECTIVE" ? o?.keyedScorers?.[key]?.[0] : undefined;
+  return holder ? `${key}'s ${id} is already with ${holder}` : undefined;
 }
 
 export async function forkGuard(t: Transaction, gameRef: DocumentReference<DocumentData>, gameData: StoredGameData, data: GameUpdateData) {
   if (nothingLeft(gameData, data)) throw new ForkConflict("there's nothing left to take back");
   // A save for a faction that isn't in the game (the Firmament once it is the Obsidian, from a phone that
   // hasn't followed) would create it: a player with points and no technologies breaks every phone.
+  // Ending a combat only logs it, and one the Firmament started must still end.
   const who = (data as { event?: { faction?: unknown } }).event?.faction;
-  if (typeof who === "string" && who !== "None" && data.action !== "SELECT_FACTION" && !gameData.factions[who as FactionId]) throw new ForkConflict(`${who} isn't in this game any more`);
+  if (typeof who === "string" && who !== "None" && data.action !== "SELECT_FACTION" && data.action as string !== "END_COMBAT" && !gameData.factions[who as FactionId]) throw new ForkConflict(`${who} isn't in this game any more`);
   // Ending a game that is over would store "END" as the phase to go back to.
   const over = gameData.state.phase === "END";
   if (data.action === "END_GAME" && over) throw new ForkConflict("the game is already over");
   if (data.action === "CONTINUE_GAME" && !over) throw new ForkConflict("the game is already going on again");
-  const already = data.action === "SCORE_OBJECTIVE" || data.action === "UNSCORE_OBJECTIVE" ? scoredAlready(gameData, data) : undefined;
-  if (already) throw new ForkConflict(already);
   const ex = (data as { expect?: Expect }).expect;
+  const already = data.action === "SCORE_OBJECTIVE" || data.action === "UNSCORE_OBJECTIVE" ? scoredAlready(gameData, data, ex?.scored) : undefined;
+  if (already) throw new ForkConflict(already);
   if (!ex) return;
   const s = gameData.state;
   const turn: ActionLogEntry<GameUpdateData>[] = gameData.actionLog ?? []; // this turn's entries, newest first
