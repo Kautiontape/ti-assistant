@@ -97,7 +97,7 @@ export function EndCombatSheet({ before, close, ctx }: { before?: string; close:
   const { factions, short, w } = ctx;
   const combat = useOpenCombat();
   const planets = usePlanets();
-  if (!combat) return <KitSheet title="End combat" close={close}><p className={kit.sub}>No combat is open.</p></KitSheet>;
+  if (!combat) return <KitSheet title="End combat" close={close}><p className={kit.sub}>{before ? "Someone just recorded who won, so nothing is open any more. Close this and tap the button again." : "No combat is open."}</p></KitSheet>;
   // Play-test row 47: a ground combat the attacker wins on a named planet it doesn't
   // control offers "Take <planet>" in the same tap (the claim write the planet sheets use).
   // An offer only: "won" alone still ends the combat without moving the planet.

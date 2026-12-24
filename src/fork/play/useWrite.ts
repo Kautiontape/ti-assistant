@@ -251,7 +251,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     busy.current = true;
     saving.current = key;
     setPending(true);
-    const slow = setTimeout(() => show({ text: `Saving: ${label}…`, waiting: true }), SLOW_MS);
+    const slow = setTimeout(() => show({ text: "Saving…", waiting: true }), SLOW_MS);
     try {
       return await save(events, label, key, as, opened, inTurn);
     } catch {
