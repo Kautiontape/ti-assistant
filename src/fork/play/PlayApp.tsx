@@ -130,10 +130,11 @@ export default function PlayApp() {
   // Someone who joins by code has no seat yet: ask whose phone this is, once.
   useEffect(() => {
     try {
-      if (localStorage.getItem(`play-seat-${gameId}`) || localStorage.getItem(askedKey(gameId)) || localStorage.getItem("play-always-actions") === "1") return;
+      const asked = localStorage.getItem(askedKey(gameId)); // "again": Change seat on the crash page
+      if (asked !== "again" && (asked || state.phase === "END" || localStorage.getItem(`play-seat-${gameId}`) || localStorage.getItem("play-always-actions") === "1")) return;
       localStorage.setItem(askedKey(gameId), "1");
     } catch { return; }
-    if (state.phase !== "END") setOpened((o) => o ?? { sheet: { kind: "seat" } });
+    setOpened((o) => o ?? { sheet: { kind: "seat" } });
   }, [gameId]);
   const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }));
   // A sheet that acts in one phase (reveal, vote, pass…) closes when the phase or round ends,

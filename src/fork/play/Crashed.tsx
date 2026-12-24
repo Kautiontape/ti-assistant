@@ -10,8 +10,8 @@ export default function Crashed() {
   const { prefs } = useDevicePrefs();
   const gameId = String(useParams()?.gameId ?? "");
   const reseat = () => {
-    // Without a seat, and not asked yet: the game opens on "Whose phone is this?".
-    try { localStorage.removeItem(`play-seat-${gameId}`); localStorage.removeItem(askedKey(gameId)); } catch { /* private mode */ }
+    // Without a seat, and asking again: the game opens on "Whose phone is this?".
+    try { localStorage.removeItem(`play-seat-${gameId}`); localStorage.setItem(askedKey(gameId), "again"); } catch { /* private mode */ }
     window.location.reload();
   };
   return (
