@@ -33,9 +33,14 @@ const NAMED = 12; // the newest of them are enough: the guard looks at one turn
 export const shownSame = (log: Entry[], data: unknown) => log.filter((e) => sameSave(e, data)).slice(0, NAMED).map(entryKey);
 
 // Several players can hold a copy of one action card, and the event doesn't say who played it: the tap does (who
-// it was recorded for, or else whose phone it was). The same card from another player is another play.
+// it was recorded for, or else whose phone it was). The same card from another player is another play. Only a
+// card aimed at nobody: one aimed at a player is recorded from the agenda's rows as the phone's own player, so
+// there two phones do mean one play.
 const player = (data: unknown) => { const a = tapOf(data); return a?.as ?? a?.seat; };
-const anothers = (e: Entry, data: unknown) => (data as { action?: string }).action === "PLAY_ACTION_CARD" && player(e.data) !== player(data);
+const anothers = (e: Entry, data: unknown) => {
+  const d = data as { action?: string; event?: { target?: string } };
+  return d.action === "PLAY_ACTION_CARD" && (d.event?.target ?? "None") === "None" && player(e.data) !== player(data);
+};
 
 // The entry of this turn that says the same and that the phone didn't name. Not one of the same tap.
 export function unseenSame<T extends Entry>(turn: T[], data: unknown, named: string[]) {
