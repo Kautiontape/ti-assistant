@@ -9,7 +9,8 @@ import { getFirestoreAdmin } from "../../../../../src/util/server";
 // A player's private notes (src/fork/notes/, docs/ktn/seats-and-notes.md). Stored
 // in forkNotes/<gameId>__<factionId>, which no Firestore rule lets a browser read.
 // Only the caller's own seat (X-Seat-Key) is ever read or written; the seat is
-// never taken from the URL or body.
+// never taken from the URL or body. A save says whose notes it carries (?seat=),
+// and is refused if the key is for another seat (the phone switched meanwhile).
 const no = { "Cache-Control": "no-store" };
 const MAX_BODY = 400 * 1024;
 const err = (error: string, status: number) => NextResponse.json({ error }, { status, headers: no });
@@ -33,6 +34,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ gameId: 
   if (length > MAX_BODY) return err("These notes are too big to save. Clear a sketch.", 413);
   const faction = await seatFromRequest(gameId, req);
   if (!faction) return err("Notes belong to a seat. Pick yours first.", 403);
+  const meant = new URL(req.url).searchParams.get("seat");
+  if (meant && meant !== faction) return err("These notes are for another seat than this phone's.", 409);
   const notes = cleanNotes(await req.json().catch(() => undefined));
   if (!notes) return err("These notes are too big to save. Clear a sketch.", 413);
   const db = await getFirestoreAdmin();

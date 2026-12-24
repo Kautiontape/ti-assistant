@@ -13,7 +13,7 @@ const readDraft = (gameId: string, seat: string): Notes | undefined => {
   try { const d = JSON.parse(localStorage.getItem(draftKey(gameId)) ?? "null"); if (d?.seat === seat && d.notes) return d.notes as Notes; } catch { /* none */ }
 };
 const writeDraft = (gameId: string, seat: string, notes?: Notes) => {
-  try { notes ? localStorage.setItem(draftKey(gameId), JSON.stringify({ seat, notes })) : localStorage.removeItem(draftKey(gameId)); } catch { /* no storage: the server copy still works */ }
+  try { notes ? localStorage.setItem(draftKey(gameId), JSON.stringify({ seat, notes })) : readDraft(gameId, seat) && localStorage.removeItem(draftKey(gameId)); } catch { /* no storage: the server copy still works */ }
 };
 
 export const SAVE_PAUSE_MS = 800;
@@ -32,6 +32,9 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
   const saving = useRef(false);
   const alive = useRef(true);
   const isLoaded = useRef(false); // `loaded`, for the callbacks
+  // This seat's key, as it was when the notes loaded: a save that is still going when the phone
+  // switches seats must not go out with the next seat's.
+  const headers = useRef<Record<string, string>>({});
 
   const save = useCallback(async (): Promise<void> => {
     clearTimeout(timer.current);
@@ -43,7 +46,7 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
     if (alive.current) setState("saving");
     let again = false;
     try {
-      const r = await fetch(`/api/fork/notes/${encodeURIComponent(gameId)}`, { method: "PUT", headers: { "Content-Type": "application/json", ...seatHeaders(gameId) }, body: JSON.stringify(latest.current) });
+      const r = await fetch(`/api/fork/notes/${encodeURIComponent(gameId)}?seat=${encodeURIComponent(seat)}`, { method: "PUT", headers: { "Content-Type": "application/json", ...headers.current }, body: JSON.stringify(latest.current) });
       if (r.ok) {
         if (version.current === sent) { dirty.current = false; writeDraft(gameId, seat); if (alive.current) { setState("saved"); setError(undefined); } }
         else again = true;
@@ -82,8 +85,9 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
     (async () => {
       const draft = readDraft(gameId, seat);
+      headers.current = seatHeaders(gameId);
       try {
-        const r = await fetch(`/api/fork/notes/${encodeURIComponent(gameId)}`, { headers: seatHeaders(gameId), cache: "no-store" });
+        const r = await fetch(`/api/fork/notes/${encodeURIComponent(gameId)}`, { headers: headers.current, cache: "no-store" });
         if (dead) return;
         if (!r.ok) throw new Error(String(r.status));
         const n = draft ?? ((await r.json()).notes as Notes);

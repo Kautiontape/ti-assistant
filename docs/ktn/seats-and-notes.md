@@ -111,7 +111,8 @@ someone is allowed, and the owner is whoever set the seat up).
   `deploy/ktn/firebase/setup-ttl.sh` turns on the TTL policy for `forkNotes`
   (**run it once**; it's idempotent).
 - `GET`/`PUT /api/fork/notes/<gameId>` read and write the caller's own notes only, found
-  from the key. No key, or a key that opens no seat, is a 403.
+  from the key. No key, or a key that opens no seat, is a 403. A save names the seat its notes
+  are for (`?seat=`) and gets a 409 if the key is for another one.
 - The phone saves 0.8 s after the last change and shows "Saved". If the server can't be
   reached, the latest version is kept in localStorage (`play-notes-draft-<gameId>`) and
   retried every 5 seconds and when the phone is back online. If two phones of one seat

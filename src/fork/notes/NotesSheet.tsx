@@ -98,7 +98,7 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 export function NotesSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
   const { gameId, seat, short, factions } = ctx;
   if (!seat) return <KitSheet title="Your notes" close={close}><p className={kit.sub}>Pick your seat first (the button at the top left). Notes belong to a seat.</p><Button kind="primary" block onClick={() => ctx.open({ kind: "seat" })}>Pick a seat</Button></KitSheet>;
-  return <SeatNotes close={close} ctx={ctx} seat={seat} gameId={gameId} short={short} factions={factions} />;
+  return <SeatNotes key={seat} close={close} ctx={ctx} seat={seat} gameId={gameId} short={short} factions={factions} />;
 }
 
 function SeatNotes({ close, ctx, seat, gameId, short, factions }: { close: () => void; ctx: Ctx; seat: FactionId; gameId: string; short: Ctx["short"]; factions: Ctx["factions"] }) {
