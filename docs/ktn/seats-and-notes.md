@@ -114,11 +114,12 @@ someone is allowed, and the owner is whoever set the seat up).
   from the key. No key, or a key that opens no seat, is a 403. A save names the seat its notes
   are for (`?seat=`) and gets a 409 if the key is for another one.
 - The phone saves 0.8 s after the last change and shows "Saved". If the server can't be
-  reached, the latest version is kept in localStorage (`play-notes-draft-<gameId>`) and
+  reached, the latest version is kept in localStorage (`play-notes-draft-<gameId>`, one per seat) and
   retried every 5 seconds and when the phone is back online. If two phones of one seat
   edit at once, the later save wins. A version kept on the phone from earlier remembers which
-  saved copy it was made from (`base`, its `savedAt`); if the notes were saved again since, the
-  sheet asks which to keep instead of putting the old version over them.
+  saved copy it was made from (`base`, its `savedAt`); if the notes were saved again since (and
+  not by this phone's own save whose answer was lost, `sent`), the sheet asks which to keep
+  instead of putting the old version over them.
 
 ## Direct messages
 

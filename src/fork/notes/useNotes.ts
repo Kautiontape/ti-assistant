@@ -9,13 +9,24 @@ import { seatHeaders } from "./seatClient";
 export type SaveState = "loading" | "saved" | "saving" | "unsaved" | "offline" | "refused";
 
 const draftKey = (gameId: string) => `play-notes-draft-${gameId}`;
+// One unsaved copy per seat, `{ <seat>: Draft }` (older apps kept one in all, `{ seat, notes }`).
 // base: when the server's copy that this one was made from was saved (null: there was none).
-type Draft = { notes: Notes; base: number | null };
-const readDraft = (gameId: string, seat: string): Draft | undefined => {
-  try { const d = JSON.parse(localStorage.getItem(draftKey(gameId)) ?? "null"); if (d?.seat === seat && d.notes) return { notes: d.notes, base: d.base ?? null }; } catch { /* none */ }
+// sent: tags of the copies this phone sent since and got no answer to; the server may have any of them.
+type Draft = { notes: Notes; base: number | null; sent?: string[] };
+// Tells copies apart without keeping them whole (32-bit FNV-1a, and the length).
+const tagOf = (n: Notes) => { const s = JSON.stringify(n); let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193); return `${s.length}-${h >>> 0}`; };
+const readDrafts = (gameId: string): Record<string, Draft> => {
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey(gameId)) ?? "null");
+    if (!d || typeof d !== "object") return {};
+    return typeof d.seat === "string" ? { [d.seat]: { notes: d.notes, base: d.base ?? null } } : d;
+  } catch { return {}; }
 };
-const writeDraft = (gameId: string, seat: string, notes?: Notes, base?: number | null) => {
-  try { notes ? localStorage.setItem(draftKey(gameId), JSON.stringify({ seat, notes, base })) : readDraft(gameId, seat) && localStorage.removeItem(draftKey(gameId)); } catch { /* no storage: the server copy still works */ }
+const readDraft = (gameId: string, seat: string): Draft | undefined => { const d = readDrafts(gameId)[seat]; return d?.notes ? d : undefined; };
+const writeDraft = (gameId: string, seat: string, draft?: Draft) => {
+  const all = readDrafts(gameId);
+  if (draft) all[seat] = draft; else delete all[seat];
+  try { Object.keys(all).length ? localStorage.setItem(draftKey(gameId), JSON.stringify(all)) : localStorage.removeItem(draftKey(gameId)); } catch { /* no storage: the server copy still works */ }
 };
 
 const same = (a: Notes, b: Notes) => JSON.stringify(a) === JSON.stringify(b);
@@ -32,6 +43,7 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
   // An unsaved copy on this phone, and notes saved since from another one: the player says which to keep (settle).
   const [conflict, setConflict] = useState<{ mine: Notes; saved: Notes }>();
   const base = useRef<number | null>(null); // when the server's copy this phone last read or wrote was saved
+  const unanswered = useRef<string[]>([]); // Draft.sent
   const latest = useRef<Notes>(notes);
   const version = useRef(0); // bumps on each edit; a save only clears the draft if nothing changed meanwhile
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -50,14 +62,17 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
     if (saving.current) { timer.current = setTimeout(save, 300); return; }
     saving.current = true;
     const sent = version.current;
+    unanswered.current = [...new Set([...unanswered.current, tagOf(latest.current)])].slice(-100);
+    writeDraft(gameId, seat, { notes: latest.current, base: base.current, sent: unanswered.current });
     if (alive.current) setState("saving");
     let again = false;
     try {
       const r = await fetch(`/api/fork/notes/${encodeURIComponent(gameId)}?seat=${encodeURIComponent(seat)}`, { method: "PUT", headers: { "Content-Type": "application/json", ...headers.current }, body: JSON.stringify(latest.current) });
       if (r.ok) {
         base.current = (await r.json().catch(() => ({}))).savedAt ?? base.current;
+        unanswered.current = [];
         if (version.current === sent) { dirty.current = false; writeDraft(gameId, seat); if (alive.current) { setState("saved"); setError(undefined); } }
-        else { writeDraft(gameId, seat, latest.current, base.current); again = true; }
+        else { writeDraft(gameId, seat, { notes: latest.current, base: base.current }); again = true; }
       } else {
         const j = await r.json().catch(() => ({}));
         // A 4xx will not get better by retrying: say why and keep the draft.
@@ -80,7 +95,7 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
     setNotesState(next);
     setState("unsaved");
     setError(undefined);
-    writeDraft(gameId, seat, next, base.current);
+    writeDraft(gameId, seat, { notes: next, base: base.current, sent: unanswered.current });
     clearTimeout(timer.current);
     timer.current = setTimeout(save, SAVE_PAUSE_MS);
   }, [gameId, seat, save]);
@@ -88,7 +103,7 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
   // The notes are known: show them, and let the player edit.
   const open = useCallback((n: Notes, unsaved: boolean) => {
     latest.current = n; setNotesState(n); isLoaded.current = true; setLoaded(true); setConflict(undefined);
-    if (unsaved) { dirty.current = true; writeDraft(gameId, seat, n, base.current); void save(); } else setState("saved");
+    if (unsaved) { dirty.current = true; void save(); } else setState("saved");
   }, [gameId, seat, save]);
   const settle = useCallback((keep: "mine" | "saved") => {
     if (!conflict) return;
@@ -113,7 +128,9 @@ export function useNotes(gameId: string, seat: string, enabled: boolean) {
         const j = (await r.json()) as { notes: Notes; savedAt: number | null };
         if (dead) return;
         base.current = j.savedAt;
-        if (draft && draft.base !== j.savedAt && !same(draft.notes, j.notes)) { setConflict({ mine: draft.notes, saved: j.notes }); setState("unsaved"); }
+        unanswered.current = draft?.sent ?? [];
+        const ours = !draft || draft.base === j.savedAt || same(draft.notes, j.notes) || !!draft.sent?.includes(tagOf(j.notes));
+        if (!ours) { setConflict({ mine: draft.notes, saved: j.notes }); setState("unsaved"); }
         else open(draft?.notes ?? j.notes, !!draft);
       } catch {
         if (dead) return;
