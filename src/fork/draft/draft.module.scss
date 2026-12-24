@@ -94,6 +94,7 @@
       li { min-height: 40px; padding: 3px 0; line-height: 1.35; }
     }
   }
+  .tight { gap: 10px; }
   .own { justify-self: start; }
   .soFar img[alt="System Tile"] { filter: opacity(0.45); } // empty places step back, so what is on the map stands out
   .snug { width: 88%; margin-inline: auto; }

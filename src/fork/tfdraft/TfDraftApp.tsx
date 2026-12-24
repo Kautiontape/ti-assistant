@@ -374,7 +374,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
             {ended ? null : <div className={draft.stageHead}>{stageTitle()}{tabs ? <Choices label="Show" hideLabel value={view} onChange={setView} options={kinds.map((v) => ({ value: v, label: TABS[v] }))} /> : null}</div>}
             {mapOnStage ? <>{emptyMap ? <p className={kit.sub}>Slices go on the map when priority sets the seats.</p> : null}{board(cx(draft.stageMap, ended && draft.whole), ended)}</> : tabs ? cards() : hands()}
           </div>
-          <aside className={draft.rail} aria-label="Details">
+          <aside className={cx(draft.rail, !step && draft.tight)} aria-label="Details">
             {thing ? <DockContext.Provider value={true}>{pickSheet(thing)}</DockContext.Provider> : (
               <>
                 {!step ? now() : null}
