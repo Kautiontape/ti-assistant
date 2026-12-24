@@ -11,7 +11,7 @@ import {
 } from "firebase/firestore";
 import { use, useEffect } from "react";
 import DBConnection from "../../src/data/DBConnection";
-import { ActionLog } from "../../src/util/types/types";
+import { ActionLog, Optional } from "../../src/util/types/types";
 import { DatabaseFnsContext } from "./contexts";
 
 export default function DBListener({
@@ -27,6 +27,9 @@ export default function DBListener({
     const db = DBConnection.get();
 
     const unlistenFns: Unsubscribe[] = [];
+    // ktn seam S15: the server's log. The store holds updates back while a tap
+    // is being saved, and a log held back isn't sent again.
+    let serverLog: Optional<ActionLog>;
 
     const gameCollection = archive ? "archive" : "games";
     const timerCollection = archive ? "archiveTimers" : "timers";
@@ -44,6 +47,7 @@ export default function DBListener({
           delete logEntry.deleteAt;
           actionLog.push(logEntry);
         });
+        serverLog = actionLog; // ktn seam S15
 
         databaseFns.update((storedData) => {
           storedData.actionLog = actionLog;
@@ -71,7 +75,7 @@ export default function DBListener({
         const storedData = doc.data() as StoredGameData;
 
         databaseFns.update((oldData) => {
-          const actionLog = oldData.actionLog ?? [];
+          const actionLog = serverLog ?? oldData.actionLog ?? []; // ktn seam S15
           const timers = oldData.timers ?? {};
           const newData = structuredClone(storedData);
           newData.actionLog = actionLog;
