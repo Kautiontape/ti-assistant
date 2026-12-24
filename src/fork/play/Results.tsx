@@ -22,6 +22,7 @@ const roundName = (r: number, last: number) => (r === 0 ? "Start" : r === last ?
 export function ResultsSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
   const [view, setView] = useState<View>("points");
   const { replay, failed } = useReplay(true);
+  const empty = !useActionLog().length;
   return (
     <KitSheet title="How the game went" close={close}>
       <Choices label="Show" hideLabel value={view} onChange={setView}
@@ -29,6 +30,7 @@ export function ResultsSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
       <Rows><RowLink onClick={() => ctx.open({ kind: "replay" })} title="Replay the game" detail="The log, combats, board photos and messages in order" /></Rows>
       {view === "time" ? <TimeView ctx={ctx} />
         : failed ? <p className={kit.sub}>The replay couldn't run in this browser, so the rounds can't be shown.</p>
+        : empty ? <p className={kit.sub}>Nothing has been saved in this game yet, so there are no rounds to show.</p>
         : !replay ? <p className={kit.sub} role="status" aria-live="polite">Replaying the game…</p>
         : <>
           {replay.done ? null : <Progress replay={replay} />}
