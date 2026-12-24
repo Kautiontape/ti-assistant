@@ -78,12 +78,12 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
           {s.pickers.map((id, i) => {
             const took = Object.entries(s.takenBy).filter(([, f]) => f === id).map(([c]) => c);
             const tech = s.techs.filter((t) => t.faction === id).map((t) => techs[t.tech]?.name ?? t.tech);
-            const done = i < s.pickers.indexOf(current as FactionId) || !current || current === s.thief;
+            const done = i < made || !current || current === s.thief; // by place: with Magus' extra pick the initiator is first and last
             return (
               <li key={`${id}-${i}`} className={kit.line} style={{ minHeight: 44, gap: 8 }}>
                 <Chip faction={id} factions={factions} short={short} small player={false} />
                 <span className={kit.grow} />
-                {id === current ? <Tag tone="now">Picking</Tag> : done && (took.length || tech.length) ? <span className={kit.sub}>{[...took.map((c) => name(type, c)), ...tech].join(", ")}</span> : null}
+                {id === current && i === made ? <Tag tone="now">Picking</Tag> : done && (took.length || tech.length) ? <span className={kit.sub}>{[...took.map((c) => name(type, c)), ...tech].join(", ")}</span> : null}
               </li>
             );
           })}
