@@ -19,11 +19,13 @@ import "server-only";
 // Killed anywhere before 5, the mark stays, saves stay refused, and running the
 // restore again (to the same moment or another) finishes it; step 2 is not
 // repeated, so the "before" moment is always the game before the first try.
+// The mark says when step 3 starts (`writing`). Until then nothing has changed, and
+// the restore can be cancelled (cancelRestore), which doesn't need the bucket.
 import { FieldValue, type DocumentData, type DocumentReference, type Firestore } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, readPrivateThings, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
 import { saveLine } from "./saveLine";
-import { KEEP_MS, REBUILD_AHEAD, restoredTimers, batches, enc, expiresNoSooner, logPlan, restoredGame, validMoment, type EncStamp, type Restored, type Restoring } from "./savesModel";
+import { KEEP_MS, REBUILD_AHEAD, restoredTimers, batches, canCancel, enc, expiresNoSooner, logPlan, restoredGame, restoringMark, validMoment, type EncStamp, type Restored, type Restoring } from "./savesModel";
 import { storageReady } from "./storage";
 
 const BATCH = 400;
@@ -33,6 +35,7 @@ export type RestoreResult =
   | { ok: true; kind: "rewind" | "rebuild"; to: string; before?: string; deleted: number; written: number; batches: number; tookMs: number; restored: Restored; privateThings?: boolean }
   | { ok: false; status: number; error: string };
 
+// The restores this server is doing right now.
 const running: Set<string> = ((globalThis as { __forkRestores?: Set<string> }).__forkRestores ??= new Set());
 
 export const cleanBy = (by: unknown) => (typeof by === "string" ? by.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60) : "") || "someone";
@@ -100,8 +103,7 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     const marked = await hard(() => saveLine(gameId)(() => db.runTransaction(async (tx) => {
       const g = await tx.get(gameRef);
       if (!g.exists) return undefined;
-      const prev = g.get("state.forkRestore") as Restoring | undefined;
-      const mark: Restoring = { id, to, by, at: id, running: true, kind: "rewind", ...(prev?.running && prev.before ? { before: prev.before } : {}) };
+      const mark = restoringMark(g.get("state.forkRestore") as Restoring | undefined, { id, to, by });
       tx.update(gameRef, { "state.forkRestore": mark });
       return { ...mark, expires: enc(g.get("deleteAt")) as EncStamp | undefined };
     })));
@@ -117,16 +119,20 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
       try {
         before = await copyBefore(gameId, by);
       } catch (e) {
-        await hard(() => gameRef.update({ "state.forkRestore": FieldValue.delete() }));
+        await dropMark(db, gameId, id);
         console.log(`restore: ${gameId}: no copy of the game as it is`, e);
         return { ok: false, status: 503, error: "The game as it is now couldn't be copied first, so nothing was changed. Try again." };
       }
       const kept = before;
-      await hard(() => db.runTransaction(async (tx) => {
-        const g = await tx.get(gameRef);
-        if ((g.get("state.forkRestore") as Restoring | undefined)?.id !== id) throw new Error("another restore took over");
-        tx.update(gameRef, { "state.forkRestore.before": kept });
+      // From this write on the restore can't be cancelled. A cancel that came first took the mark off, and then this stops.
+      const go = await hard(() => db.runTransaction(async (tx) => {
+        const now = (await tx.get(gameRef)).get("state.forkRestore") as Restoring | undefined;
+        if (!now?.running) return false;
+        if (now.id !== id) throw new Error("another restore took over");
+        tx.update(gameRef, { "state.forkRestore.before": kept, "state.forkRestore.writing": true });
+        return true;
       }));
+      if (!go) return { ok: false, status: 409, error: "This restore was cancelled before it changed anything. The game is as it was." };
     }
 
     step = "the log";
@@ -169,6 +175,37 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     return { ok: false, status: 500, error: "The restore didn't finish. Run it again: it picks up where it stopped." };
   } finally {
     running.delete(gameId);
+  }
+}
+
+// Takes the mark off a restore that hasn't touched the log: `id` for only that one.
+async function dropMark(db: Firestore, gameId: string, id?: number): Promise<"dropped" | "none" | "writing"> {
+  const gameRef = db.collection("games").doc(gameId);
+  let asked = false; // a try that landed without its answer leaves nothing for the next one to find
+  return hard(() => saveLine(gameId)(() => db.runTransaction(async (tx) => {
+    const mark = (await tx.get(gameRef)).get("state.forkRestore") as Restoring | undefined;
+    if (!mark?.running || (id !== undefined && mark.id !== id)) return asked ? "dropped" : "none";
+    if (!canCancel(mark)) return "writing";
+    asked = true;
+    tx.update(gameRef, { "state.forkRestore": FieldValue.delete() });
+    return "dropped";
+  })));
+}
+
+// The way out of a restore that stopped before it changed anything, for when it can't be run again
+// (the bucket is down). Safe at any time, also while one runs: this and the write that starts the log
+// step are both transactions on the mark, so either the restore stops or the cancel is refused.
+export async function cancelRestore(gameId: string, by: string): Promise<{ ok: true; cancelled: true } | { ok: false; status: number; error: string }> {
+  try {
+    const was = await dropMark(await getFirestoreAdmin(), gameId);
+    if (was === "none") return { ok: false, status: 409, error: "There is no restore to cancel." };
+    if (was === "writing") return { ok: false, status: 409, error: "This restore has already changed part of the log, so it can't be cancelled. Finish it: run it again, to the same moment or another." };
+    console.log(`restore: ${gameId} cancelled by ${by}`);
+    void copyGame(gameId);
+    return { ok: true, cancelled: true };
+  } catch (e) {
+    console.log(`restore: ${gameId}: cancelling failed`, e);
+    return { ok: false, status: 500, error: "The restore wasn't cancelled. Try again." };
   }
 }
 
@@ -220,7 +257,7 @@ export type RestoreInfo = {
   storage: boolean; // this server has a bucket at all
   bucket: boolean; // and it answered just now
   db: boolean; // the database answered just now
-  game: { exists: boolean; round?: number; phase?: string; updatedAt?: number; restoring?: Restoring; restored?: Restored } | null; // null: the database didn't answer
+  game: { exists: boolean; round?: number; phase?: string; updatedAt?: number; restoring?: Restoring; underway?: boolean; restored?: Restored } | null; // null: the database didn't answer; underway: this server is doing that restore right now
   copies: CopyStatus; // this server's own record of its copying
   behind: boolean; // the game has changed since the newest copy
   moments: Moment[]; // newest first
@@ -236,7 +273,7 @@ export async function restoreInfo(gameId: string): Promise<RestoreInfo> {
   const state = (g?.get("state") ?? {}) as { round?: number; phase?: string; forkRestore?: Restoring; forkRestored?: Restored };
   return {
     gameId, storage: storageReady(), bucket: !!moments, db: !!g,
-    game: g ? { exists: g.exists, ...(g.exists ? { round: state.round, phase: state.phase, updatedAt: g.updateTime?.toMillis(), ...(state.forkRestore?.running ? { restoring: state.forkRestore } : {}), ...(state.forkRestored ? { restored: state.forkRestored } : {}) } : {}) } : null,
+    game: g ? { exists: g.exists, ...(g.exists ? { round: state.round, phase: state.phase, updatedAt: g.updateTime?.toMillis(), ...(state.forkRestore?.running ? { restoring: state.forkRestore, underway: running.has(gameId) } : {}), ...(state.forkRestored ? { restored: state.forkRestored } : {}) } : {}) } : null,
     copies: (({ error: _text, ...rest }) => rest)(copyStatus(gameId)), // the storage client's own words stay in the server's log
     behind: !!g?.exists && !!moments && !state.forkRestore?.running && (moments[0]?.name ?? "") < nameOf(g),
     moments: moments ?? [],

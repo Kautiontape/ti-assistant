@@ -64,10 +64,19 @@ export function batches<T>(items: T[], size: number): T[][] {
 // - state.forkRestored, from the last restore that finished: its id is what a
 //   phone's save says it has seen (`restored`, beside the action), so a screen from before it
 //   can't save onto the restored game.
-export type Restoring = { id: number; to: string; by: string; at: number; running: true; kind: "rewind" | "rebuild"; before?: string };
+export type Restoring = { id: number; to: string; by: string; at: number; running: true; kind: "rewind" | "rebuild"; before?: string; writing?: true };
 export type Restored = { id: number; to: string; by: string; at: number; kind: "rewind" | "rebuild"; before?: string };
 type Marked = { forkRestore?: Partial<Restoring>; forkRestored?: Partial<Restored> };
 type Game = Record<string, unknown> & { state?: Record<string, unknown> };
+
+// The mark a restore starts with. `writing` is set just before the log is touched (restore.ts), together
+// with `before`; a try after one that got that far has both from its first moment, since the log may be half old.
+export function restoringMark(prev: Partial<Restoring> | undefined, { id, to, by }: { id: number; to: string; by: string }): Restoring {
+  const cut = prev?.running ? prev : undefined;
+  return { id, to, by, at: id, running: true, kind: "rewind", ...(cut?.before ? { before: cut.before } : {}), ...(cut?.writing ? { writing: true } : {}) };
+}
+// Until then nothing in the game has changed, so the restore can simply be dropped.
+export const canCancel = (mark: Partial<Restoring> | undefined) => !!mark?.running && !mark.writing;
 
 // A copy never says "being restored": that is about the database, not the game.
 export function stripMarks<T extends Game>(game: T): T {
@@ -94,7 +103,7 @@ export const restoreSeen = (state: object | undefined) => Number((state as Marke
 // A save that says nothing about restores (upstream's own screens) is taken, as before.
 export function restoreRefusal(game: { state?: object }, data: { restored?: unknown }): string | undefined {
   const state = game.state as Marked | undefined;
-  if (state?.forkRestore?.running) return "the game is being put back to an earlier moment. If this stays, open Restore and run it again";
+  if (state?.forkRestore?.running) return "the game is being put back to an earlier moment. If this stays, open Restore: it can be finished or cancelled there";
   const seen = data.restored;
   if (seen === undefined || seen === null) return;
   const last = state?.forkRestored;

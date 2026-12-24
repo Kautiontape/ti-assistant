@@ -41,7 +41,7 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
         <section className={kit.sheet} role="alertdialog" aria-modal="true" aria-label="The game is being put back">
           <header><h2>{stuck ? "A restore didn't finish" : "Putting the game back…"}</h2></header>
           <p>{running.by} is putting the game back to how it was at {clock(momentAt(running.to))}. Nothing can be saved until that is done.</p>
-          {stuck ? <p>It started at {clock(running.at)} and seems to have stopped. Open Restore and run it again: it picks up where it stopped.</p> : <p className={kit.sub}>This takes a few seconds.</p>}
+          {stuck ? <p>It started at {clock(running.at)} and seems to have stopped. Open Restore to finish it, or to cancel it if it hadn't changed anything yet.</p> : <p className={kit.sub}>This takes a few seconds.</p>}
           {stuck ? <Button kind="primary" block href={`/restore/${gameId}`}>Open Restore</Button> : null}
         </section>
       </div>
