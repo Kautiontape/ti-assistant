@@ -16,7 +16,7 @@ import draft from "../draft/draft.module.scss";
 import { cell, DraftStrip, snakeRows, type StripRow } from "../draft/DraftStrip";
 import { HomeNames } from "../draft/HomeNames";
 import { ANOMALIES, sliceStats, toPixel } from "../draft/milty";
-import { goneLine, turnGone, type Turn } from "../draft/turn";
+import { goneLine, startsTurn, turnGone, type Turn } from "../draft/turn";
 import { useBase } from "../draft/useDraft";
 import styles from "../play/play.module.scss";
 import { Button, Choices, cx, kit, More, RowAction, RowLink, Rows, Sheet, Swatch, Tag, rootAttrs, useDevicePrefs, DockContext, useMedia, WIDE } from "../ui/kit";
@@ -96,25 +96,29 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
 
   // An open panel belongs to the pick it was opened for (../draft/turn.ts), or to the first one made from it if it was opened between turns.
   const seen = d.log.length;
-  useEffect(() => { if (acting !== undefined && !secret) setSheet((x) => (x && isThing(x) && !x.turn ? { ...x, turn: { player: acting, seen } } : x)); }, [sheet, acting, seen, secret]);
+  const pickable = (kind: SnakeKind) => (step?.type === "snake" && step.kinds.includes(kind)) || (step?.id === "kings" && kind === "king");
+  useEffect(() => { if (acting !== undefined && !secret) setSheet((x) => (x && isThing(x) && pickable(x.kind) && startsTurn(x.turn, seen, acting) ? { ...x, turn: { player: acting, seen } } : x)); }, [sheet, acting, seen, secret]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cards are one tap, with no panel between: when the player this screen was picking for picks on another phone, their
-  // hand must not turn into this player's own under the finger. So it says so first (beaten), until they ask for their own.
-  const [beaten, setBeaten] = useState<Optional<{ player: number; step?: string }>>();
-  const pickedHere = useRef<Optional<number>>(undefined); // who this screen itself has just picked for: no notice then, whether the update comes before or after the answer
-  const didPick = (p: number) => { pickedHere.current = p; setBeaten(undefined); };
-  useEffect(() => { if (helping !== undefined || peek !== undefined) pickedHere.current = undefined; }, [helping, peek]);
-  const passedTo = (p: Optional<number>) => { if (p !== undefined && p !== me && pickedHere.current !== p) setBeaten({ player: p, step: step?.id }); };
-  const held = beaten && !api.pending && acting === me && beaten.step === step?.id && (secret || step?.id === "home") ? beaten.player : undefined;
-  useEffect(() => setBeaten(undefined), [me]);
+  // hand must not turn into this player's own under the finger. So it says so first (held), until they ask for their own.
+  // `helped`: whose hand was asked for here, and in which step. The draft's log says whether they have really picked since.
+  const cardStep = secret ?? (step?.id === "home" ? "home" : undefined);
+  const [helped, setHelped] = useState<Optional<{ player: number; step: SecretStep }>>();
+  const helpWith = (p: number) => setHelped(cardStep ? { player: p, step: cardStep } : undefined);
+  const theyPicked = helped !== undefined && d.log.some((e) => (e.kind === "ready" && e.step === helped.step && e.player === helped.player) || (e.kind === "home" && helped.step === "home" && e.player === helped.player));
+  const swapped = helped !== undefined && cardStep !== undefined && acting === me && helped.player !== me && theyPicked;
+  const held = swapped && !api.pending ? helped.player : undefined; // not while this screen's own pick is on its way
+  // Over once this screen shows neither their hand nor the notice: Stop, an undo, or someone else's turn.
+  useEffect(() => { if (helped && acting !== helped.player && !swapped) setHelped(undefined); }, [helped, acting, swapped]);
+  useEffect(() => setHelped(undefined), [me]);
 
   // Helping lasts one pick; it ends when the draft moves on. Picking in secret
   // for someone else lasts until their pick is in: others picking at the same
   // time mustn't switch this phone back to its own cards.
-  useEffect(() => { passedTo(helping); setHelping(undefined); }, [d.log.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setHelping(undefined), [d.log.length]);
   useEffect(() => { if (wide) setHelping(undefined); }, [wide, me]); // someone else at the screen: the hand it was helping with goes away
   const peekDone = peek !== undefined && s.ready.includes(peek);
-  useEffect(() => { passedTo(peek); setPeek(undefined); }, [step?.id, peekDone]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setPeek(undefined), [step?.id, peekDone]);
   // First time on a phone: ask who's holding it. Once, so "just watching" is an answer.
   const running = !!step, asked = useRef(false);
   useEffect(() => { if (!meLoaded || asked.current) return; asked.current = true; if (me === undefined && running) setSheet((x) => x ?? { kind: "me" }); }, [meLoaded, me, running]);
@@ -159,14 +163,14 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
     // No `by` here: this request carries their key, not this phone's, so the server couldn't keep it.
     const r = await api.act({ action: "secret", player: p, step: stepId, value, ...(replace ? { replace: true } : {}) },
       stepId.startsWith("cards") ? `${nameOf(p)} kept a card${them}` : `${nameOf(p)} picked${them}. It's shown when everyone has picked.`, p);
-    if (r && !("refused" in r)) didPick(p);
+    if (r && !("refused" in r)) setHelped(undefined); // picked here: this player's own cards follow at once
     if (r && "refused" in r) refused(r as Refused, p, () => setSheet({ kind: "replace", player: p, step: stepId, value }));
   }
   async function pickHome(value: string) {
     if (acting === undefined) return;
     const p = acting;
     const r = await api.act({ action: "home", seen: d.log.length, player: p, value }, `${nameOf(p)} takes the ${fname(value)} home system${forThem}`, p);
-    if (r && !("refused" in r)) didPick(p);
+    if (r && !("refused" in r)) setHelped(undefined);
     if (r && "refused" in r) refused(r as Refused, p);
   }
   function refused(r: Refused, p: number, staged?: () => void) {
@@ -176,6 +180,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   }
   const seatUseFor = (p: number): SeatUse => (p === me ? "me" : secret ? "peek" : "help");
   function proceed(p: number, then: SeatUse) {
+    if (then !== "me") helpWith(p);
     if (then === "peek") setPeek(p);
     else if (then === "help") setHelping(p);
   }
@@ -274,7 +279,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   ) : sheet?.kind === "peek" ? (
     <Sheet title={`Pick for ${nameOf(sheet.player)}?`} close={() => setSheet(undefined)}>
       <p className={kit.confirm}>You&apos;ll see {nameOf(sheet.player)}&apos;s cards on this phone. Pick for them?</p>
-      <Button kind="primary" size="tall" block forOther disabled={seatBusy} onClick={() => { if (hasKey(sheet.player)) { setPeek(sheet.player); setSheet(undefined); } else void takeSeat(sheet.player, "peek"); }}>Show {nameOf(sheet.player)}&apos;s cards</Button>
+      <Button kind="primary" size="tall" block forOther disabled={seatBusy} onClick={() => { if (hasKey(sheet.player)) { proceed(sheet.player, "peek"); setSheet(undefined); } else void takeSeat(sheet.player, "peek"); }}>Show {nameOf(sheet.player)}&apos;s cards</Button>
     </Sheet>
   ) : sheet?.kind === "join" ? (
     <Sheet title={`${nameOf(sheet.player)}'s PIN`} close={() => setSheet(undefined)}>
@@ -464,7 +469,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
 
   function helpNow() {
     if (step?.id === "home" && s.up !== undefined && !hasKey(s.up)) void takeSeat(s.up, "help");
-    else setHelping(s.up);
+    else if (s.up !== undefined) proceed(s.up, "help");
   }
 
   // A secret step, or a home system in turn: the hand of whoever this screen picks for, as cards. Nobody's seat, no hand.
@@ -637,7 +642,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
         <section className={kit.card} aria-label="Up now">
           <p className={kit.eyebrow}><span>{step.id === "home" ? "Picking a home system" : step.id === "kings" ? "Choosing a King" : "Picking now"}</span></p>
           <h2 className={kit.title}>{nameOf(s.up)}</h2>
-          <Button forOther block disabled={seatBusy} onClick={() => (step.id === "home" && s.up !== undefined && !hasKey(s.up) ? void takeSeat(s.up, "help") : setHelping(s.up))}>Pick for {nameOf(s.up)}</Button>
+          <Button forOther block disabled={seatBusy} onClick={() => (step.id === "home" && s.up !== undefined && !hasKey(s.up) ? void takeSeat(s.up, "help") : s.up !== undefined && proceed(s.up, "help"))}>Pick for {nameOf(s.up)}</Button>
         </section>
       );
     }
@@ -677,7 +682,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
 
   // Who this screen was picking for has picked on another phone; this player's own cards wait for a tap.
   function heldNote(p: number) {
-    return <><p className={kit.confirm} role="status">{nameOf(p)} has already picked.</p><Button block className={wide ? draft.own : undefined} onClick={() => setBeaten(undefined)}>Show your cards</Button></>;
+    return <><p className={kit.confirm} role="status">{nameOf(p)} has already picked.</p><Button block={!wide} className={wide ? draft.own : undefined} onClick={() => setHelped(undefined)}>Show your cards</Button></>;
   }
 
   function secretSub(stepId: SecretStep) {
@@ -810,7 +815,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   function pickSheet(sh: { kind: SnakeKind; value: number | string; turn?: Turn }) {
     const { kind, value, turn } = sh;
     const owner = took(kind, value);
-    const can = acting !== undefined && owner === undefined && holding(d.log, acting, kind) === undefined && ((step?.type === "snake" && step.kinds.includes(kind)) || (step?.id === "kings" && kind === "king"));
+    const can = acting !== undefined && owner === undefined && holding(d.log, acting, kind) === undefined && pickable(kind);
     const title = kind === "slice" ? `Slice ${Number(value) + 1}` : kind === "seat" ? SEATS[Number(value)]! : kind === "pack" ? `Pack ${Number(value) + 1}` : fname(String(value));
     const sentence = acting === undefined ? "" : kind === "king" ? `${nameOf(acting)} plays ${fname(String(value))}?` : `${nameOf(acting)} takes ${title}?`;
     const tiles = kind === "slice" ? d.slices[Number(value)]! : [];

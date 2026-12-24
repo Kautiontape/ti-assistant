@@ -20,7 +20,7 @@ import { layoutFor } from "./layout";
 import { buildMapString, drawFactions, holdings, newSeed, pickerAt, sliceStats, type Draft, type Layout, type PickKind, type TileInfo } from "./milty";
 import { draftableFactions, makeSlices } from "./NewDraft";
 import { SliceArt } from "./SliceArt";
-import { goneLine, turnGone, type Turn } from "./turn";
+import { goneLine, startsTurn, turnGone, type Turn } from "./turn";
 import { useBase, useDraft, useDraftApi } from "./useDraft";
 
 const POSITIONS = ["Speaker", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
@@ -102,7 +102,7 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
 
   // An open panel belongs to the pick it was opened for (turn.ts), or to the first one made from it if it was opened between turns.
   const seen = d.picks.length;
-  useEffect(() => { if (acting !== undefined) setSheet((s) => (s && s.kind !== "me" && !s.turn ? { ...s, turn: { player: acting, seen } } : s)); }, [sheet, acting, seen]);
+  useEffect(() => { if (acting !== undefined) setSheet((s) => (s && s.kind !== "me" && startsTurn(s.turn, seen, acting) ? { ...s, turn: { player: acting, seen } } : s)); }, [sheet, acting, seen]);
 
   // Helping is for one pick: it ends when the pick count moves.
   useEffect(() => setHelping(undefined), [d.picks.length]);
