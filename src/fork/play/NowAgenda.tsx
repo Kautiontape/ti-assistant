@@ -352,7 +352,7 @@ export function AgendaSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kin
     const voting = can || d.votes.has(sheet.faction) || allowed === sheet.faction;
     return (
       <KitSheet title={`${ctx.short(sheet.faction)} votes`} close={close}>
-        {sheet.faction !== ctx.seat ? <p className={kit.sub}>You're casting {ctx.short(sheet.faction)}'s votes. The log says you entered them.</p> : null}
+        {sheet.faction !== ctx.seat ? <p className={kit.sub}>You're casting {ctx.short(sheet.faction)}'s votes.{ctx.seat ? " The log says you entered them." : ""}</p> : null}
         {d.votes.has(sheet.faction) ? <p className={kit.sub}>This replaces their vote.</p> : null}
         {voting && d.agenda ? <VoteForm d={d} ctx={ctx} faction={sheet.faction} onDone={close} /> : (
           <>
