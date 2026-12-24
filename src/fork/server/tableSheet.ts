@@ -51,12 +51,12 @@ export async function sheetHtml(copy: SaveCopy): Promise<string> {
     const p = points(f.id);
     const mine = held(f.id).map((c) => `${esc(c.order)} ${esc(c.name)}${c.used ? " (played)" : ""}`).join(", ") || "none";
     const tags = [f.id === state.speaker ? "Speaker" : "", f.id === state.activeplayer && state.phase !== "END" ? "Up now" : "", f.passed ? "Passed" : ""].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join(" ");
-    const from = p.groups.map((g) => `<b>${esc(g.label)} ${g.points}:</b> ${g.items.map(esc).join("; ")}`).join("<br>") || "nothing yet";
-    return `<tr data-faction="${esc(f.id)}" data-vp="${p.total}" data-passed="${f.passed ? "yes" : "no"}"><td>${i + 1}</td><td><b>${esc(who(f.id))}</b> ${tags}</td><td class="n">${p.total}</td><td>${mine}</td><td>${from}</td></tr>`;
+    const from = p.groups.map((g) => `<b>${esc(g.label)} ${esc(g.points)}:</b> ${g.items.map(esc).join("; ")}`).join("<br>") || "nothing yet";
+    return `<tr data-faction="${esc(f.id)}" data-vp="${esc(p.total)}" data-passed="${f.passed ? "yes" : "no"}"><td>${i + 1}</td><td><b>${esc(who(f.id))}</b> ${tags}</td><td class="n">${esc(p.total)}</td><td>${mine}</td><td>${from}</td></tr>`;
   }).join("");
 
   const publics = objectives.filter((o) => o.selected && (o.type === "STAGE ONE" || o.type === "STAGE TWO"));
-  const objRows = publics.map((o) => `<tr><td>${o.type === "STAGE ONE" ? "I" : "II"}</td><td><b>${esc(o.name)}</b> (${o.points}): ${esc(o.description)}</td><td>${(o.scorers ?? []).map((s) => esc(short(s))).join(", ") || "nobody yet"}</td></tr>`).join("");
+  const objRows = publics.map((o) => `<tr><td>${o.type === "STAGE ONE" ? "I" : "II"}</td><td><b>${esc(o.name)}</b> (${esc(o.points)}): ${esc(o.description)}</td><td>${(o.scorers ?? []).map((s) => esc(short(s))).join(", ") || "nobody yet"}</td></tr>`).join("");
   const laws = Object.values(gd.agendas ?? {}).filter((a): a is Agenda => !!a && a.type === "LAW" && !!a.passed);
   const lawRows = laws.map((a) => `<p><b>${esc(a.name)}</b>${a.target ? ` (${esc(gd.factions[a.target as FactionId] ? short(a.target) : a.target)})` : ""}: ${esc(a.description)}</p>`).join("");
   const relics = Object.values(gd.relics ?? {}).filter((r): r is Relic => !!r && !!r.owner);

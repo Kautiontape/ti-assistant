@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { canEditGame } from "../../../../../server/util/fetch";
+import { canEditGame, getSession } from "../../../../../server/util/fetch";
 import { readJson } from "../../../../../src/fork/server/body";
-import { DB_DOWN, databaseAnswers, cleanBy, restoreGame, restoreInfo } from "../../../../../src/fork/server/restore";
+import { DB_DOWN, databaseAnswers, cleanBy, lostPasswordGame, restoreGame, restoreInfo } from "../../../../../src/fork/server/restore";
 import { validGameId } from "../../../../../src/fork/server/storage";
+import { getSessionIdFromCookie } from "../../../../../src/util/server";
 
 // Putting a game back to an earlier moment (src/fork/server/restore.ts,
 // docs/ktn/recovery.md). The restore screen (/restore/<game>) uses this, and so
@@ -41,6 +42,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ gameId:
   if (!body || typeof body.to !== "string") return err("Send {\"to\": \"<moment>\", \"by\": \"<your name>\"}.", 400);
   if (!(await databaseAnswers(gameId))) return err(DB_DOWN, 503);
   if (!(await canEditGame(gameId))) return err("This game has a password. Restore it from a device that has entered it.", 403);
+  // The password went with the game: the devices that had entered it are still known (their sessions).
+  if (await lostPasswordGame(gameId)) {
+    const sessionId = await getSessionIdFromCookie();
+    const session = sessionId ? await getSession(sessionId) : undefined;
+    if (!(session?.games ?? []).includes(gameId)) return err("This game had a password. Rebuild it from a device that had entered it.", 403);
+  }
   let to = body.to;
   if (to === "newest") {
     const info = await restoreInfo(gameId);

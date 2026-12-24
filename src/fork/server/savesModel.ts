@@ -101,6 +101,23 @@ export function restoreRefusal(game: { state?: object }, data: { restored?: unkn
   if (seen !== restoreSeen(state)) return `the game was put back to an earlier moment${last?.by ? ` by ${last.by}` : ""}, and this screen was from before that`;
 }
 
+// Which copies to delete: those older than `keepMs`, by the time in their name, except
+// the newest copy in each folder (a game idle for longer must still be restorable, and
+// rebuildable from its newest private copy). A file whose name isn't a moment is left alone.
+export function pruneList(names: string[], now: number, keepMs: number): string[] {
+  const newest = new Map<string, string>();
+  const moments = names.filter((n) => momentAt(n.split("/").pop()!.replace(/\.json\.gz$/, "")) !== undefined);
+  for (const n of moments) {
+    const dir = n.slice(0, n.lastIndexOf("/"));
+    if (!newest.has(dir) || n > newest.get(dir)!) newest.set(dir, n);
+  }
+  return moments.filter((n) => now - momentAt(n.split("/").pop()!.replace(/\.json\.gz$/, ""))! > keepMs && newest.get(n.slice(0, n.lastIndexOf("/"))) !== n);
+}
+
+// A rebuilt game's number has to be above any open phone's, and a phone can be a few
+// taps past the newest copy. (A rewind reads the live game's number instead.)
+export const REBUILD_AHEAD = 1000;
+
 // The timers a restore writes: the copy's, stamped with the restore. A phone keeps
 // whichever clock is further on (seam S15) and sends it every few seconds, so without
 // the stamp every open phone would put the old time straight back.

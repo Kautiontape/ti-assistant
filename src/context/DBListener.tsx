@@ -83,8 +83,8 @@ export default function DBListener({
       onSnapshot(doc(db, gameCollection, gameId), (doc) => {
         // ktn seam S15: the game is gone from the database. The phone keeps what it
         // shows, and takes the game again once it is rebuilt (docs/ktn/recovery.md).
-        if (!doc.exists()) return;
-        const storedData = doc.data() as StoredGameData;
+        const storedData = doc.data() as Optional<StoredGameData>;
+        if (!storedData) return;
 
         databaseFns.update((oldData) => {
           const actionLog = serverLog ?? oldData.actionLog ?? []; // ktn seam S15

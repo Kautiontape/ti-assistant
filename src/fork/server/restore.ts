@@ -22,7 +22,7 @@ import { FieldValue, type DocumentData, type DocumentReference, type Firestore }
 import { getFirestoreAdmin } from "../../util/server";
 import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
 import { saveLine } from "./saveLine";
-import { restoredTimers, batches, enc, logPlan, restoredGame, validMoment, type Restored, type Restoring } from "./savesModel";
+import { REBUILD_AHEAD, restoredTimers, batches, enc, logPlan, restoredGame, validMoment, type Restored, type Restoring } from "./savesModel";
 import { storageReady } from "./storage";
 
 const BATCH = 400;
@@ -49,6 +49,16 @@ async function hard<T>(write: () => Promise<T>): Promise<T> {
       await new Promise((r) => setTimeout(r, 150 * n));
     }
   }
+}
+
+// A game with a password that is missing from the database, password and all: the
+// password check (canEditGame) would let anyone rebuild it. Whether it had one is in
+// its newest private copy.
+export async function lostPasswordGame(gameId: string): Promise<boolean> {
+  const db = await getFirestoreAdmin();
+  const [game, password] = await Promise.all([db.collection("games").doc(gameId).get(), db.collection("passwords").doc(gameId).get()]);
+  if (game.exists || password.exists) return false; // the usual check covers it
+  return !!(await readNewestPrivate(gameId).catch(() => undefined))?.password;
 }
 
 // A database that isn't answering: a restore says so at once. Without this its steps
@@ -107,7 +117,12 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
         console.log(`restore: ${gameId}: no copy of the game as it is`, e);
         return { ok: false, status: 503, error: "The game as it is now couldn't be copied first, so nothing was changed. Try again." };
       }
-      await hard(() => gameRef.update({ "state.forkRestore.before": before }));
+      const kept = before;
+      await hard(() => db.runTransaction(async (tx) => {
+        const g = await tx.get(gameRef);
+        if ((g.get("state.forkRestore") as Restoring | undefined)?.id !== id) throw new Error("another restore took over");
+        tx.update(gameRef, { "state.forkRestore.before": kept });
+      }));
     }
 
     step = "the log";
@@ -125,13 +140,21 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     const privateThings = marked ? undefined : await writePrivateThings(db, gameId);
 
     step = "the game document";
+    // A rebuild has no live game to read the number from: above the newest copy's, with room for a phone's taps since.
+    let rebuildFrom = 0;
+    if (!marked) {
+      const newest = (await listMoments(gameId))[0]?.name;
+      const last = newest && newest !== to ? await readMoment(gameId, newest).catch(() => undefined) : copy;
+      rebuildFrom = Math.max(Number(last?.game.sequenceNum) || 0, Number(copy.game.sequenceNum) || 0) + REBUILD_AHEAD;
+    }
+
     // 5. The game document, last.
     const restored: Restored = { id, to, by, at: Date.now(), kind, ...(before ? { before } : {}) };
     await hard(() => saveLine(gameId)(() => db.runTransaction(async (tx) => {
       const g = await tx.get(gameRef);
       const mine = g.get("state.forkRestore") as Restoring | undefined;
       if (marked && mine?.id !== id) throw new Error("another restore took over");
-      tx.set(gameRef, fromCopy(restoredGame(copy.game, g.exists ? Number(g.get("sequenceNum")) || 0 : 0, restored)) as DocumentData);
+      tx.set(gameRef, fromCopy(restoredGame(copy.game, g.exists ? Number(g.get("sequenceNum")) || 0 : rebuildFrom, restored)) as DocumentData);
     })));
     console.log(`restore: ${gameId} ${kind} to ${to} by ${by}: ${log.deleted} deleted, ${log.written} written, ${Date.now() - t0} ms`);
     // The restored game is the newest moment, like any save's.
@@ -203,7 +226,7 @@ export async function restoreInfo(gameId: string): Promise<RestoreInfo> {
   return {
     gameId, storage: storageReady(), bucket: !!moments, db: !!g,
     game: g ? { exists: g.exists, ...(g.exists ? { round: state.round, phase: state.phase, updatedAt: g.updateTime?.toMillis(), ...(state.forkRestore?.running ? { restoring: state.forkRestore } : {}), ...(state.forkRestored ? { restored: state.forkRestored } : {}) } : {}) } : null,
-    copies: copyStatus(gameId),
+    copies: (({ error: _text, ...rest }) => rest)(copyStatus(gameId)), // the storage client's own words stay in the server's log
     behind: !!g?.exists && !!moments && !state.forkRestore?.running && (moments[0]?.name ?? "") < nameOf(g),
     moments: moments ?? [],
   };

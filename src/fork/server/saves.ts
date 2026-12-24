@@ -15,7 +15,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { FieldPath, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { sentence, subjectOf } from "../play/logic";
-import { dec, enc, momentAt, momentName, oneAtATime, stripMarks, validMoment, type CopiedEntry } from "./savesModel";
+import { pruneList, dec, enc, momentAt, momentName, oneAtATime, stripMarks, validMoment, type CopiedEntry } from "./savesModel";
 import { getBucket, storageReady } from "./storage";
 
 export const savePath = (gameId: string, name: string) => `saves/${gameId}/${name}.json.gz`;
@@ -114,7 +114,8 @@ async function writeCopy(gameId: string, opts: CopyOpts = {}): Promise<string | 
     if ((e as { code?: number }).code !== 412) throw e;
   }
   mem.status.set(gameId, { lastOkAt: Date.now(), lastName: name });
-  await writePrivateCopy(gameId, name).catch((e) => console.log(`saves: private copy of ${gameId}`, e));
+  // If this fails the whole copy counts as failed and is tried again (copyGame); the game's part is then already there.
+  await writePrivateCopy(gameId, name);
   return name;
 }
 
@@ -242,23 +243,23 @@ export async function readNewestPrivate(gameId: string): Promise<PrivateCopy | u
 
 // Twice a day at most, after a copy: copies older than KEEP_DAYS are deleted, of
 // every game. Only files whose name is a moment are touched, and only by the
-// time in that name.
+// time in that name. A game's newest copy and newest private copy always stay.
 export async function pruneOldCopies(now = Date.now()) {
   if (!storageReady() || now - mem.prunedAt < DAY / 2) return 0;
   mem.prunedAt = now;
   let gone = 0;
+  const names: string[] = [];
   try {
     for (const prefix of ["saves/", "saves-private/"]) {
       let query: Record<string, unknown> | null = { prefix, autoPaginate: false, maxResults: 500 };
       while (query) {
-        const [files, next] = (await getBucket().getFiles(query)) as unknown as [{ name: string; delete: (o: object) => Promise<unknown> }[], Record<string, unknown> | null];
-        for (const f of files) {
-          const at = momentAt(f.name.split("/").pop()!.replace(/\.json\.gz$/, ""));
-          if (at !== undefined && now - at > KEEP_DAYS * DAY) { await f.delete({ ignoreNotFound: true }); gone++; }
-        }
+        const [files, next] = (await getBucket().getFiles(query)) as unknown as [{ name: string }[], Record<string, unknown> | null];
+        for (const f of files) names.push(f.name);
         query = next;
       }
     }
+    // Never a game's newest copy, however old (pruneList).
+    for (const name of pruneList(names, now, KEEP_DAYS * DAY)) { await getBucket().file(name).delete({ ignoreNotFound: true }); gone++; }
     if (gone) console.log(`saves: deleted ${gone} copies older than ${KEEP_DAYS} days`);
   } catch (e) {
     console.log("saves: pruning failed", e);
