@@ -19,6 +19,7 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
   const [told, setTold] = useState<Restored>();
   const running = state.forkRestore?.running ? state.forkRestore : undefined;
   const [, tick] = useState(0);
+  const since = useRef<{ id: number; at: number }>(undefined); // when this phone first saw the restore that runs
   useEffect(() => {
     if (id === shown.current) return;
     shown.current = id;
@@ -29,13 +30,17 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
   useEffect(() => {
     if (!running) return;
     closeSheets();
-    const t = setInterval(() => tick((n) => n + 1), 5000);
+    since.current = { id: running.id, at: Date.now() };
+    const t = setInterval(() => tick((n) => n + 1), 3000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running?.id]);
 
   if (running) {
-    const stuck = Date.now() - running.at > 60_000;
+    // A restore takes a few seconds. By this phone's own watch, since its clock and the server's can differ;
+    // by the mark's time only when that is long ago (a phone that opened the game later).
+    const seen = since.current?.id === running.id ? Date.now() - since.current.at : 0;
+    const stuck = seen > 15_000 || Date.now() - running.at > 60_000;
     return (
       <div className={kit.scrim}>
         <section className={kit.sheet} role="alertdialog" aria-modal="true" aria-label="The game is being put back">
