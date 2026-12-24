@@ -2,7 +2,7 @@
 // The fork's phone-first player screen (/[locale]/play/[gameId]). See the
 // "Interface design" note in Trilium and prototype/play for the design.
 // Strings are English and live in fork code, so upstream's message files stay untouched.
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useActionLog, useAgenda, useCurrentTurn, useGameId, useOptions, usePlanets, useRelics, useStrategyCards } from "../../context/dataHooks";
 import { useFactions, usePassedFactionIds } from "../../context/factionDataHooks";
 import { useActiveFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
@@ -54,7 +54,7 @@ import { RaceTeams, raceTeams } from "./RaceTeams";
 import NowStatus, { StatusSheet } from "./NowStatus";
 import NowStrategy from "./NowStrategy";
 import NowSetup, { RapidSheet, SetupChoiceSheet, StartingSheet } from "./NowSetup";
-import { PHASES, useMounted, useRace, type Sheet, type Ctx } from "./ui";
+import { askedKey, PHASES, useMounted, useRace, type Sheet, type Ctx } from "./ui";
 import { PlayPopouts } from "./things";
 import { LockedBanner, UnlockSheet } from "./NowLocked";
 import { BaalSheet, SingularitySheet } from "./TacticalExtras";
@@ -128,6 +128,15 @@ export default function PlayApp() {
   };
   const { prefs, setPrefs } = useDevicePrefs();
   const table = prefs.always;
+  // Someone who joins by code has no seat yet: ask whose phone this is, once.
+  useEffect(() => {
+    try {
+      const asked = localStorage.getItem(askedKey(gameId)); // "again": Change seat on the crash page
+      if (asked !== "again" && (asked || state.phase === "END" || localStorage.getItem(`play-seat-${gameId}`) || localStorage.getItem("play-always-actions") === "1")) return;
+      localStorage.setItem(askedKey(gameId), "1");
+    } catch { return; }
+    setOpened((o) => o ?? { sheet: { kind: "seat" }, phase: `${state.phase}:${state.round}` });
+  }, [gameId]);
   const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }));
   // A sheet that acts in one phase (reveal, vote, pass…) closes when the phase or round ends,
   // so it can't act on a phase that's over; sheets that only show or edit the game stay.
@@ -162,10 +171,30 @@ export default function PlayApp() {
   // phases the helped player's turn (they may end it from their own phone).
   // Only these effects stop it: a write that returns late must not stop a help
   // started for the next player in the meantime.
-  useEffect(() => setHelping(undefined), [phase]);
+  // Not while a save is under way: the phone already shows the next turn then, and a refused End turn comes back.
+  const helpTurn = useRef<Optional<{ who: FactionId; turn: TurnShown }>>(undefined);
   useEffect(() => {
-    if ((phase === "ACTION" || phase === "STRATEGY") && helping && helping !== active) setHelping(undefined);
-  }, [phase, active, helping]);
+    if (!helping) { helpTurn.current = undefined; return; }
+    if (helpTurn.current?.who !== helping) helpTurn.current = { who: helping, turn: turnShown(state, log) };
+    if (w.pending) return;
+    const { turn } = helpTurn.current;
+    // Whose turn it is doesn't change when the helped player goes again or is the last one left (turnMoved).
+    if (phase !== turn.phase || ((phase === "ACTION" || phase === "STRATEGY") && helping !== active) || (phase === "ACTION" && turnMoved(turn, state, log))) setHelping(undefined);
+  }, [helping, phase, active, log, w.pending]);
+  // One save for them and the phone is its own seat's again, unless that save only opened the next step (the
+  // action chosen, a component played). A sheet with more steps (a splice) finishes first: some live inside
+  // the helped player's card and would go with it.
+  const [helped, setHelped] = useState<Optional<FactionId>>();
+  useEffect(() => { if (w.savedFor?.as && !w.savedFor.more && w.savedFor.as === helping) setHelped(helping); }, [w.savedFor]);
+  useEffect(() => {
+    if (!helped) return;
+    const t = setInterval(() => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      setHelping((h) => (h === helped ? undefined : h));
+      setHelped(undefined);
+    }, 150);
+    return () => clearInterval(t);
+  }, [helped]);
   const controls = (id: Optional<FactionId>) => !!id && (id === seat || id === helping || table);
   const hide = useOptions().hide;
   const tracks = (s: AppSection) => !hide?.includes(s);
@@ -209,7 +238,7 @@ export default function PlayApp() {
             {phase === "SETUP" ? <TfSetupCard ctx={ctx} /> : null}
             <CombatBanner ctx={ctx} />
             {phase === "END" ? <NowEnd {...ctx} /> : phase === "ACTION" ? <NowAction {...turnCtx} /> : phase === "STRATEGY" ? <NowStrategy {...turnCtx} /> : phase === "STATUS" ? <NowStatus {...ctx} /> : phase === "AGENDA" ? <NowAgenda {...ctx} /> : phase === "SETUP" ? <NowSetup {...ctx} /> : phase === "EDICT" ? <NowEdict {...ctx} /> : <NotNativeYet phase={phase} gameId={gameId} seat={seat} />}
-            {phase === "STATUS" ? <PhotoReminder ctx={ctx} /> : null}
+            <PhotoReminder ctx={ctx} />
             {phase === "ACTION" || phase === "STATUS" || phase === "AGENDA" || phase === "STRATEGY" ? (
               <section className={kit.card} aria-label="Anything else">
                 <p className={kit.eyebrow}><span>Anything else?</span></p>
@@ -234,7 +263,7 @@ export default function PlayApp() {
 
       {w.toast ? (
         <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status" onClick={w.toast.tone === "error" ? () => w.setToast(undefined) : undefined}>
-          <span>{w.toast.text}</span>
+          <span>{w.toast.text}{w.toast.as ? ` (logged as ${seat ? "you" : "a watching phone"}, for ${short(w.toast.as)})` : null}</span>
           {w.toast.undo ? <button onClick={(e) => { e.stopPropagation(); w.undoNewest(); }} disabled={w.pending}>Undo</button> : null}
           {w.toast.tone === "error" ? <button onClick={() => w.setToast(undefined)}>OK</button> : null}
         </div>

@@ -19,6 +19,7 @@ import { processMapString } from "../../util/map";
 import { Optional } from "../../util/types/types";
 import { rapidMobilizationPlanets, rapidMobilizationTechs, startingTechChoices } from "./logic";
 import { ResearchList } from "./NowCards";
+import { saved as isSaved } from "./saved";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, More, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import { TfSetupFactions } from "../tfplay/TfSetupFactions";
@@ -98,6 +99,7 @@ export default function NowSetup(ctx: Ctx) {
   const startNotes = [
     !ready && choicesLeft.length ? `Waiting on starting choices: ${choicesLeft.map(short).join(", ")}.` : null,
     !ready && !hideObjectives && revealed.length < 2 ? `Reveal ${2 - revealed.length} more stage I objective${revealed.length === 1 ? "" : "s"}.` : null,
+    !ready && !hideObjectives && revealed.length > 2 ? `${revealed.length} stage I objectives are revealed; setup has 2, so take one back.` : null,
     rapidLeft.length ? `Rapid Mobilization not recorded yet for ${rapidLeft.map(short).join(", ")}.` : null,
   ].filter(Boolean);
 
@@ -216,26 +218,54 @@ function MapString({ ctx }: { ctx: Ctx }) {
   const changeOption = useChangeOption();
   const viewOnly = useViewOnly();
   const saved = options["map-string"] ?? "";
-  const [value, setValue] = useState(saved);
+  // What's typed here. Until then the box shows the game's map, so one saved on another phone can't be
+  // wiped from a box that was empty before it.
+  const [draft, setDraft] = useState<string>();
+  const [from, setFrom] = useState(saved); // the game's map when the typing began
+  const changed = draft !== undefined && from !== saved && !!saved;
+  const value = draft ?? saved;
   const [busy, setBusy] = useState(false);
-  const valid = !value.trim() || /^((([0-9]{1,4}((A|B)[0-5]?)?)|(P[1-8])|(-1))(\s+|$))+$/.test(value.trim());
+  const [asking, setAsking] = useState(false);
+  const typed = value.trim().replace(/\s+/g, " ");
+  const valid = !typed || /^((([0-9]{1,4}((A|B)[0-5]?)?)|(P[1-8])|(-1))(\s+|$))+$/.test(typed);
   const save = async () => {
     if (viewOnly) return ctx.open({ kind: "unlock" });
-    const v = value.trim().replace(/\s+/g, " ");
     setBusy(true);
-    await changeOption(ctx.gameId, "map-string", v);
-    await changeOption(ctx.gameId, "processed-map-string", v ? processMapString(v, options["map-style"], numFactions, options.expansions.includes("THUNDERS EDGE")) : "");
+    try {
+      // The map as drawn first: if only that saves, the box still differs and offers the save again.
+      await isSaved(changeOption(ctx.gameId, "processed-map-string", typed ? processMapString(typed, options["map-style"], numFactions, options.expansions.includes("THUNDERS EDGE")) : ""));
+      await isSaved(changeOption(ctx.gameId, "map-string", typed));
+      setDraft(undefined);
+      ctx.w.setToast({ id: Date.now(), text: typed ? "Map saved. The Map tab shows it." : "Map removed." });
+    } catch {
+      ctx.w.setToast({ id: Date.now(), text: "Map not saved. Check the connection and try again.", tone: "error" });
+    }
+    setAsking(false);
     setBusy(false);
-    ctx.w.setToast({ id: Date.now(), text: v ? "Map saved. The Map tab shows it." : "Map string cleared." });
   };
   return (
     <div className={kit.section}>
       <p className={kit.label}>Map string</p>
       <input className={kit.search} type="text" inputMode="text" autoCapitalize="characters" autoComplete="off" spellCheck={false} aria-label="Map string"
-        placeholder="The tile numbers, from a map builder" value={value} onChange={(e) => setValue(e.target.value)} />
+        placeholder="The tile numbers, from a map builder" value={value} onChange={(e) => { if (draft === undefined) setFrom(saved); setDraft(e.target.value); setAsking(false); }} />
       {!valid ? <p className={kit.sub} role="alert">That doesn't look like a map string: tile numbers separated by spaces.</p> : null}
-      {value.trim() !== saved ? <Button block disabled={busy || !valid} onClick={save}>{busy ? "Saving…" : "Save the map"}</Button>
-        : <p className={kit.sub}>{saved ? "The Map tab draws this map." : "Without one, the Map tab has no map to show."}</p>}
+      {typed === saved ? <p className={kit.sub}>{saved ? "The Map tab draws this map." : "Without one, the Map tab has no map to show."}</p>
+        : typed ? (
+          <>
+            {changed && !busy ? <p className={kit.confirm}>Another phone saved a different map while you typed. Replace it with yours?</p> : null}
+            <Button block disabled={busy || !valid} onClick={save}>{busy ? "Saving…" : changed ? "Replace the map" : "Save the map"}</Button>
+            {changed && !busy ? <Button kind="quiet" block onClick={() => setDraft(undefined)}>Keep the saved map</Button> : null}
+          </>
+        )
+        : asking ? (
+          <>
+            <p className={kit.confirm}>Remove the map for everyone?</p>
+            <div className={kit.buttons}>
+              <Button kind="primary" disabled={busy} onClick={save}>Remove it</Button>
+              <Button disabled={busy} onClick={() => { setDraft(undefined); setAsking(false); }}>Keep it</Button>
+            </div>
+          </>
+        ) : <Button block onClick={() => setAsking(true)}>Remove the map</Button>}
     </div>
   );
 }

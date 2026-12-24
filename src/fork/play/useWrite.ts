@@ -126,6 +126,11 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
   return undefined;
 }
 
+// Saves that only open the next step of an action: a phone helping with it stays until that step is saved.
+const OPENS_NEXT_STEP = new Set(["SELECT_ACTION", "UNSELECT_ACTION", "PLAY_COMPONENT", "UNPLAY_COMPONENT", "SELECT_FACTION", "SELECT_SUB_COMPONENT",
+  "REVEAL_AGENDA", "HIDE_AGENDA", "SELECT_ELIGIBLE_OUTCOMES", // Executive Order, up to its vote
+  "PURGE_TECH", "UNPURGE_TECH", "REMOVE_TECH", "LOSE_TF_CARD"]); // Vaults of the Heir, Ta Zern, Divert Funding, Mutate: give one up first, then gain
+
 // How long the same tap counts as a retry of the one that got no answer, not as a new one.
 const RETRY_MS = 60_000;
 // A connection that is up but dead never answers: give up on a save, or on a look at the server's log, after this
@@ -195,8 +200,8 @@ function useCheckedUndo() {
 
 export type Seen = { state: GameState; log: ActionLog; agendas: Partial<Record<AgendaId, Agenda>> };
 
-// `waiting`: a stand-in shown while another save is running.
-export interface Toast { id: number; text: string; undo?: boolean; tone?: "error"; waiting?: boolean }
+// `waiting`: a stand-in shown while another save is running. `as`: the player this phone just saved it for.
+export interface Toast { id: number; text: string; undo?: boolean; tone?: "error"; waiting?: boolean; as?: FactionId }
 
 // `locked` runs instead of a write while the game is view-only (it has a password
 // this device hasn't entered); /play opens its password sheet.
@@ -214,6 +219,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
+  // Who the last good save was for, apart from the toast: a tap that came too early rewrites that one.
+  const [savedFor, setSavedFor] = useState<{ as?: FactionId; more?: boolean }>();
   const lastId = useRef<Optional<string>>(undefined);
   const partial = useRef<Optional<{ key: string; done: number; id: string; at: number }>>(undefined);
   const saving = useRef<Optional<string>>(undefined); // the save under way
@@ -313,7 +320,9 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
         undoable &&= groupKey(group) === actor.id && group.length >= Math.min(events.length, NEWEST);
       } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
-      show({ text: actor.as && !table ? `${label} (you helped)` : label, undo: undoable });
+      show({ text: label, as: table ? undefined : actor.as, undo: undoable });
+      setSavedFor({ as: actor.as, more: events.every((e) => OPENS_NEXT_STEP.has(e.action)
+        && (e.action !== "LOSE_TF_CARD" || e.event.faction === actor.as)) }); // Genophage discards another player's card, and is done
       return true;
     }
     // After a lost connection the same tap finishes it; after a refusal (the game moved on) it
@@ -397,5 +406,5 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     }
   }
 
-  return { write, undoNewest, pending, toast, setToast, seen };
+  return { write, undoNewest, pending, toast, setToast, seen, savedFor };
 }

@@ -17,7 +17,7 @@ import { FrontierRow } from "./Frontier";
 import { BaalRow, MartyrCard, MartyrRows, SingularityRow } from "./TacticalExtras";
 import { OtherEndings, UnpassButton, useTurnEnd } from "./TurnControls";
 import styles from "./play.module.scss";
-import { useNow, HelpBanner, type Ctx } from "./ui";
+import { useNow, HelpBack, type Ctx } from "./ui";
 import { Button, CardTag, Chip, cx, kit, pcolor, RowLink, Rows, Sheet as KitSheet, Swatch } from "../ui/kit";
 import { followEvents } from "../tfplay/tf";
 import { SpliceStatus } from "../tfplay/NowSplice";
@@ -114,9 +114,8 @@ export default function NowAction(ctx: Ctx) {
       ) : null}
       {mine ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(f?.color) }} aria-label="Your turn">
-          {helping && helping !== seat ? <HelpBanner who={active} short={short} stop={() => setHelping(undefined)} /> : null}
           <p className={kit.eyebrow}><span>{whose}</span><span className={kit.num}>{elapsed !== undefined ? fmtDuration(elapsed) : ""}</span></p>
-          {active !== seat && !helping ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div> : null}
+          {active !== seat ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /><span className={kit.grow} /><HelpBack ctx={ctx} /></div> : null}
           {ctx.table ? upNext : null}
           {!selected ? (
             <>
@@ -143,11 +142,11 @@ export default function NowAction(ctx: Ctx) {
               <Rows label="Record">
                 {tactical && ctx.tracks("PLANETS") ? <RowLink onClick={() => open({ kind: "claim", faction: active })} title="Take a planet" detail="Took control of one this turn" /> : null}
                 {tactical ? <AttachButton active={active} currentTurn={currentTurn} planets={planets} ctx={ctx} /> : null}
-                {tactical ? <StartCombatButton attacker={active} ctx={ctx} /> : null}
+                {actor ? <StartCombatButton attacker={actor} ctx={ctx} /> : null}
                 {tactical ? <FrontierRow active={active} ctx={ctx} /> : null}
                 {actor ? <SingularityRow active={actor} ctx={ctx} /> : null}
                 {actor ? <BaalRow active={actor} ctx={ctx} /> : null}
-                {tactical && ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true })} title="Scored a secret?" detail="Action-phase secrets, up to 4 a turn" /> : null}
+                {tactical && ctx.tracks("OBJECTIVES") ? <RowLink onClick={() => open({ kind: "score", faction: active, which: "secret", phase: "ACTION", tactical: true })} title="Scored a secret?" detail="Action-phase secrets" /> : null}
                 {actor ? <MartyrRows actor={actor} ctx={ctx} /> : null}
                 <ExpeditionButton active={active} ctx={ctx} />
                 <RowLink href={factionPage} external title="More controls" detail="Upstream's full page" />

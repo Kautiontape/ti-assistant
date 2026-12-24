@@ -43,7 +43,7 @@ export function DiscordFields({ value, onChange, serverWebhook, ownWebhook }: { 
               {badHook ? <p className={kit.sub} role="alert">That isn't a Discord webhook address. In Discord: channel settings, Integrations, Webhooks, Copy Webhook URL.</p> : null}
               <p className={kit.sub}>A forum channel's webhook gives each game its own thread; any other channel gets the posts directly.</p>
             </>
-          ) : serverWebhook ? (
+          ) : serverWebhook || ownWebhook ? (
             <Button kind="quiet" onClick={() => setOther(true)}>Use another channel</Button>
           ) : null}
         </>
@@ -84,7 +84,7 @@ export function DiscordSection({ gameId, onSaved, onLocked, onError }: { gameId:
   const invalid = (!!choice.webhook && !WEBHOOK.test(choice.webhook.trim())) || (choice.on && !status.serverWebhook && !status.ownWebhook && !choice.webhook?.trim());
   const save = async () => {
     setBusy(true);
-    const r = await saveDiscord(gameId, choice);
+    const r = await saveDiscord(gameId, choice).catch(() => ({ ok: false, status: 0, error: "Not saved. Check the connection and try again." }) as const);
     setBusy(false);
     if (r.ok) { setStatus(r.status); setChoice({ on: r.status.on, events: r.status.events }); onSaved(r.status.on ? "Discord posts are on." : "Discord posts are off."); }
     else if (r.status === 403) onLocked();

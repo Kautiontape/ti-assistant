@@ -18,7 +18,7 @@ import styles from "./play.module.scss";
 import { LAST_REVEAL_ROUND, LastObjective } from "./NowEnd";
 import { StatusAbilities } from "./StatusAbilities";
 import { TurnClock } from "./turnClock";
-import { HelpBanner, type Ctx, type Sheet } from "./ui";
+import { HelpBack, type Ctx, type Sheet } from "./ui";
 import { Button, Chip, Choices, cx, kit, More, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import { TfStatusFinish } from "../tfplay/TfTable";
 
@@ -61,7 +61,6 @@ export default function NowStatus(ctx: Ctx) {
     <>
       {hideObjectives ? null : who ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label="Scoring">
-          {helping && helping !== seat ? <HelpBanner who={helping} short={short} stop={() => setHelping(undefined)} /> : null}
           <p className={kit.eyebrow}><span>{who === seat ? "Your scoring" : `${short(who)}'s scoring`}</span></p>
           <Rows>
             {(["public", "secret"] as const).map((which) => {
@@ -74,6 +73,7 @@ export default function NowStatus(ctx: Ctx) {
             })}
             {objectives[SFTT] ? <ThroneRow giver={who} ctx={ctx} /> : null}
           </Rows>
+          <HelpBack ctx={ctx} />
         </section>
       ) : (
         <section className={kit.card} aria-label="Scoring">
@@ -262,7 +262,8 @@ function GiveSheet({ giver, close, ctx }: { giver: FactionId; close: () => void;
   const holder = throneHolder(objectives, giver);
   const [to, setTo] = useState<Optional<FactionId>>();
   const g = short(giver), h = holder ? short(holder) : "";
-  const move = to ? throneMove(giver, to, holder, short) : undefined;
+  // None when it's there already: another phone just recorded it.
+  const move = to && to !== (holder ?? giver) ? throneMove(giver, to, holder, short) : undefined;
   return (
     <KitSheet title={`${g}'s Support for the Throne`} close={close}>
       <Choices label={holder ? `It's in ${h}'s play area. Who should hold it instead?` : "Who receives it?"} value={to} onChange={(v) => setTo(v as FactionId)}
@@ -287,7 +288,8 @@ export function ReceiveSheet({ to, close, ctx }: { to: FactionId; close: () => v
   const { factions, short, w } = ctx;
   const objectives = useObjectives();
   const order = useOrderedFactionIds("SPEAKER");
-  const move = giver ? throneMove(giver, to, throneHolder(objectives, giver), short) : undefined;
+  const holder = giver && throneHolder(objectives, giver);
+  const move = giver && holder !== to ? throneMove(giver, to, holder, short) : undefined;
   return (
     <KitSheet title={`${short(to)} received Support for the Throne`} close={close}>
       <Choices label={`Whose Support for the Throne did ${short(to)} receive?`} value={giver} onChange={(v) => setGiver(v as FactionId)}
