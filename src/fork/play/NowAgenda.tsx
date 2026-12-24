@@ -14,7 +14,7 @@ import type { Seen } from "./useWrite";
 import { bonusOffered, fmtDuration, hackedElection, riderPayoutText, ridersPaid, VOTE_BONUSES, votingOrder } from "./logic";
 import { useAgendaTimes } from "./Clock";
 import { BeforeVotingRows, DictatePolicyRows, ResolveFollowUps, StartOfAgendaRows } from "./AgendaCards";
-import { available, canVote, outcomeLabel, playedBonuses, remainingVotes, useAgendaData, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
+import { available, canVote, outcomeLabel, playedBonuses, remainingVotes, useAgendaData, useAgendaMoved, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
 import { voteOutlook } from "./agendaRules";
 import styles from "./play.module.scss";
 import type { Ctx, Sheet } from "./ui";
@@ -93,7 +93,7 @@ export default function NowAgenda(ctx: Ctx) {
         <>
           {who && !d.votes.has(who) && canVote(d, ctx, who) ? (
             <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label={upNext && upNext !== seat ? `Up next: ${short(upNext)} votes` : "Your vote"}>
-              <VoteForm key={who} d={d} ctx={ctx} faction={who} />
+              <VoteForm key={`${agenda.id}:${who}`} d={d} ctx={ctx} faction={who} />
             </section>
           ) : null}
           <VotesCard d={d} ctx={ctx} order={order} />
@@ -345,6 +345,7 @@ export function AgendaSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kin
   const d = useAgendaData();
   // "Let them vote anyway": on this device only, not saved (upstream's overrideVotingBlock).
   const [allowed, setAllowed] = useState<Optional<FactionId>>();
+  if (useAgendaMoved(d, ctx.w, close)) return null;
   if (sheet.kind === "agenda") return <RevealAgendaSheet d={d} as={sheet.as} close={close} ctx={ctx} />;
   if (sheet.kind === "vote") {
     const can = canVote(d, ctx, sheet.faction);

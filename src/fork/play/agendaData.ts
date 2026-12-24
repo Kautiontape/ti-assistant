@@ -1,13 +1,14 @@
 "use client";
 // The agenda phase's data from upstream, and the vote rules /play shares between
 // the agenda screen (NowAgenda.tsx) and the agenda cards (AgendaCards.tsx).
+import { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import { canFactionVote, computeRemainingVotes, translateOutcome } from "../../components/VoteBlock/VoteBlock";
 import { useActionLog, useAgendas, useAttachments, useCurrentTurn, useLeaders, useOptions, usePlanets, useRelics, useStrategyCards, useTechs } from "../../context/dataHooks";
 import { useNumFactions } from "../../context/factionDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useGameState, useSpeaker } from "../../context/stateDataHooks";
-import { getActionCardTargets, getActiveAgenda, getAllVotes, getPlayedRelic, getPlayedRiders, getPromissoryTargets, getSelectedEligibleOutcomes, getSelectedSubAgenda } from "../../util/actionLog";
+import { getActionCardTargets, getActiveAgenda, getAllVotes, getLogEntries, getPlayedRelic, getPlayedRiders, getPromissoryTargets, getSelectedEligibleOutcomes, getSelectedSubAgenda } from "../../util/actionLog";
 import { getCurrentPhaseLogEntries, getCurrentPhasePreviousLogEntries } from "../../util/api/actionLog";
 import { hasLeader } from "../../util/factions";
 import { Optional } from "../../util/types/types";
@@ -47,6 +48,28 @@ export function useAgendaData() {
   return { intl, state, agendas, currentTurn, actionLog, planets, strategyCards, objectives, options, attachments, leaders, techs, numFactions, speaker, agenda, repGov, votes, covert, outcomes, ballot, subAgenda, relics };
 }
 export type AgendaData = ReturnType<typeof useAgendaData>;
+
+// The agenda on the table. Executive Order's stays in the turn once it's resolved, so that one no longer counts.
+export const liveAgenda = (d: AgendaData): Optional<Agenda> =>
+  d.agenda && !getLogEntries<ResolveAgendaData>(d.currentTurn, "RESOLVE_AGENDA").some((e) => e.data.event.agenda === d.agenda!.id) ? d.agenda : undefined;
+
+// A sheet left open while another phone settles its agenda closes, and says why: it would come back for
+// the next agenda with a live button. (For the Reveal sheet: another phone has revealed one.) True while
+// it's closing. This phone's own save is left alone, as its sheet is what moved the agenda on.
+export function useAgendaMoved(d: AgendaData, w: Ctx["w"], close: () => void, about = true): boolean {
+  const now = liveAgenda(d);
+  const [opened] = useState(now);
+  const moved = about && !w.pending && opened?.id !== now?.id;
+  useEffect(() => {
+    if (!moved) return;
+    const text = opened ? `${opened.name} isn't on the table any more, so the open sheet was closed.` : `${now?.name} is already revealed, so the open sheet was closed.`;
+    w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text }));
+    close();
+    // Once: `close` and `w` are new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moved]);
+  return moved;
+}
 
 export function outcomeLabel(d: AgendaData, ctx: Ctx, target: Optional<string>) {
   if (!target) return "";
