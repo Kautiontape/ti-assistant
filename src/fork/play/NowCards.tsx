@@ -287,18 +287,22 @@ export function ResearchSheet({ faction: factionId, follow, close, ctx }: { fact
   // A follow says whose turn and card it answers as the sheet showed them when it opened, so a sheet
   // left open across End turn can't follow the next player's card (src/fork/server/guard.ts).
   const [opened] = useState(w.seen);
+  // The follow goes first: if only it saves, the technology is still on the list to tap again. Once it's
+  // saved, a tap records only the technology.
+  const followed = !!follow && !w.pending && ctx.factions[factionId]?.secondary === "DONE";
   const research = async (tech: Tech) => {
     const events: GameUpdateData[] = [Events.AddTechEvent(factionId, tech.id)];
-    if (follow) events.push(Events.MarkSecondaryEvent(factionId, "DONE"));
+    if (follow && !followed) events.unshift(Events.MarkSecondaryEvent(factionId, "DONE"));
     const label = follow ? `${short(factionId)} followed Technology and researched ${tech.name}` : `${short(factionId)} researched ${tech.name}`;
     if (await w.write(events, label, factionId, follow ? opened : undefined)) close();
   };
   return (
     <KitSheet title={follow ? `${short(factionId)} follows Technology` : `${short(factionId)} researches`} close={close}>
-      {follow ? <p className={kit.sub}>Following costs a strategy token and 4 resources on the board. Pick the technology, or follow without recording one.</p> : null}
+      {followed ? <p className={kit.sub}>{short(factionId)} is already marked as following. Pick the technology if it isn&apos;t recorded yet.</p>
+        : follow ? <p className={kit.sub}>Following costs a strategy token and 4 resources on the board. Pick the technology, or follow without recording one.</p> : null}
       {follow && factionId === BRILLIANT ? <p className={kit.sub}>Brilliant: Jol-Nar may resolve the primary instead. After this one, "2nd tech" on their row records a second technology (6 resources on the board).</p> : null}
       <ResearchList faction={factionId} research={research} ctx={ctx} />
-      {follow ? (
+      {follow && !followed ? (
         <Button block disabled={w.pending}
           onClick={async () => { if (await w.write([Events.MarkSecondaryEvent(factionId, "DONE")], `${short(factionId)} followed Technology`, factionId, opened)) close(); }}>
           Follow without recording a technology
