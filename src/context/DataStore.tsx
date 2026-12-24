@@ -106,7 +106,8 @@ function buildDatabaseFns(database: Database): DatabaseFns {
       database.gameId = gameId;
 
       database.storedData = gameData;
-      database.latestServerData = gameData;
+      // ktn seam S15: its own copy, or the first tap changes the server's too.
+      database.latestServerData = structuredClone(gameData);
 
       database.data = buildCompleteGameData(
         database.storedData,
