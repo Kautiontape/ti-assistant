@@ -107,7 +107,7 @@ export function GameSettingsSheet({ close, ctx }: { close: () => void; ctx: Ctx 
   const run = async (job: () => Promise<unknown>, done: string) => {
     if (!guard()) return;
     setBusy(true);
-    try { await saved(job()); ctx.w.setToast({ id: Date.now(), text: done }); }
+    try { await saved(job()); setVpPick(undefined); ctx.w.setToast({ id: Date.now(), text: done }); }
     catch { ctx.w.setToast({ id: Date.now(), text: "Not saved. Check the connection and try again.", tone: "error" }); }
     setBusy(false);
   };
