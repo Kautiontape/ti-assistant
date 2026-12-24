@@ -3,15 +3,17 @@
 // anyone can pick for whoever is up, the way /play lets anyone help.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import FactionIcon from "../../components/FactionIcon/FactionIcon";
 import GameMap from "../../components/Map/GameMap";
 import { getFactionSystemNumber } from "../../util/map";
 import { Optional } from "../../util/types/types";
 import styles from "../play/play.module.scss";
-import { Button, Choices, Cite, cx, kit, RowLink, Rows, Sheet as KitSheet, Tag, rootAttrs, useDevicePrefs } from "../ui/kit";
+import { Button, Choices, Cite, cx, DockContext, kit, RowLink, Rows, Sheet as KitSheet, Tag, rootAttrs, useDevicePrefs, useMedia, WIDE } from "../ui/kit";
 import { FactionPopouts } from "../home/FactionInfo";
 import { MapCodes } from "../play/MapCodes";
+import draftStyles from "./draft.module.scss";
+import { DraftStrip, snakeRows } from "./DraftStrip";
 import { layoutFor } from "./layout";
 import { buildMapString, drawFactions, holdings, newSeed, pickerAt, sliceStats, type Draft, type Layout, type PickKind, type TileInfo } from "./milty";
 import { draftableFactions, makeSlices } from "./NewDraft";
@@ -22,6 +24,7 @@ const POSITIONS = ["Speaker", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
 const WORMHOLE: Record<string, string> = { ALPHA: "α", BETA: "β", GAMMA: "γ", DELTA: "δ", EPSILON: "ε" };
 const SKIP: Record<string, string> = { red: "R", blue: "B", green: "G", yellow: "Y" };
 type View = "slice" | "faction" | "position" | "map";
+const VIEWS: { value: View; label: string }[] = [{ value: "slice", label: "Slices" }, { value: "faction", label: "Factions" }, { value: "position", label: "Positions" }, { value: "map", label: "Map" }];
 type Sheet = { kind: "me" } | { kind: PickKind; value: number | string };
 
 function useMe(id: string) {
@@ -36,6 +39,7 @@ function useMe(id: string) {
 export default function DraftApp({ id }: { id: string }) {
   const { draft, missing, error, tf } = useDraft(id);
   const { prefs } = useDevicePrefs();
+  const wide = useMedia(WIDE);
   const router = useRouter();
   // A Twilight's Fall code typed into the Milty page goes to its own draft.
   useEffect(() => { if (tf) router.replace(`/draft/tf/${id}`); }, [tf, id, router]);
@@ -65,10 +69,10 @@ export default function DraftApp({ id }: { id: string }) {
     );
   }
   if (!draft) return <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}><main className={styles.main}><p className={kit.sub}>Loading the draft…</p></main></div>;
-  return <Live draft={draft} />;
+  return <Live draft={draft} wide={wide} />;
 }
 
-function Live({ draft: d }: { draft: Draft }) {
+function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
   const router = useRouter();
   const { prefs } = useDevicePrefs();
   const base = useBase();
@@ -93,6 +97,14 @@ function Live({ draft: d }: { draft: Draft }) {
 
   // First time on a phone: ask who's holding it (once the stored answer has loaded).
   useEffect(() => { if (meLoaded && me === undefined && !done) setSheet((s) => s ?? { kind: "me" }); }, [meLoaded, me, done]);
+
+  // On a desktop a slice, faction or position opens in the rail; when it closes, the focus goes back to the card
+  // it was opened from. (The sheet's own way back is the first card opened, since it stays while others are looked at.)
+  const opener = useRef<HTMLElement>(null);
+  useEffect(() => { if (wide && !sheet) { opener.current?.focus({ preventScroll: true }); opener.current = null; } }, [wide, sheet]);
+  const look = (kind: PickKind, value: number | string) => (e: React.MouseEvent<HTMLElement>) => { opener.current = e.currentTarget; setSheet({ kind, value }); };
+  const isOpen = (kind: PickKind, value: number | string) => (sheet?.kind === kind && sheet.value === value) || undefined;
+  const large = useMedia("(min-width: 1400px)"), huge = useMedia("(min-width: 1800px)");
 
   const last = d.picks.at(-1);
   const describe = (kind: PickKind, value: number | string) => kind === "slice" ? `Slice ${Number(value) + 1}` : kind === "faction" ? fname(String(value)) : `${POSITIONS[Number(value)]} position`;
@@ -127,8 +139,149 @@ function Live({ draft: d }: { draft: Draft }) {
   // Nothing to draw again when the slices are by hand and the factions are exactly the host's choice.
   const canReroll = !(d.customSlices && d.factionPool?.length === d.factions.length);
 
+  const undo = () => last && api.act({ action: "undo", seen: d.picks.length }, `Undid: ${nameOf(last.player)} took ${describe(last.kind, last.value)}`);
+
   const mine = me !== undefined ? holdings(d.picks, me) : undefined;
   const need = acting !== undefined ? (["slice", "faction", "position"] as PickKind[]).filter((k) => holdings(d.picks, acting)[k] === undefined) : [];
+
+  // The end of the draft: the same card on every screen.
+  const finished = d.gameId ? (
+    <section className={cx(kit.card, styles.hero)} aria-label="Game ready">
+      <p className={kit.eyebrow}><span>Draft done</span></p>
+      <h2 className={kit.title}>The game is ready</h2>
+      <p className={kit.sub}>Game code <b className={kit.num}>{d.gameId}</b></p>
+      {discordLost ? <p className={kit.banner} role="alert">The game was made, but its Discord settings didn&apos;t save. Change them in the game&apos;s settings.</p> : null}
+      <p className={kit.sub}>Open the game: everyone does setup there (starting technologies and the like) on their own phone, then plays from it.</p>
+      <Button kind="primary" size="tall" block onClick={() => openGame(d.gameId!)}>Open the game{mine?.faction ? ` as ${fname(mine.faction)}` : ""}</Button>
+      <Rows><RowLink href={`/game/${d.gameId}/main`} external title="Open the table screen" detail="Optional: upstream's shared screen" /></Rows>
+    </section>
+  ) : done ? (
+    <section className={cx(kit.card, styles.hero)} aria-label="Everyone has picked">
+      <p className={kit.eyebrow}><span>Draft done</span></p>
+      <h2 className={kit.title}>Everyone has picked</h2>
+      <p className={kit.sub}>Creating the game builds the map from the slices and seats everyone by position, speaker first.</p>
+      <Button kind="primary" size="tall" block disabled={api.pending} onClick={create}>{d.creating ? "Creating the game…" : "Create the game"}</Button>
+    </section>
+  ) : null;
+
+  const whoSheet = sheet?.kind === "me" ? (
+    <KitSheet title={`Who's holding this ${wide ? "screen" : "phone"}?`} close={() => setSheet(undefined)}>
+      <Choices list label={`Who's holding this ${wide ? "screen" : "phone"}?`} hideLabel value={me === undefined ? "watching" : String(me)}
+        onChange={(v) => { setMe(v === "watching" ? undefined : Number(v)); setSheet(undefined); }}
+        options={[...d.players.map((_, p) => ({ value: String(p), label: nameOf(p) })), { value: "watching", label: "Nobody: just watching" }]} />
+    </KitSheet>
+  ) : null;
+  const pickSheet = sheet && sheet.kind !== "me" ? (
+    <PickSheet d={d} sheet={sheet} w={w} acting={acting} owner={took(sheet.kind, sheet.value)} nameOf={nameOf} fname={fname} pending={api.pending}
+      close={() => setSheet(undefined)} pick={() => pick(sheet.kind, sheet.value)} art={!wide ? 40 : huge ? 56 : 36} docked={wide} />
+  ) : null;
+  const toast = api.toast ? (
+    <div className={cx(kit.toast, api.toast.error && kit.toastError)} role="status"><span>{api.toast.text}</span></div>
+  ) : null;
+
+  // A desktop (kit's WIDE): the strip of who's up, always there; what there is to pick; and a rail with the details.
+  if (wide) {
+    const short = (p: { kind: PickKind; value: number | string }) => (p.kind === "position" ? POSITIONS[Number(p.value)]! : describe(p.kind, p.value));
+    const helpingOut = acting !== undefined && acting !== me;
+    const owner = (p: Optional<number>) => (p !== undefined ? <Tag tone="done">{nameOf(p)}</Tag> : null);
+    return (
+      <div className={cx(kit.root, styles.root, draftStyles.desk, draftStyles.live)} {...rootAttrs(prefs)}>
+      <FactionPopouts expansions={d.expansions as Expansion[]}>
+        <header className={styles.top}>
+          <div className={styles.phase}><span className={styles.phaseName}>Milty draft</span><span className={styles.round}>Code <b className={kit.num}>{d.id}</b></span></div>
+          <div className={styles.turn} />
+          <button className={styles.seatBtn} onClick={() => setSheet({ kind: "me" })} aria-label="Change who you are">
+            <span><small>You</small><b>{me !== undefined ? nameOf(me) : "Watching"}</b></span>
+          </button>
+        </header>
+        <DraftStrip names={d.order.map(nameOf)} you={me !== undefined ? d.order.indexOf(me) : undefined} rows={snakeRows(d.order, d.picks, short)} />
+
+        <main className={cx(draftStyles.wide, draftStyles.run)}>
+          <div className={draftStyles.stage}>
+            <div className={draftStyles.stageHead}>
+              <div className={kit.line}>
+                <h1 className={draftStyles.heading}>
+                  {done ? "Everyone has picked" : acting === undefined ? `${nameOf(up)} is picking` : `${acting === me ? "Your" : `${nameOf(acting)}'s`} pick: ${oneOf(need)}`}
+                </h1>
+                {helpingOut ? <Button kind="quiet" onClick={() => setHelping(undefined)}>Stop</Button>
+                  : !done && acting === undefined ? <Button forOther size="small" onClick={() => setHelping(up)}>Pick for {nameOf(up)}</Button> : null}
+              </div>
+              <Choices label="Show" hideLabel value={view} onChange={setView} options={VIEWS} />
+            </div>
+            {view === "slice" ? (
+              <>
+                <div className={draftStyles.cards} role="group" aria-label="Slices">
+                  {d.slices.map((tiles, i) => {
+                    const by = took("slice", i), st = sliceStats(tiles.map(base.info));
+                    const home = by !== undefined ? holdings(d.picks, by).faction : undefined;
+                    return (
+                      <button key={i} className={cx(styles.slice, draftStyles.big)} data-taken={by !== undefined || undefined} data-open={isOpen("slice", i)} onClick={look("slice", i)} aria-label={`Slice ${i + 1}`} aria-haspopup="dialog">
+                        <span className={draftStyles.bigTop}><b>Slice {i + 1}</b><span className={kit.num}>{st.optimal.resources} / {st.optimal.influence}</span></span>
+                        <SliceArt tiles={tiles} canonical={w.canonical} size={huge ? 51 : large ? 37 : 31} home={home ? getFactionSystemNumber({ id: home as FactionId }) : undefined} />
+                        {by !== undefined ? owner(by) : <span className={kit.sub}>{badges(st, true)}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className={kit.sub}>Best resources / influence. R, B, G, Y: technology skips. ★ legendary planet.</p>
+              </>
+            ) : view === "faction" ? (
+              <div className={cx(draftStyles.cards, draftStyles.three)} role="group" aria-label="Factions">
+                {d.factions.map((f) => (
+                  <button key={f} className={cx(styles.slice, draftStyles.big, draftStyles.crest)} data-taken={took("faction", f) !== undefined || undefined} data-open={isOpen("faction", f)} onClick={look("faction", f)} aria-haspopup="dialog">
+                    <span className={draftStyles.crestIcon}><FactionIcon factionId={f as FactionId} size="100%" /></span>
+                    <b>{base.factions[f]?.name ?? f}</b>
+                    {owner(took("faction", f))}
+                  </button>
+                ))}
+              </div>
+            ) : view === "position" ? (
+              <div className={cx(draftStyles.cards, draftStyles.three)} role="group" aria-label="Positions">
+                {Array.from({ length: n }, (_, pos) => (
+                  <button key={pos} className={cx(styles.slice, draftStyles.big, draftStyles.crest)} data-taken={took("position", pos) !== undefined || undefined} data-open={isOpen("position", pos)} onClick={look("position", pos)} aria-haspopup="dialog">
+                    <b className={draftStyles.place}>{POSITIONS[pos]}</b>
+                    <span className={kit.sub}>{pos === 0 ? "Speaker in round 1" : `Seat ${pos + 1}, clockwise from the speaker`}</span>
+                    {owner(took("position", pos))}
+                  </button>
+                ))}
+              </div>
+            ) : <Board d={d} w={w} className={draftStyles.stageMap} />}
+          </div>
+
+          <aside className={draftStyles.rail} aria-label="Details">
+            {pickSheet ? <DockContext.Provider value={true}>{pickSheet}</DockContext.Provider> : (
+              <>
+                {finished}
+                {last && !d.gameId ? (
+                  <section className={cx(kit.card, draftStyles.quietCard)} aria-label="Last pick">
+                    <p className={kit.eyebrow}><span>Last pick</span></p>
+                    <p className={kit.confirm}><b>{nameOf(last.player)}</b> took <b>{short(last)}</b></p>
+                    <Button size="small" className={draftStyles.own} disabled={api.pending} onClick={undo}>Undo</Button>
+                  </section>
+                ) : null}
+                {!last && canReroll ? (
+                  <section className={cx(kit.card, draftStyles.quietCard)} aria-label="Before the first pick">
+                    <p className={kit.eyebrow}><span>Before the first pick</span></p>
+                    <Button block disabled={api.pending} onClick={reroll}>{d.customSlices ? "New factions" : "New slices and factions"}</Button>
+                  </section>
+                ) : null}
+                {view !== "map" ? (
+                  <section className={cx(kit.card, draftStyles.quietCard)} aria-label="Map so far">
+                    <p className={kit.eyebrow}><span>Map so far</span></p>
+                    <Board d={d} w={w} />
+                    <p className={kit.sub}>Slices go on once a player has a slice and a position.</p>
+                  </section>
+                ) : null}
+              </>
+            )}
+          </aside>
+        </main>
+        {toast}
+        {whoSheet}
+      </FactionPopouts>
+      </div>
+    );
+  }
 
   return (
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}>
@@ -146,28 +299,11 @@ function Live({ draft: d }: { draft: Draft }) {
 
       <main className={cx(styles.main, styles.split)}>
         <div className={styles.col}>
-          {d.gameId ? (
-            <section className={cx(kit.card, styles.hero)} aria-label="Game ready">
-              <p className={kit.eyebrow}><span>Draft done</span></p>
-              <h2 className={kit.title}>The game is ready</h2>
-              <p className={kit.sub}>Game code <b className={kit.num}>{d.gameId}</b></p>
-              {discordLost ? <p className={kit.banner} role="alert">The game was made, but its Discord settings didn&apos;t save. Change them in the game&apos;s settings.</p> : null}
-              <p className={kit.sub}>Open the game: everyone does setup there (starting technologies and the like) on their own phone, then plays from it.</p>
-              <Button kind="primary" size="tall" block onClick={() => openGame(d.gameId!)}>Open the game{mine?.faction ? ` as ${fname(mine.faction)}` : ""}</Button>
-              <Rows><RowLink href={`/game/${d.gameId}/main`} external title="Open the table screen" detail="Optional: upstream's shared screen" /></Rows>
-            </section>
-          ) : done ? (
-            <section className={cx(kit.card, styles.hero)} aria-label="Everyone has picked">
-              <p className={kit.eyebrow}><span>Draft done</span></p>
-              <h2 className={kit.title}>Everyone has picked</h2>
-              <p className={kit.sub}>Creating the game builds the map from the slices and seats everyone by position, speaker first.</p>
-              <Button kind="primary" size="tall" block disabled={api.pending} onClick={create}>{d.creating ? "Creating the game…" : "Create the game"}</Button>
-            </section>
-          ) : acting !== undefined ? (
+          {finished ? finished : acting !== undefined ? (
             <section className={cx(kit.card, styles.hero)} aria-label="Your pick">
               {acting !== me ? <div className={kit.banner}><span className={kit.grow}>You're picking for <b>{nameOf(acting)}</b>.</span><Button size="small" onClick={() => setHelping(undefined)}>Stop</Button></div> : null}
               <p className={kit.eyebrow}><span>{acting === me ? "Your pick" : `${nameOf(acting)}'s pick`}</span></p>
-              <h2 className={kit.title}>Take a {need.join(", a ").replace(/, a ([^,]*)$/, " or a $1")}</h2>
+              <h2 className={kit.title}>Take {oneOf(need)}</h2>
               <Choices label="What to pick" hideLabel value={view} onChange={setView}
                 options={need.map((k) => ({ value: k as View, label: k === "slice" ? "Slices" : k === "faction" ? "Factions" : "Positions" }))} />
             </section>
@@ -180,8 +316,7 @@ function Live({ draft: d }: { draft: Draft }) {
             </section>
           )}
 
-          <Choices label="Show" hideLabel value={view} onChange={setView}
-            options={(["slice", "faction", "position", "map"] as View[]).map((v) => ({ value: v, label: v === "slice" ? "Slices" : v === "faction" ? "Factions" : v === "position" ? "Positions" : "Map" }))} />
+          <Choices label="Show" hideLabel value={view} onChange={setView} options={VIEWS} />
           {view === "slice" ? (
             <section className={kit.card} aria-label="Slices">
               <p className={kit.eyebrow}><span>Slices</span><span>Optimal res / inf</span></p>
@@ -254,7 +389,7 @@ function Live({ draft: d }: { draft: Draft }) {
             </ul>
             {last && !d.gameId ? (
               // Not off while `creating`: the server refuses then, and it alone knows when that has run out.
-              <Button block disabled={api.pending} onClick={() => api.act({ action: "undo", seen: d.picks.length }, `Undid: ${nameOf(last.player)} took ${describe(last.kind, last.value)}`)}>
+              <Button block disabled={api.pending} onClick={undo}>
                 Undo: {nameOf(last.player)} took {describe(last.kind, last.value)}
               </Button>
             ) : null}
@@ -264,37 +399,29 @@ function Live({ draft: d }: { draft: Draft }) {
         </div>
       </main>
 
-      {api.toast ? (
-        <div className={cx(kit.toast, api.toast.error && kit.toastError)} role="status"><span>{api.toast.text}</span></div>
-      ) : null}
-
-      {sheet?.kind === "me" ? (
-        <KitSheet title="Who's holding this phone?" close={() => setSheet(undefined)}>
-          <Choices list label="Who's holding this phone?" hideLabel value={me === undefined ? "watching" : String(me)}
-            onChange={(v) => { setMe(v === "watching" ? undefined : Number(v)); setSheet(undefined); }}
-            options={[...d.players.map((_, p) => ({ value: String(p), label: nameOf(p) })), { value: "watching", label: "Nobody: just watching" }]} />
-        </KitSheet>
-      ) : sheet ? (
-        <PickSheet d={d} sheet={sheet} w={w} acting={acting} owner={took(sheet.kind, sheet.value)} nameOf={nameOf} fname={fname} pending={api.pending}
-          close={() => setSheet(undefined)} pick={() => pick(sheet.kind, sheet.value)} />
-      ) : null}
+      {toast}
+      {whoSheet ?? pickSheet}
     </FactionPopouts>
     </div>
   );
 }
 
-function badges(st: ReturnType<typeof sliceStats>) {
+// "a slice, a faction or a position"
+const oneOf = (kinds: PickKind[]) => `a ${kinds.join(", a ").replace(/, a ([^,]*)$/, " or a $1")}`;
+
+function badges(st: ReturnType<typeof sliceStats>, spell = false) {
   return [
-    st.skips.map((s) => SKIP[s] ?? s).join(""),
+    st.skips.map((s) => SKIP[s] ?? s).join("") + (spell && st.skips.length ? ` skip${st.skips.length > 1 ? "s" : ""}` : ""),
     st.legendary ? "★".repeat(st.legendary) : "",
     st.wormholes.map((x) => WORMHOLE[x] ?? x).join(""),
     st.anomalies ? `${st.anomalies} anomal${st.anomalies > 1 ? "ies" : "y"}` : "",
   ].filter(Boolean).join(" · ") || "No skips or wormholes";
 }
 
-function PickSheet({ d, sheet, w, acting, owner, nameOf, fname, pending, close, pick }: {
+function PickSheet({ d, sheet, w, acting, owner, nameOf, fname, pending, close, pick, art, docked }: {
   d: Draft; sheet: { kind: PickKind; value: number | string }; w: Layout; acting: Optional<number>; owner: Optional<number>;
   nameOf: (p: Optional<number>) => string; fname: (f: string) => string; pending: boolean; close: () => void; pick: () => void;
+  art: number; docked: boolean; // docked: in a desktop's rail, with the button always in view at its bottom
 }) {
   const base = useBase();
   const { kind, value } = sheet;
@@ -302,11 +429,18 @@ function PickSheet({ d, sheet, w, acting, owner, nameOf, fname, pending, close, 
   const title = kind === "slice" ? `Slice ${Number(value) + 1}` : kind === "faction" ? base.factions[String(value)]?.name ?? String(value) : `${POSITIONS[Number(value)]} position`;
   const sentence = acting === undefined ? "" : kind === "slice" ? `${nameOf(acting)} takes Slice ${Number(value) + 1}?` : kind === "faction" ? `${nameOf(acting)} plays ${fname(String(value))}?` : Number(value) === 0 ? `${nameOf(acting)} takes the speaker position?` : `${nameOf(acting)} sits ${POSITIONS[Number(value)]}, clockwise from the speaker?`;
   const tiles = kind === "slice" ? d.slices[Number(value)]! : [];
+  const ask = owner !== undefined ? <p className={kit.sub}>{nameOf(owner)} has this.</p>
+    : can ? (
+      <>
+        <p className={kit.confirm}>{sentence}</p>
+        <Button kind="primary" size="tall" block disabled={pending} onClick={pick}>Take it</Button>
+      </>
+    ) : acting !== undefined ? <p className={kit.sub}>{nameOf(acting)} already has a {kind}.</p> : null;
   return (
-    <KitSheet title={title} close={close}>
+    <KitSheet title={title} close={close} dock={docked}>
       {kind === "slice" ? (
         <>
-          <SliceArt tiles={tiles} canonical={w.canonical} size={40} />
+          <SliceArt tiles={tiles} canonical={w.canonical} size={art} />
           <ul className={styles.list}>
             {tiles.map((t) => <TileRow key={t} info={base.info(t)} planets={(base.systems[t]?.planets ?? []).map((pid) => base.planets[pid]).filter((p): p is NonNullable<typeof p> => !!p)} />)}
           </ul>
@@ -315,13 +449,7 @@ function PickSheet({ d, sheet, w, acting, owner, nameOf, fname, pending, close, 
       ) : kind === "faction" ? (
         <div className={kit.line}><FactionIcon factionId={String(value) as FactionId} size={40} /><Cite thing={{ kind: "faction", id: String(value) }}>{base.factions[String(value)]?.name ?? String(value)}</Cite><span className={kit.sub}>{base.factions[String(value)]?.expansion === "BASE" ? "Base game" : base.factions[String(value)]?.expansion}</span></div>
       ) : null}
-      {owner !== undefined ? <p className={kit.sub}>{nameOf(owner)} has this.</p>
-        : can ? (
-          <>
-            <p className={kit.confirm}>{sentence}</p>
-            <Button kind="primary" size="tall" block disabled={pending} onClick={pick}>Take it</Button>
-          </>
-        ) : acting !== undefined ? <p className={kit.sub}>{nameOf(acting)} already has a {kind}.</p> : null}
+      {docked ? <div className={draftStyles.takeBar}>{ask}</div> : ask}
     </KitSheet>
   );
 }
@@ -338,19 +466,33 @@ function TileRow({ info, planets }: { info: TileInfo; planets: { name: string; r
   );
 }
 
-function MapPreview({ d, w, fname, nameOf }: { d: Draft; w: Layout; fname: (f: string) => string; nameOf: (p: Optional<number>) => string }) {
+// The map as the picks stand: who sits where, their factions, and the map string with and without the homes.
+function mapSoFar(d: Draft, w: Layout) {
   const n = d.players.length;
   const seated = Array.from({ length: n }, (_, pos) => d.players.findIndex((_, p) => holdings(d.picks, p).position === pos));
   const withSlices = buildMapString(w.template, w, seated.map((p) => (p >= 0 && holdings(d.picks, p).slice !== undefined ? d.slices[holdings(d.picks, p).slice!] : undefined)));
   // Homes drawn from the drafted factions; a seat nobody holds yet stays empty.
   const factionAt = seated.map((p) => (p >= 0 ? holdings(d.picks, p).faction : undefined));
   const mapString = withSlices.split(" ").map((t) => { const m = t.match(/^P(\d)$/); if (!m) return t; const f = factionAt[Number(m[1]) - 1]; return f ? getFactionSystemNumber({ id: f as FactionId }) : "0"; }).join(" ");
+  return { seated, withSlices, factionAt, mapString };
+}
+
+function Board({ d, w, className }: { d: Draft; w: Layout; className?: string }) {
+  const { factionAt, mapString } = mapSoFar(d, w);
+  return (
+    <div className={cx(styles.board, className)}><div className={styles.boardInner} style={{ cursor: "default" }}>
+      <GameMap mapString={mapString} mapStyle={w.style} factions={factionAt.map((f) => (f ? { id: f as FactionId } : {}))} expansions={d.expansions as Expansion[]} hideLegend hideFracture />
+    </div></div>
+  );
+}
+
+function MapPreview({ d, w, fname, nameOf }: { d: Draft; w: Layout; fname: (f: string) => string; nameOf: (p: Optional<number>) => string }) {
+  const n = d.players.length;
+  const { seated, withSlices, factionAt } = mapSoFar(d, w);
   return (
     <section className={kit.card} aria-label="Map">
       <p className={kit.eyebrow}><span>Map so far</span><span>Speaker at the top{n === 4 ? " right" : ""}</span></p>
-      <div className={styles.board}><div className={styles.boardInner} style={{ cursor: "default" }}>
-        <GameMap mapString={mapString} mapStyle={w.style} factions={factionAt.map((f) => (f ? { id: f as FactionId } : {}))} expansions={d.expansions as Expansion[]} hideLegend hideFracture />
-      </div></div>
+      <Board d={d} w={w} />
       {d.picks.length === n * 3 ? <MapCodes mapString={withSlices} expansions={d.expansions} homes={seated.map((p, pos) => ({ number: getFactionSystemNumber({ id: factionAt[pos] as FactionId }), keleres: factionAt[pos] === "Council Keleres", who: `${fname(factionAt[pos]!)} (${nameOf(p)})` }))} /> : null}
       <ul className={styles.list}>
         {seated.map((p, pos) => (
