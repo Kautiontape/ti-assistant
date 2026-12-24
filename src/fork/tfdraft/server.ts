@@ -23,7 +23,7 @@ import {
   UNDO_LOG_KEPT, type Action, type SecretStep, type SnakeKind, type StoredTfDraft, type StoredTfSecret, type TfDraft, type TfRules, type TfSecret,
 } from "./draft";
 import { ANOMALIES, tileProblem, type DraftSystem } from "../draft/milty";
-import { applyDiscord, checkDiscord, discordDoc, dropDiscord } from "../draft/server";
+import { applyDiscord, checkDiscord, discordDoc, dropDiscord, endStart, START_LOST } from "../draft/server";
 import { boardLayout } from "./board";
 import { arrangeFor, playerCounts, type Style } from "./layouts";
 import { seatOpens } from "./seats";
@@ -279,8 +279,9 @@ export async function startTfGame(id: string): Promise<{ gameId: string; discord
     if (d.gameId) return { gameId: d.gameId };
     if (status(d).step) throw new TfDraftError(409, "The draft isn't finished.");
     if (d.creating && Date.now() - d.creating < CLAIM_MS) throw new TfDraftError(409, "Another phone is creating the game.");
-    tx.update(ref, { creating: Date.now() });
-    return { draft: d, ref };
+    const at = Date.now();
+    tx.update(ref, { creating: at });
+    return { draft: d, ref, at };
   });
   if ("gameId" in claimed) return { gameId: claimed.gameId as string };
   const ref = claimed.ref;
@@ -298,7 +299,7 @@ export async function startTfGame(id: string): Promise<{ gameId: string; discord
       }), { params: Promise.resolve({ gameId: gameid }) });
       if (!r.ok) throw new Error(`CHOOSE_TF_FACTION for ${event.factionId} answered ${r.status}`);
     }
-    await ref.update({ gameId: gameid, creating: FieldValue.delete(), made: FieldValue.delete() });
+    if (!(await endStart(ref, claimed.at, { gameId: gameid, made: FieldValue.delete() }))) throw new TfDraftError(409, START_LOST);
     await dropDiscord(ref);
     // The cards aren't needed once the game exists: everything is public now.
     // Only the seats' key hashes stay (no cards, Keleres seed or PIN hashes),
@@ -314,7 +315,7 @@ export async function startTfGame(id: string): Promise<{ gameId: string; discord
     }).catch((e) => console.error(`tfdraft: ${id}'s hands not cleared`, e));
     return { gameId: gameid, ...(discordSaved ? {} : { discordSaved: false as const }) };
   } catch (e) {
-    await ref.update({ creating: FieldValue.delete() });
+    await endStart(ref, claimed.at);
     throw e;
   }
 }
