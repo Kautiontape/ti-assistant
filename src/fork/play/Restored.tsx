@@ -53,7 +53,7 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
       <section className={kit.sheet} role="alertdialog" aria-modal="true" aria-label="The game was put back">
         <header><h2>The game was put back</h2></header>
         <p>{told.by} put the game back to how it was at {clock(momentAt(told.to))}. Anything entered after that is gone from the game. Check the table, then carry on.</p>
-        <p className={kit.sub}>Not what the table wanted? The Table tab has “Restore an earlier moment”: the game from just before this is at the top of its list.</p>
+        <p className={kit.sub}>Not what the table wanted? The Table tab has “Restore an earlier moment”: {told.kind === "rebuild" ? "pick another moment from its list" : "the game from just before this is near the top of its list, marked “Before a restore”"}.</p>
         <Button kind="primary" block onClick={() => setTold(undefined)}>OK</Button>
       </section>
     </div>

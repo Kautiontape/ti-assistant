@@ -140,7 +140,7 @@ export default function RestorePage({ gameId }: { gameId: string }) {
         {cancelled && !cut ? <div className={kit.banner} role="status"><span className={kit.grow}>The restore was cancelled. The game is as it was, and changes can be saved again.</span></div> : null}
         {done ? (
           <div className={kit.banner} role="status">
-            <span className={kit.grow}>The game is back to how it was at {when(done.to.at)}{done.kind === "rebuild" ? " (rebuilt in the database)" : ""}. Every open phone shows it now. To undo this, restore the moment marked “Before a restore” at the top of the list.</span>
+            <span className={kit.grow}>The game is back to how it was at {when(done.to.at)}{done.kind === "rebuild" ? " (rebuilt in the database)" : ""}. Every open phone shows it now. {done.kind === "rebuild" ? "Not the moment you wanted? Pick another moment from the list." : "To undo this, restore the moment marked “Before a restore”: it is near the top of the list, under the restored game."}</span>
           </div>
         ) : null}
         <Rows>
@@ -176,7 +176,7 @@ export default function RestorePage({ gameId }: { gameId: string }) {
           {asking.damaged ? <p role="alert"><b>This moment looks damaged:</b> it has {asking.entries} log entries, far fewer than the ones before it. Pick one from before that, unless this is the one you want.</p> : null}
           {missing ? <p>Its seats, notes and messages come back too, as they were last copied.</p>
             : <p>{lost(asking)} Seats, notes and messages stay as they are.</p>}
-          {missing ? null : <p className={kit.sub}>You can undo this: the game as it is now is kept, and shows at the top of the list as “Before a restore”.</p>}
+          {missing ? null : <p className={kit.sub}>You can undo this: the game as it is now is kept, and shows near the top of the list as “Before a restore”.</p>}
           <label style={{ display: "grid", gap: 4 }}>
             <span className={kit.sub}>Who is doing this? (It is written in the game.)</span>
             <input className={kit.search} value={by} maxLength={60} onChange={(e) => setBy(e.target.value)} placeholder="Your name" />
