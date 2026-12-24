@@ -11,6 +11,7 @@ import { getCurrentTurnLogEntries } from "../../util/api/actionLog";
 import { getCurrentPhaseLogEntries } from "../../util/api/actionLog";
 import { computeVPs } from "../../util/factions";
 import { Events } from "../../util/api/events";
+import { reaches } from "../actions/target";
 import { riderString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
 import { burialSitesTarget, outcomeLabel, useAgendaData, type AgendaData } from "./agendaData";
@@ -112,6 +113,10 @@ function PlayerCardSheet({ d, card, close, ctx }: { d: AgendaData; card: keyof t
   const [by, setBy] = useState<Optional<FactionId>>(ctx.helping ?? ctx.seat);
   const log = card === "Ancient Burial Sites" ? getCurrentPhaseLogEntries(d.actionLog) : d.currentTurn;
   const on = ((spec.promissory ? getPromissoryTargets(log, card) : getActionCardTargets(log, card)) as string[]).filter((t) => t !== "None") as FactionId[];
+  // Once an agenda has been vetoed or resolved, a card from before it can only be undone, in the Log.
+  if (card === "Ancient Burial Sites" && on.length && !w.pending && !reaches(d.actionLog, "PLAY_ACTION_CARD", (e) => e.card === card)) {
+    return <PlayedEarlier title={card} line={`Played on ${on.map(short).join(" and ")}: their cultural planets are exhausted this phase.`} close={close} />;
+  }
   const play = (id: FactionId) => (spec.promissory ? Events.PlayPromissoryNoteEvent(card, id) : Events.PlayActionCardEvent(card, id));
   const unplay = (id: FactionId) => (spec.promissory ? Events.UnplayPromissoryNoteEvent(card, id) : Events.UnplayActionCardEvent(card, id));
   return (
@@ -134,6 +139,16 @@ function PlayerCardSheet({ d, card, close, ctx }: { d: AgendaData; card: keyof t
   );
 }
 
+function PlayedEarlier({ title, line, close }: { title: string; line: string; close: () => void }) {
+  return (
+    <KitSheet title={title} close={close}>
+      <p className={kit.confirm}>{line}</p>
+      <p className={kit.sub}>To take it back now, use Undo in the Log: an agenda came after it.</p>
+      <Button kind="primary" block onClick={close}>Done</Button>
+    </KitSheet>
+  );
+}
+
 function MawSheet({ d, close, ctx }: { d: AgendaData; close: () => void; ctx: Ctx }) {
   const { w, short } = ctx;
   const maw = d.relics["Maw of Worlds"];
@@ -142,6 +157,9 @@ function MawSheet({ d, close, ctx }: { d: AgendaData; close: () => void; ctx: Ct
   const [q, setQ] = useState("");
   const use = getPlayedRelic(getCurrentPhaseLogEntries(d.actionLog), "Maw of Worlds") as Optional<{ tech?: TechId }>;
   if (!owner) return null;
+  if (use?.tech && !w.pending && !reaches(d.actionLog, "PLAY_RELIC", (e) => e.relic === "Maw of Worlds")) {
+    return <PlayedEarlier title={`Maw of Worlds (${short(owner)})`} line={`Gained ${use.tech}. Maw of Worlds is purged; their planets are exhausted.`} close={close} />;
+  }
   const list = Object.values(d.techs).filter((t): t is Tech => !!t && (!t.faction || t.faction === owner) && !owned.has(t.id))
     .filter((t) => !q || t.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
   const event = (action: "PLAY_RELIC" | "UNPLAY_RELIC", tech: TechId) => ({ action, event: { relic: "Maw of Worlds", tech } }) as unknown as GameUpdateData;

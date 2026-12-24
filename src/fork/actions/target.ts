@@ -23,9 +23,10 @@ export function hasTarget(handler: Handler): boolean {
 
 // Whether "Change the action" or a component's "Take it back" still can: its entry
 // is newer than the last boundary. An Executive Order's agenda, once resolved, is one,
-// and then only Undo goes back past it. `log` is newest first.
-export function reaches(log: ActionLogEntry<GameUpdateData>[], action: GameUpdateData["action"]): boolean {
-  const at = log.findIndex((e) => e.data.action === action || TURN_BOUNDARIES.includes(e.data.action));
+// and then only Undo goes back past it. The same goes for a card played before an agenda that was
+// vetoed. `log` is newest first; `is` tells one card's entry from another's.
+export function reaches(log: ActionLogEntry<GameUpdateData>[], action: GameUpdateData["action"], is: (event: any) => boolean = () => true): boolean {
+  const at = log.findIndex((e) => (e.data.action === action && is((e.data as { event?: unknown }).event)) || TURN_BOUNDARIES.includes(e.data.action));
   return log[at]?.data.action === action;
 }
 
