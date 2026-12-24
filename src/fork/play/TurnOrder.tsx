@@ -4,9 +4,8 @@
 // initiative order in the action and status phases, voting order in the agenda
 // phase. The card opens on the current phase's order; the others are a tap away.
 import { useState } from "react";
-import { useCurrentTurn } from "../../context/dataHooks";
-import { getActionCardTargets } from "../../util/actionLog";
-import { votingOrder } from "./logic";
+import { useCurrentTurn, useOptions } from "../../context/dataHooks";
+import { hackedElection, votingOrder } from "./logic";
 import { useCompleteOrderedFactionIds } from "../../context/gameDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import styles from "./play.module.scss";
@@ -28,8 +27,8 @@ export function TurnOrderCard({ ctx }: { ctx: Ctx }) {
   const shown = order ?? forPhase(state.phase);
   const speaker = useCompleteOrderedFactionIds("SPEAKER");
   const initiative = useCompleteOrderedFactionIds("INITIATIVE");
-  const currentTurn = useCurrentTurn();
-  const ids = shown === "SPEAKER" ? speaker : shown === "INITIATIVE" ? initiative : votingOrder(ctx.factions, state.speaker, getActionCardTargets(currentTurn, "Hack Election").length > 0);
+  const hacked = hackedElection(useCurrentTurn(), useOptions());
+  const ids = shown === "SPEAKER" ? speaker : shown === "INITIATIVE" ? initiative : votingOrder(ctx.factions, state.speaker, hacked);
   if (state.phase === "END") return null;
   return (
     <section className={kit.card} aria-label="Turn order">
@@ -40,7 +39,7 @@ export function TurnOrderCard({ ctx }: { ctx: Ctx }) {
           <li key={id}><span className={kit.num}>{i + 1}</span><Chip faction={id} factions={ctx.factions} short={ctx.short} small player={false} /></li>
         ))}
       </ol>
-      <p className={kit.sub}>{DETAIL[shown]}</p>
+      <p className={kit.sub}>{DETAIL[shown]}{shown === "VOTING" && typeof hacked === "string" ? ` Hack Election: ${ctx.short(hacked)} votes last on this agenda.` : ""}</p>
     </section>
   );
 }

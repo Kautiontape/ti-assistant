@@ -184,8 +184,8 @@ export function groupKey(group: Entry[]): Optional<string> {
 
 export interface PointGroup { label: string; points: number; items: string[] }
 
-const OTHER_GROUPS: Record<string, string> = { "Imperial Point": "Imperial", "Custodians Token": "Custodians", "Support for the Throne": "Support for the Throne" };
-const GROUP_ORDER = ["Stage I", "Stage II", "Secret", "Imperial", "Custodians", "Support for the Throne", "Other", "Adjustments"];
+const OTHER_GROUPS: Record<string, string> = { "Imperial Point": "Imperial", "Custodians Token": "Custodians", "Support for the Throne": "Support for the Throne", "Imperial Rider": "Imperial Rider" };
+const GROUP_ORDER = ["Stage I", "Stage II", "Secret", "Imperial", "Custodians", "Support for the Throne", "Imperial Rider", "Other", "Adjustments"];
 
 // Points by source; the same sums as upstream's computeVPs. With `rounds`
 // (logText.ts's pointRounds) each item says the round it came, and points by hand their reasons.
@@ -214,7 +214,8 @@ export function pointsBySource(objectives: Partial<Record<ObjectiveId, Objective
     else g.items.push(`${signed(manual)} by hand`);
     total += manual;
   }
-  return { total, groups: GROUP_ORDER.filter((k) => groups[k]).map((k) => groups[k]!) };
+  // As computeVPs: Mutiny's -1 never takes a player below 0, points by hand can.
+  return { total: Math.max(Math.min(0, manual), total), groups: GROUP_ORDER.filter((k) => groups[k]).map((k) => groups[k]!) };
 }
 
 // Upstream's claim rule (main/phase/action/ActionPhase.tsx, AdditionalActions):
@@ -312,6 +313,18 @@ export function scorableSecrets(objectives: Objectives, phase = "STATUS") {
     !!o && o.type === "SECRET" && (o.phase ?? "STATUS") === phase && !(o.scorers ?? []).length);
 }
 
+// How many secrets a player has scored once that is all they can: 3, or 4 with The
+// Obsidian (rule 61.21). Undefined while they may score more. A warning, not a block.
+export function secretsAtLimit(objectives: Objectives, relics: Partial<Record<RelicId, Relic>>, factionId: FactionId): Optional<{ scored: number; obsidian: boolean }> {
+  const scored = Object.values(objectives).filter((o) => o?.type === "SECRET" && o.scorers?.includes(factionId)).length;
+  const obsidian = relics["The Obsidian"]?.owner === factionId;
+  return scored >= (obsidian ? 4 : 3) ? { scored, obsidian } : undefined;
+}
+export function secretsWarning(objectives: Objectives, relics: Partial<Record<RelicId, Relic>>, factionId: FactionId, name: string): Optional<string> {
+  const at = secretsAtLimit(objectives, relics, factionId);
+  return at && `${name} has already scored ${at.scored} secrets, the most a player can${at.obsidian ? " with The Obsidian" : ""}.`;
+}
+
 // A player who doesn't control all their home planets can't score publics
 // (Clan of Saar excepted; space stations don't count).
 export function missingHomePlanets(planets: Partial<Record<PlanetId, Planet>>, factionId: FactionId) {
@@ -338,15 +351,31 @@ export function throneHolder(objectives: Objectives, giver: FactionId): Optional
 // round to the speaker. Hack Election reverses the others, still with the Argent
 // Flight first and the speaker last unless the speaker is the Argent Flight
 // (AgendaPhase.tsx sorts Argent Flight first, order 1 last, then
-// `electionHacked ? b.order - a.order : ...`).
-export function votingOrder(factions: Partial<Record<FactionId, Faction>>, speaker: FactionId, hacked = false): FactionId[] {
+// `electionHacked ? b.order - a.order : ...`). With Thunder's Edge the card reads
+// "you vote last": `hacked` is then the player who played it (hackedElection).
+export function votingOrder(factions: Partial<Record<FactionId, Faction>>, speaker: FactionId, hacked: boolean | FactionId = false): FactionId[] {
   const speakerOrder = factions[speaker]?.order ?? 1;
   const rank = (f: Faction) => (f.id === "Argent Flight" ? -1 : f.order === speakerOrder ? 1000 : f.order > speakerOrder ? f.order : f.order + 100);
   const order = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => rank(a) - rank(b)).map((f) => f.id);
+  if (typeof hacked === "string") return order.includes(hacked) ? [...order.filter((id) => id !== hacked), hacked] : order;
   if (!hacked) return order;
   const first = order.filter((id) => id === "Argent Flight");
   const middle = order.filter((id) => id !== "Argent Flight" && id !== speaker).reverse();
   return [...first, ...middle, ...order.filter((id) => id === speaker && id !== "Argent Flight")];
+}
+
+// Hack Election played this agenda, as votingOrder takes it: true when it reverses
+// the order (Codex I), the player who votes last with Thunder's Edge. The card's
+// target says nothing about who played it (upstream records "None"), so that comes
+// from the entry's actor; recorded on upstream's screens it has none, and the
+// order stays as it was. Recorded twice (a wrong player corrected from the action
+// card sheet), the newest counts; currentTurn is oldest first.
+export function hackedElection(currentTurn: ActionLog, options: Options): boolean | FactionId {
+  const e = currentTurn.findLast((x) => x.data.action === "PLAY_ACTION_CARD" && x.data.event.card === "Hack Election");
+  if (!e) return false;
+  if (!options.expansions.includes("THUNDERS EDGE")) return true;
+  const actor = actorOf(e);
+  return actor?.as ?? actor?.seat ?? false;
 }
 
 // ---------- agenda phase: riders (copied from VoteBlock.tsx's PredictionSection) ----------

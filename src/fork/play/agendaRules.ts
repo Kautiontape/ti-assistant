@@ -23,6 +23,28 @@ export function resolvedLastAgendaPhase(log: ActionLog, agenda: string, target: 
   return false;
 }
 
+// Who Public Execution elected in the current phase: they can't vote on any
+// agenda during that agenda phase. Upstream sets activeRound, which its check
+// reads, only when the elected player was the speaker, so the log is the record
+// here too. It can also be the hidden agenda under Covert Legislation, whose
+// SELECT_SUB_AGENDA comes just before the resolve.
+export function executedThisPhase(log: ActionLog): string | undefined {
+  for (const [i, { data }] of log.entries()) {
+    if (data.action === "ADVANCE_PHASE") return undefined;
+    if (data.action !== "RESOLVE_AGENDA") continue;
+    if (data.event.agenda === "Public Execution") return data.event.target;
+    if (data.event.agenda !== "Covert Legislation") continue;
+    for (const { data: earlier } of log.slice(i + 1)) {
+      if (earlier.action === "RESOLVE_AGENDA" || earlier.action === "ADVANCE_PHASE") break;
+      if (earlier.action === "SELECT_SUB_AGENDA") {
+        if (earlier.event.subAgenda === "Public Execution") return data.event.target;
+        break;
+      }
+    }
+  }
+  return undefined;
+}
+
 // Whether the votes still to come (`remaining`) could change the result shown by
 // `tally` (outcome -> votes). With no votes yet, or a tie at the top, any vote
 // changes it. Otherwise the others need to catch the leader: reaching a tie is

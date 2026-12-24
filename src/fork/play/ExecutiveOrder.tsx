@@ -4,9 +4,9 @@
 // (and Covert Legislation's outcomes), start voting, cast votes (the votes each
 // player has are asked for, not looked up), resolve. The player who took the
 // action stands in for the speaker. The pieces come from the agenda screen.
-import { getActionCardTargets, getLogEntries } from "../../util/actionLog";
+import { getLogEntries } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
-import { votingOrder } from "./logic";
+import { hackedElection, votingOrder } from "./logic";
 import { BeforeVotingRows } from "./AgendaCards";
 import { canVote, outcomeLabel, useAgendaData } from "./agendaData";
 import { CovertOutcomes, ResolveCard, VoteForm, VotesCard } from "./NowAgenda";
@@ -37,13 +37,13 @@ export default function ExecutiveOrder({ active, ctx }: { active: FactionId; ctx
     return (
       <section className={kit.card} aria-label="Executive Order agenda">
         <p className={kit.eyebrow}><span>Executive Order</span></p>
-        <p className={kit.sub}>Reveal the top agenda. Everyone votes on it now, then it resolves.</p>
+        <p className={kit.sub}>Reveal the top or bottom agenda of the deck. Everyone votes on it now, then it resolves.</p>
         <Button kind="primary" size="tall" block disabled={w.pending} onClick={() => open({ kind: "agenda", as: active })}>Reveal the agenda</Button>
       </section>
     );
   }
 
-  const order = votingOrder(factions, active, getActionCardTargets(currentTurn, "Hack Election").length > 0);
+  const order = votingOrder(factions, active, hackedElection(currentTurn, d.options));
   const who = helping ?? seat;
   return (
     <>

@@ -8,7 +8,8 @@ import { useObjectives } from "../../context/objectiveDataHooks";
 import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
 import { Button, Chip, Choices, kit, RowLink, Sheet, Stepper } from "../ui/kit";
-import { scorableSecrets, throneHolder } from "./logic";
+import { scorableSecrets, SFTT, throneHolder } from "./logic";
+import { ReceiveSheet } from "./NowStatus";
 import type { Ctx } from "./ui";
 
 const SECRET_PHASES: Record<string, string> = { ACTION: "action", AGENDA: "agenda", STATUS: "status" };
@@ -23,6 +24,7 @@ export function PointsSheet({ phase, close, ctx }: { phase: string; close: () =>
   const [who, setWho] = useState<Optional<FactionId>>(helping ?? seat);
   const [delta, setDelta] = useState(1);
   const [why, setWhy] = useState("");
+  const [receiving, setReceiving] = useState(false);
   const order = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => a.order - b.order).map((f) => f.id);
   const secretPhase = SECRET_PHASES[phase];
   const secrets = secretPhase ? scorableSecrets(objectives, phase).length : 0;
@@ -36,6 +38,7 @@ export function PointsSheet({ phase, close, ctx }: { phase: string; close: () =>
     const data = reason ? ({ ...ev, event: { ...ev.event, reason } } as typeof ev) : ev;
     if (await w.write([data], `${short(who)} ${delta > 0 ? "gained" : "lost"} ${pts} by hand${reason ? `: ${reason}` : ""}`, who)) close();
   };
+  if (receiving && who) return <ReceiveSheet to={who} close={close} ctx={ctx} />;
   return (
     <Sheet title="Points changed" close={close}>
       <Choices label="Whose points changed?" value={who} onChange={(v) => setWho(v as FactionId)}
@@ -49,8 +52,14 @@ export function PointsSheet({ phase, close, ctx }: { phase: string; close: () =>
                 <RowLink onClick={() => open({ kind: "score", faction: who, which: "secret", phase })}
                   title={`${short(who)} scored a secret`} detail={`${secrets} ${secretPhase}-phase secret${secrets === 1 ? "" : "s"} nobody has scored`} />
               ) : null}
-              <RowLink onClick={() => open({ kind: "give", giver: who })}
-                title={`${short(who)}'s Support for the Throne`} detail={holder ? `${short(holder)} holds it; move it or take it back` : "Give it to someone"} />
+              {/* Twilight's Fall has no Support for the Throne. */}
+              {objectives[SFTT] ? (
+                <>
+                  <RowLink onClick={() => open({ kind: "give", giver: who })}
+                    title={`${short(who)}'s Support for the Throne`} detail={holder ? `${short(holder)} holds it; move it or take it back` : "Give it to someone"} />
+                  <RowLink onClick={() => setReceiving(true)} title={`${short(who)} received someone else's Support`} detail="Pick who gave it" />
+                </>
+              ) : null}
             </div>
           </div>
           <div className={kit.section} aria-label="By hand" role="group">

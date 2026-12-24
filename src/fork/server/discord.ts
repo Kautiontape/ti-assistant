@@ -13,7 +13,9 @@ import { createHash } from "crypto";
 import { buildCompleteGameData } from "../../data/gameDataBuilder";
 import { getBaseData } from "../../data/baseData";
 import { computeVPs } from "../../util/factions";
+import { getInitiativeForFaction } from "../../util/helpers";
 import { getFirestoreAdmin, getIntl } from "../../util/server";
+import { endTieBreak, gameResult, resultLine } from "../play/rules";
 import { DISCORD_EVENTS, DiscordEvent, DiscordState, readPrivate, writePrivate } from "./private";
 import { getBucket, MAX_PHOTOS, PhotoMeta, photoPath } from "./storage";
 
@@ -158,6 +160,20 @@ function scoreboard(v: NonNullable<View>) {
   };
 }
 
+// Who won, by the same rule and in the same words as the game-over screen
+// (NowEnd.tsx): gameResult, in initiative or speaker order.
+function winnerLine(v: NonNullable<View>) {
+  const { factions, strategycards = {}, options, state } = v.gd;
+  const rule = endTieBreak(state.finalPhase ?? "STATUS");
+  const place = (id: FactionId) => (rule === "INITIATIVE" ? getInitiativeForFaction(strategycards, id) : factions[id]?.order ?? 0);
+  const order = [...v.ids].sort((a, b) => place(a) - place(b));
+  const points = Object.fromEntries(v.ids.map((id) => [id, v.vps(id)]));
+  const partners = Object.fromEntries(v.ids.map((id) => [id, factions[id]?.alliancePartner]));
+  const variant = options["game-variant"];
+  const result = gameResult({ variant, points, partners, target: v.goal, secondary: options["secondary-victory-points"] ?? 0, order });
+  return resultLine(result, { variant, points, rule, name: v.name });
+}
+
 function threadName(gameId: string, v: NonNullable<View>) {
   const date = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
   const who = v.ids.map((id) => v.bd.factions[id]?.shortname ?? id).join(", ");
@@ -216,10 +232,8 @@ function describe(entry: ActionLogEntry<GameUpdateData>, v: NonNullable<View>, e
     }
     case "END_GAME": {
       if (!events.has("final")) return undefined;
-      const rows = [...v.ids].sort((a, b) => v.vps(b) - v.vps(a));
-      const top = rows[0];
       return {
-        content: `**Game over after ${v.gd.state.round} rounds.** ${top ? `${v.name(top)} wins with ${v.vps(top)} points.` : ""}\n${BASE()}/en/play/${v.id}`,
+        content: `**Game over after ${v.gd.state.round} rounds.** ${winnerLine(v)}.\n${BASE()}/en/play/${v.id}`,
         embeds: [scoreboard(v)],
       };
     }

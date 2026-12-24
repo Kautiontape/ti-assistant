@@ -31,7 +31,8 @@ export class ResolveAgendaHandler implements Handler {
     let updates: Record<string, any> = {
       [`state.paused`]: false,
       [`sequenceNum`]: "INCREMENT",
-      [`state.votingStarted`]: false,
+      // ktn seam S11: putting a repealed law back (an undo) leaves the vote as it is.
+      ...(this.data.event.resolvedBy === "UNDO" ? {} : { [`state.votingStarted`]: false }),
       [`agendas.${this.data.event.agenda}.passed`]:
         this.data.event.target !== "Against",
       [`agendas.${this.data.event.agenda}.resolved`]: true,
@@ -143,10 +144,9 @@ export class ResolveAgendaHandler implements Handler {
               data.event.faction,
               objectives
             );
-            const factionVPs =
-              buildFactions(this.gameData, intl)[data.event.faction]?.vps ?? 0;
+            // ktn seam S12: a player on 0 has no point to lose.
             if (VPs === 0 && this.data.event.target === "Against") {
-              updates[`factions.${data.event.faction}.vps`] = factionVPs + 1;
+              forFactions.delete(data.event.faction);
             }
           }
         }
@@ -384,7 +384,8 @@ export class RepealAgendaHandler implements Handler {
     let updates: Record<string, any> = {
       [`state.paused`]: false,
       [`sequenceNum`]: "INCREMENT",
-      [`state.votingStarted`]: true,
+      // ktn seam S11: only undoing a resolve reopens its vote; repealing a law doesn't.
+      ...(this.data.event.repealedBy === "UNDO" ? { [`state.votingStarted`]: true } : {}),
       [`agendas.${this.data.event.agenda}.passed`]: "DELETE",
       [`agendas.${this.data.event.agenda}.activeRound`]: "DELETE",
       // Decide how to handle this.

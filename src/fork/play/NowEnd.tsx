@@ -10,7 +10,7 @@ import { useCompleteOrderedFactionIds } from "../../context/gameDataHooks";
 import { useFinalPhase, useGameState } from "../../context/stateDataHooks";
 import { combats as combatsOf, fmtDuration, playClock, timeByPlayer } from "./logic";
 import styles from "./play.module.scss";
-import { endTieBreak, pickWinner, rankSides, reachedGroups, sideTotal, sidesInOrder } from "./rules";
+import { endTieBreak, gameResult, resultLine, sideTotal } from "./rules";
 import { useNow, useRace, type Ctx } from "./ui";
 import { Button, Chip, cx, kit, pcolor, RowLink, Rows } from "../ui/kit";
 import { DM_OPEN_GRACE_MS } from "../dms/model";
@@ -37,27 +37,26 @@ export function useReachedTarget(factions: Ctx["factions"]) {
   const ids = Object.values(factions).filter((f): f is Faction => !!f).map((f) => f.id);
   const vps: Record<string, number> = Object.fromEntries(ids.map((id) => [id, computeVPs(factions, id, objectives)]));
   const partners = Object.fromEntries(ids.map((id) => [id, factions[id]?.alliancePartner]));
-  // Most points first; a tie goes to the side with the earliest player in
-  // initiative order in the action and status phases, else in speaker order
-  // (endTieBreak, as upstream).
+  // The winner first (gameResult): the earliest in initiative order in the action
+  // and status phases, else in speaker order (endTieBreak, as upstream).
   const rule = endTieBreak(useGameState().phase);
   const order = useCompleteOrderedFactionIds(rule);
-  const sides = rankSides(reachedGroups(variant, vps, partners, target, secondary) as FactionId[][], vps, order);
+  const result = gameResult({ variant, points: vps, partners, target, secondary, order });
   const points = (id: FactionId) => vps[id] ?? 0;
   const total = (side: readonly FactionId[]) => sideTotal(side, vps);
-  return { target, secondary, alliance, sides, points, total, rule };
+  const line = (name: (id: FactionId) => string) => resultLine(result, { variant, points: vps, rule, name });
+  return { target, secondary, alliance, sides: result.reached, tied: result.tied, points, total, rule, line };
 }
 
 export function GameEndBanner(ctx: Ctx) {
   const { factions, short, w } = ctx;
-  const { target, secondary, alliance, sides, points, total, rule } = useReachedTarget(factions);
+  const { target, secondary, alliance, sides, tied, points, total, rule } = useReachedTarget(factions);
   const [asking, setAsking] = useState(false);
   if (!sides.length) return null;
   const names = (side: readonly FactionId[]) => side.map((id) => short(id)).join(" and ");
   const pts = (n: number) => `${n} point${n === 1 ? "" : "s"}`;
   const top = sides[0]!;
-  const next = sides[1] && total(sides[1]) === total(top) ? sides[1] : undefined;
-  const tie = next ? `, ahead of ${names(next)} on ${rule === "INITIATIVE" ? "initiative" : "speaker order"}` : "";
+  const tie = tied.length ? `, ahead of ${tied.map((s) => (total(s) === total(top) ? names(s) : `${names(s)} (${total(s)})`)).join(" and ")} on ${rule === "INITIATIVE" ? "initiative" : "speaker order"}` : "";
   const headline = alliance === "alliance-combined"
     ? sides.map((s, i) => (i ? `${names(s)} ${total(s)}` : `${names(s)} have ${pts(total(s))} together`)).join(", and ")
     : alliance === "alliance-separate"
@@ -92,6 +91,29 @@ export function GameEndBanner(ctx: Ctx) {
   );
 }
 
+// From round 9 all five stage II objectives are out. When the speaker has none left
+// to reveal, the game ends and the most points wins (rule 61.15). The app doesn't
+// track the deck, so it says when and leaves the call to the table.
+export const LAST_REVEAL_ROUND = 8;
+export function LastObjective({ factions, short, w }: Ctx) {
+  const { line } = useReachedTarget(factions);
+  const [asking, setAsking] = useState(false);
+  return (
+    <div className={kit.section} role="group" aria-label="No objective left">
+      <p className={kit.sub}>All five stage II objectives should be out by now. If none is left to reveal, the game ends once everyone has scored, and the most points wins.</p>
+      {asking ? (
+        <>
+          <p className={kit.confirm}>End the game? {line(short)}.</p>
+          <div className={kit.buttons}>
+            <Button kind="primary" disabled={w.pending} onClick={() => w.write([Events.EndGameEvent()], "The game ended")}>End the game</Button>
+            <Button onClick={() => setAsking(false)}>Keep playing</Button>
+          </div>
+        </>
+      ) : <Button block disabled={w.pending} onClick={() => setAsking(true)}>End the game</Button>}
+    </div>
+  );
+}
+
 export default function NowEnd(ctx: Ctx) {
   const { factions, short, w, open } = ctx;
   const rows = useRace(factions);
@@ -119,26 +141,14 @@ export default function NowEnd(ctx: Ctx) {
   const standing = [...rows].sort((a, b) => at(a.id) - at(b.id) || b.total - a.total);
   const options = useOptions();
   const variant = options["game-variant"];
-  const alliance = variant === "alliance-combined" || variant === "alliance-separate" ? variant : undefined;
   const own: Record<string, number> = Object.fromEntries(rows.map((r) => [r.id, r.total]));
-  // The winning side is the first side in that order (a player, with their
-  // partner in an alliance game) that met the end condition, or the first side
-  // if none did (ended by hand early); a later side from the same pool on the
-  // same points lost on the tie-break (pickWinner).
+  // Who won comes from the same rule as the banner and Discord (gameResult): the
+  // first player in initiative or speaker order who reached the target, even if a
+  // later one passed them; or, ended by hand early, whoever has the most points.
   const partners = Object.fromEntries(rows.map((r) => [r.id, factions[r.id]?.alliancePartner]));
-  const sides = sidesInOrder(standing.map((r) => r.id), partners, !!alliance);
-  const reached = reachedGroups(variant, own, partners, options["victory-points"] ?? 10, options["secondary-victory-points"] ?? 0);
-  const best = pickWinner(sides, reached, own);
-  const top = sideTotal(best.winner, own);
-  const winners = top > 0 ? best.winner : [];
-  const tied = top > 0 ? best.tied : [];
-  const names = (side: readonly FactionId[]) => side.map((id) => short(id)).join(" and ");
-  const onTie = `on ${rule === "INITIATIVE" ? "initiative" : "speaker order"}`;
-  const pair = winners.length === 2 ? alliance : undefined;
-  const headline = !winners.length ? "No points scored"
-    : pair === "alliance-combined" ? `${names(winners)} win with ${top} points together${tied.length ? `, ahead of ${tied.map(names).join(" and of ")} ${onTie}` : ""}`
-    : pair === "alliance-separate" ? `${names(winners)} win with ${winners.map((id) => own[id] ?? 0).join(" and ")} points${tied.length ? `, ahead of ${tied.map(names).join(" and of ")} ${onTie}` : ""}`
-    : !tied.length ? `${names(winners)} wins with ${top} points` : `${names(winners)} wins ${onTie}, tied with ${tied.map(names).join(" and ")} on ${top} points`;
+  const result = gameResult({ variant, points: own, partners, target: options["victory-points"] ?? 10, secondary: options["secondary-victory-points"] ?? 0, order: useCompleteOrderedFactionIds(rule) });
+  const winners = sideTotal(result.winner, own) > 0 ? result.winner : [];
+  const headline = resultLine(result, { variant, points: own, rule, name: short });
   const [goingBack, setGoingBack] = useState(false);
   return (
     <>
