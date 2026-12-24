@@ -163,14 +163,14 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
     // No `by` here: this request carries their key, not this phone's, so the server couldn't keep it.
     const r = await api.act({ action: "secret", player: p, step: stepId, value, ...(replace ? { replace: true } : {}) },
       stepId.startsWith("cards") ? `${nameOf(p)} kept a card${them}` : `${nameOf(p)} picked${them}. It's shown when everyone has picked.`, p);
-    if (r && !("refused" in r)) setHelped(undefined); // picked here: this player's own cards follow at once
+    if (r && !("refused" in r)) setHelped((h) => (h?.player === p ? undefined : h)); // picked here: this player's own cards follow at once
     if (r && "refused" in r) refused(r as Refused, p, () => setSheet({ kind: "replace", player: p, step: stepId, value }));
   }
   async function pickHome(value: string) {
     if (acting === undefined) return;
     const p = acting;
     const r = await api.act({ action: "home", seen: d.log.length, player: p, value }, `${nameOf(p)} takes the ${fname(value)} home system${forThem}`, p);
-    if (r && !("refused" in r)) setHelped(undefined);
+    if (r && !("refused" in r)) setHelped((h) => (h?.player === p ? undefined : h));
     if (r && "refused" in r) refused(r as Refused, p);
   }
   function refused(r: Refused, p: number, staged?: () => void) {
@@ -682,7 +682,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
 
   // Who this screen was picking for has picked on another phone; this player's own cards wait for a tap.
   function heldNote(p: number) {
-    return <><p className={kit.confirm} role="status">{nameOf(p)} has already picked.</p><Button block={!wide} className={wide ? draft.own : undefined} onClick={() => setHelped(undefined)}>Show your cards</Button></>;
+    return <><p className={kit.confirm} role="status">{nameOf(p)} has already picked {helped?.step === "home" ? "a home system" : helped?.step === "priority" ? "a priority card" : "a card"}.</p><Button block={!wide} className={wide ? draft.own : undefined} onClick={() => setHelped(undefined)}>Show your cards</Button></>;
   }
 
   function secretSub(stepId: SecretStep) {
