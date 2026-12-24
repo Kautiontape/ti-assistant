@@ -37,5 +37,10 @@ export function getForkOpposite(gameData: StoredGameData, data: GameUpdateData):
     case "START_COMBAT": return new UnstartCombatHandler(gameData, { action: "UNSTART_COMBAT", event: d.event });
     case "END_COMBAT": return new UnendCombatHandler(gameData, { action: "UNEND_COMBAT", event: d.event });
   }
+  // "Lose planet" saved twice (two pages loaded before the guard knew the same save from two phones): undoing the
+  // second would give the player a planet they hold again, which upstream refuses every time, so Undo could
+  // never get past it. There is nothing to give back: only the line goes.
+  const u = data as UnclaimPlanetData;
+  if (u.action === "UNCLAIM_PLANET" && gameData.planets?.[u.event.planet]?.owner === u.event.faction) return new DropOrphanHandler(gameData, d);
   return ORPHANS.has(d.action) ? new DropOrphanHandler(gameData, d) : undefined;
 }

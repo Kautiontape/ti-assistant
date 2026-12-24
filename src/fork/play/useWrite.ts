@@ -8,7 +8,7 @@ import { collection, getDocsFromServer, limit, orderBy, query } from "firebase/f
 import DBConnection from "../../data/DBConnection";
 import { use, useRef, useState } from "react";
 import { DatabaseFnsContext } from "../../context/contexts";
-import { useAbilities, useActionLog, useAgendas, useGameId, useGenomes, useParadigms, useStrategyCards, useUpgrades, useViewOnly } from "../../context/dataHooks";
+import { useAbilities, useActionLog, useAgendas, useGameDataValue, useGameId, useGenomes, useParadigms, useStrategyCards, useUpgrades, useViewOnly } from "../../context/dataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
@@ -16,6 +16,7 @@ import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } fro
 import { eventKey } from "../actions/eventKey";
 import { onTable } from "../actions/onTable";
 import { SAVED_ALREADY } from "../actions/repeat";
+import { shownSame } from "../actions/sameSave";
 import type { Expect } from "../server/guard";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf } from "../actions/secondary";
@@ -65,13 +66,16 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 
 // What the phone saw when it was tapped, for the writes two phones tend to make
 // together (the server refuses a write whose game has moved on).
-function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, tfCards: StoredGameData, sent: GameUpdateData[], follow?: FactionId): Optional<Expect> {
+function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, game: StoredGameData, sent: GameUpdateData[], follow?: FactionId): Optional<Expect> {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
   // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
   const since = () => (state.phase === "ACTION" ? turn : [...getCurrentTurnLogEntries(log)].reverse());
   // The agenda this phone shows on the table (and not yet resolved): what a vote, a rider or a card on it belongs to.
   const agenda = () => { const on = onTable(since()); return on ? { agenda: on, ...(agendas[on]?.resolved ? {} : { unresolved: on }) } : undefined; };
+  // The saves this phone shows that say exactly the same, and how many saves the game had: src/fork/actions/sameSave.ts.
+  // From the phone's newest log, not a sheet's from when it opened: a second tap in an open sheet has seen the first.
+  const same = () => ({ same: shownSame(game.actionLog ?? log, e), seq: (game.sequenceNum ?? 0) + sent.length });
   switch (e.action) {
     case "ADVANCE_PHASE":
       return { phase: state.phase, round: state.round };
@@ -90,7 +94,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "LEAVE_SPLICE": {
       // The splice's own switches: on or off for the answer the phone shows.
       const card = cardOf(log);
-      return card ? { answer: { faction: e.event.factionId, state: answerOf(log, e.event.factionId), card } } : undefined;
+      if (card) return { answer: { faction: e.event.factionId, state: answerOf(log, e.event.factionId), card } };
+      break;
     }
     case "CAST_VOTES":
     case "PLAY_RIDER": {
@@ -109,8 +114,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "SELECT_ELIGIBLE_OUTCOMES":
     case "PLAY_ACTION_CARD":
     case "PLAY_PROMISSORY_NOTE":
-      // With an agenda on the table these belong to it; with none (a card in the action phase) nothing is said.
-      return agenda();
+      // With an agenda on the table these belong to it; with none (a card in the action phase) only the rule below.
+      return { ...agenda(), ...same() };
     case "REVEAL_OBJECTIVE":
       // A reveal tapped in one phase that arrives after the game moved on is refused.
       return { phase: state.phase, round: state.round };
@@ -130,8 +135,9 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       if (card) return { answer: { faction: follow!, state: "DONE", card } };
       const picks = splicePicks(since(), e);
       // Who the phone showed holding the card: nobody, or the player it is taken from.
-      if (e.action === "GAIN_TF_CARD") return { picks, owner: tfCard(e.event, tfCards).owner ?? null };
-      return picks === undefined ? undefined : { picks };
+      if (e.action === "GAIN_TF_CARD") return { picks, owner: tfCard(e.event, game).owner ?? null };
+      if (picks !== undefined) return { picks };
+      break;
     }
     case "START_COMBAT":
       return { noCombat: true };
@@ -152,7 +158,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       // agenda the phone showed unresolved (a law shown already resolved can be resolved again).
       return { phase: state.phase, agendaNum: state.agendaNum, ...(agendas[e.event.agenda]?.resolved ? {} : { unresolved: e.event.agenda }) };
   }
-  return undefined;
+  // Every save with no guard of its own: the same one from another phone that this phone hasn't shown yet is refused.
+  return same();
 }
 
 // Saves that only open the next step of an action: a phone helping with it stays until that step is saved.
@@ -250,7 +257,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const agendas = useAgendas();
   const cards = useStrategyCards();
   const objectives = useObjectives();
-  const tfCards = { abilities: useAbilities(), genomes: useGenomes(), paradigms: useParadigms(), upgrades: useUpgrades() } as unknown as StoredGameData; // all tfCard() reads
+  const sequenceNum = useGameDataValue<number>("sequenceNum", 0);
+  const tfCards = { abilities: useAbilities(), genomes: useGenomes(), paradigms: useParadigms(), upgrades: useUpgrades(), actionLog: log, sequenceNum } as unknown as StoredGameData; // what expectFor reads of the game: tfCard()'s, the newest log, the save count
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
