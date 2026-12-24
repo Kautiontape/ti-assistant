@@ -181,7 +181,7 @@ export default function NewDraft() {
   );
   const draftFields = (
     <>
-      {custom ? <p className={kit.sub}>{entered.length} slice{entered.length === 1 ? "" : "s"} entered by hand{wide ? "" : " (in Advanced options)"}.</p>
+      {custom ? <p className={kit.sub}>{entered.length} slice{entered.length === 1 ? "" : "s"} entered by hand{wide ? "." : " (in Advanced options)."}</p>
         : num("Slices", sliceCount, setSlices, players, sliceMax)}
       {num("Factions", factions, setFactionCount, players, factionMax, 1,
         <Button size="small" disabled={factions >= factionMax} onClick={() => setFactionCount(factionMax)} aria-label={`Max: ${factionMax} factions`}>Max</Button>)}
