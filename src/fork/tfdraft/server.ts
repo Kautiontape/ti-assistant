@@ -9,7 +9,7 @@ import "server-only";
 // hand or make its secret and home picks. Public picks and undo stay open to anyone.
 // The game's Discord choice waits beside them, in private/discord (../draft/server).
 // Once the game exists only the seats' key hashes are left in that document.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { POST as dataUpdate } from "../../../app/api/[gameId]/dataUpdate/route";
 import { POST as createGame } from "../../../app/api/create-game/route";
@@ -23,7 +23,7 @@ import {
   UNDO_LOG_KEPT, type Action, type SecretStep, type SnakeKind, type StoredTfDraft, type StoredTfSecret, type TfDraft, type TfRules, type TfSecret,
 } from "./draft";
 import { ANOMALIES, tileProblem, type DraftSystem } from "../draft/milty";
-import { applyDiscord, checkDiscord, discordDoc, dropDiscord } from "../draft/server";
+import { applyDiscord, checkDiscord, discordDoc, dropDiscord, endStart, START_LOST } from "../draft/server";
 import { boardLayout } from "./board";
 import { arrangeFor, playerCounts, type Style } from "./layouts";
 import { seatOpens } from "./seats";
@@ -163,7 +163,8 @@ export async function changeTfDraft(id: string, body: Record<string, unknown>, s
     const secret = seeded ? { ...stored, keleresSeed: newKeleresSeed() } : stored;
     if ((checked.action === "secret" || checked.action === "home") && !seatOpens(secret, seatKey, checked.player)) throw new TfDraftError(403, `Enter ${nameOf(d, checked.player)}'s PIN on this phone to pick for them.`, { needKey: true });
     if (checked.action !== "secret" && body.seen !== d.log.length) throw new TfDraftError(409, "Someone picked since. The draft has been updated; check it and try again.");
-    if (checked.action === "undo" && d.creating) throw new TfDraftError(409, "The game is being created.");
+    // Past CLAIM_MS nobody is creating it any more (a restart cut it off), as startTfGame has it.
+    if (checked.action === "undo" && d.creating && Date.now() - d.creating < CLAIM_MS) throw new TfDraftError(409, "The game is being created.");
     // `by`: whose phone made a pick for another player. Kept only when this
     // request's key opens seat `by`; the phone's word for it isn't enough.
     const byOk = checked.action !== "undo" && typeof body.by === "number" && body.by !== checked.player && seatOpens(secret, seatKey, body.by);
@@ -179,7 +180,7 @@ export async function changeTfDraft(id: string, body: Record<string, unknown>, s
       const who = Object.keys(secret.seats ?? {}).map(Number).find((p) => seatOpens(secret, seatKey, p));
       undoLog = { undoLog: [...(d.undoLog ?? []), { at: Date.now(), took, ...(who !== undefined ? { by: who } : {}) }].slice(-UNDO_LOG_KEPT) };
     }
-    tx.update(ref, { log: r.log, updatedAt: Date.now(), ...undoLog });
+    tx.update(ref, { log: r.log, updatedAt: Date.now(), ...undoLog, ...(checked.action === "undo" && d.creating ? { creating: FieldValue.delete() } : {}) });
     const restaged = JSON.stringify(r.secret.staged) !== JSON.stringify(secret.staged);
     if (restaged || seeded) tx.update(hands, { ...(restaged ? { staged: r.secret.staged } : {}), ...(seeded ? { keleresSeed: secret.keleresSeed } : {}) });
     return { log: r.log.length };
@@ -246,6 +247,30 @@ export function tfGamePayload(d: TfDraft, baseFactions: Record<string, { color?:
 
 const CLAIM_MS = 60_000;
 
+// The game create-game makes from this body: the one an earlier start of this
+// draft made and couldn't finish setting up, or a new one. Remembered on the
+// draft (made) as soon as it exists, so a retry doesn't leave another half-made
+// game, and another Discord thread, behind. Picks changed since (an undo) make
+// a new game. `left`: the setup choices the game doesn't have yet; one it has
+// isn't sent again, because upstream answers a repeat by taking its log line out.
+type Choice = ReturnType<typeof tfGamePayload>["choices"][number];
+async function madeGame(ref: FirebaseFirestore.DocumentReference, d: TfDraft, body: string, choices: Choice[]): Promise<{ gameid: string; left: Choice[] }> {
+  const hash = createHash("sha256").update(body).digest("hex");
+  if (d.made?.hash === hash) {
+    const db = await getFirestoreAdmin();
+    const game = await db.collection("games").doc(d.made.gameId).get();
+    const factions = (game.get("factions") ?? {}) as Record<string, { startswith?: { planetFaction?: string; unitFaction?: string } } | undefined>;
+    const has = (c: Choice) => factions[c.factionId]?.startswith?.[c.type === "Planet" ? "planetFaction" : "unitFaction"];
+    if (game.get("state.phase") === "SETUP" && choices.every((c) => !has(c) || has(c) === c.subFaction)) return { gameid: d.made.gameId, left: choices.filter((c) => !has(c)) };
+  }
+  // Upstream's own create-game handler, called in-process.
+  const res = await createGame(new Request("http://localhost/api/create-game", { method: "POST", headers: { "Content-Type": "application/json" }, body }));
+  const { gameid } = (await res.json()) as { gameid?: string };
+  if (!res.ok || !gameid) throw new Error(`create-game answered ${res.status}`);
+  await ref.update({ made: { gameId: gameid, hash } });
+  return { gameid, left: choices };
+}
+
 // discordSaved is false only when the draft's Discord choice didn't reach the game.
 export async function startTfGame(id: string): Promise<{ gameId: string; discordSaved?: false }> {
   const db = await getFirestoreAdmin();
@@ -254,30 +279,27 @@ export async function startTfGame(id: string): Promise<{ gameId: string; discord
     if (d.gameId) return { gameId: d.gameId };
     if (status(d).step) throw new TfDraftError(409, "The draft isn't finished.");
     if (d.creating && Date.now() - d.creating < CLAIM_MS) throw new TfDraftError(409, "Another phone is creating the game.");
-    tx.update(ref, { creating: Date.now() });
-    return { draft: d, ref };
+    const at = Date.now();
+    tx.update(ref, { creating: at });
+    return { draft: d, ref, at };
   });
   if ("gameId" in claimed) return { gameId: claimed.gameId as string };
   const ref = claimed.ref;
   try {
     const intl = await getIntl("en");
     const { factions, speaker, options, choices } = tfGamePayload(claimed.draft, getFactions(intl) as Record<string, { color?: string }>);
-    // Upstream's own create-game and dataUpdate handlers, called in-process.
-    const res = await createGame(new Request("http://localhost/api/create-game", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factions, speaker, options }),
-    }));
-    const { gameid } = (await res.json()) as { gameid?: string };
-    if (!res.ok || !gameid) throw new Error(`create-game answered ${res.status}`);
+    const { gameid, left } = await madeGame(ref, claimed.draft, JSON.stringify({ factions, speaker, options }), choices);
     // Before the first dataUpdate: each save posts to Discord by the settings it finds.
     const discordSaved = await applyDiscord(ref, gameid);
-    for (const event of choices) {
+    // Upstream's dataUpdate handler, called in-process.
+    for (const event of left) {
       const r = await dataUpdate(new Request(`http://localhost/api/${gameid}/dataUpdate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "CHOOSE_TF_FACTION", event, timestamp: Date.now(), gameTime: 0 }),
       }), { params: Promise.resolve({ gameId: gameid }) });
       if (!r.ok) throw new Error(`CHOOSE_TF_FACTION for ${event.factionId} answered ${r.status}`);
     }
-    await ref.update({ gameId: gameid, creating: FieldValue.delete() });
+    if (!(await endStart(ref, claimed.at, { gameId: gameid, made: FieldValue.delete() }))) throw new TfDraftError(409, START_LOST);
     await dropDiscord(ref);
     // The cards aren't needed once the game exists: everything is public now.
     // Only the seats' key hashes stay (no cards, Keleres seed or PIN hashes),
@@ -293,7 +315,7 @@ export async function startTfGame(id: string): Promise<{ gameId: string; discord
     }).catch((e) => console.error(`tfdraft: ${id}'s hands not cleared`, e));
     return { gameId: gameid, ...(discordSaved ? {} : { discordSaved: false as const }) };
   } catch (e) {
-    await ref.update({ creating: FieldValue.delete() });
+    await endStart(ref, claimed.at);
     throw e;
   }
 }

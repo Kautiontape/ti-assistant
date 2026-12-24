@@ -2,11 +2,13 @@
 // Direct messages between two seats: a list of the other players, a thread with
 // each, and after the game a view of everyone's. Private to the two seats until
 // the game ends (seat key, app/api/fork/messages); never in the game, the log or
-// the replay. Nothing here limits what anyone can do in the game.
+// the replay. Nothing here limits what anyone can do in the game. A seat nobody
+// has set up can't be written to: whoever sets it up first would read it.
 import { useEffect, useRef, useState } from "react";
 import type { Ctx } from "../play/ui";
 import { SeatPanel } from "../notes/SeatPanel";
 import { useSeatKey } from "../notes/seatClient";
+import { inGame, oneName } from "../notes/sides";
 import { Button, Chip, kit, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import styles from "./dms.module.scss";
 import { DM_LIMITS, DM_OPEN_GRACE_MS, threadWith, timeline, unreadFrom, type Line } from "./model";
@@ -43,6 +45,8 @@ export function MessagesSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
   return <SeatMessages close={close} ctx={ctx} seat={seat} />;
 }
 
+const notSetUp = (dm: ReturnType<typeof useMessages>, other: string) => !!dm.claimed && !dm.claimed.some((f) => oneName(f) === oneName(other));
+
 type View = { kind: "list" } | { kind: "thread"; other: FactionId } | { kind: "all" };
 
 function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat: FactionId }) {
@@ -50,7 +54,9 @@ function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat:
   const key = useSeatKey(gameId, seat);
   const ready = key.status === "ready";
   const dm = useMessages(gameId, seat, true, ready);
-  const [view, setView] = useState<View>({ kind: "list" });
+  const [shown, setView] = useState<View>({ kind: "list" });
+  // A conversation open while the Firmament becomes the Obsidian (or back) goes on with whichever is in the game.
+  const view: View = shown.kind === "thread" ? { ...shown, other: inGame(Object.keys(factions), shown.other) as FactionId } : shown;
   const others = (Object.keys(factions) as FactionId[]).filter((f) => f !== seat);
   const title = view.kind === "thread" ? `${short(view.other)}` : view.kind === "all" ? "All messages" : "Messages";
   return (
@@ -71,7 +77,7 @@ function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat:
                 return (
                   <RowLink key={o} onClick={() => setView({ kind: "thread", other: o })} label={n ? `${short(o)}, ${n} new` : short(o)}
                     title={<Chip faction={o} factions={factions} short={short} />}
-                    detail={last ? `${last.from === seat ? "You: " : ""}${last.text.slice(0, 60)}` : dm.loaded ? "No messages yet" : "Loading…"}
+                    detail={last ? `${last.from === seat ? "You: " : ""}${last.text.slice(0, 60)}` : !dm.ended && notSetUp(dm, o) ? "Hasn't set up their seat yet" : dm.loaded ? "No messages yet" : "Loading…"}
                     end={n ? <Tag tone="now">{n} new</Tag> : undefined} />
                 );
               })}
@@ -85,24 +91,51 @@ function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat:
   );
 }
 
+// A half-written message, kept for this tab (sessionStorage) so closing the sheet, going back to the list or a
+// reload doesn't lose it; one per conversation, gone once it's sent.
+const draftKey = (gameId: string, seat: string, other: string) => `play-dm-draft-${gameId}-${oneName(seat)}-${oneName(other)}`;
+const readDraft = (key: string) => { try { return sessionStorage.getItem(key) ?? ""; } catch { return ""; } };
+const writeDraft = (key: string, text: string) => { try { text ? sessionStorage.setItem(key, text) : sessionStorage.removeItem(key); } catch { /* no storage: kept only while the sheet is open */ } };
+// The last message sent in each conversation, until it has gone: a thread that was left and opened again shows it's
+// still on its way, and hears how it ended. `error` is there once it has failed.
+type Sending = { text: string; done: Promise<{ ok: true } | { ok: false; error: string }>; error?: string };
+const sending = new Map<string, Sending>();
+
 function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; other: FactionId; dm: ReturnType<typeof useMessages>; back: () => void }) {
   const { short, factions } = ctx;
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const draft = draftKey(ctx.gameId, seat, other);
+  const [text, setTextState] = useState(() => readDraft(draft));
+  const setText = (t: string) => { setTextState(t); writeDraft(draft, t); if (sending.get(draft)?.error) sending.delete(draft); };
+  const [out, setOut] = useState(() => sending.get(draft));
+  const [error, setError] = useState(out?.error);
+  const busy = !!out && !error;
   const end = useRef<HTMLDivElement>(null);
   const ended = dm.ended; // no sending once it's over, even before the messages open
   const lines = threadWith(dm.lines, seat, other);
   const newest = lines[lines.length - 1]?.at ?? 0;
   // Reading it: mark it seen when it opens and whenever something new arrives, and keep the newest in view.
   useEffect(() => { dm.read(other); end.current?.scrollIntoView({ block: "end" }); }, [other, newest]); // eslint-disable-line react-hooks/exhaustive-deps
-  const send = async () => {
+  useEffect(() => {
+    if (!out) return;
+    let left = false;
+    void out.done.then((r) => {
+      if (left) return;
+      if (r.ok) { setTextState((now) => (now === out.text ? "" : now)); setOut(undefined); } else setError(r.error);
+    });
+    return () => { left = true; };
+  }, [out]);
+  // The kept draft goes only once the server has the message. Until then the box can't be changed, so what
+  // comes back after a failure is what was sent.
+  const send = () => {
     const t = text.trim();
     if (!t || busy) return;
-    setBusy(true); setError(undefined);
-    const r = await dm.send(other, t);
-    setBusy(false);
-    if (r.ok) setText(""); else setError(r.error);
+    const next: Sending = { text, done: dm.send(other, t).then((r) => {
+      if (!r.ok) next.error = r.error;
+      else { sending.delete(draft); if (readDraft(draft) === text) writeDraft(draft, ""); }
+      return r;
+    }) };
+    sending.set(draft, next);
+    setError(undefined); setOut(next);
   };
   return (
     <>
@@ -117,13 +150,15 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
         )) : <p className={kit.sub}>{dm.loaded ? "No messages yet." : "Loading…"}</p>}
         <div ref={end} />
       </div>
-      {dm.over || ended ? null : (
+      {error ? <p className={styles.bad} role="alert">{error}</p> : null}
+      {dm.over || ended ? null : notSetUp(dm, other) ? (
+        <p className={kit.confirm} role="status">{short(other)} hasn&apos;t set up their seat yet, so you can&apos;t write to them: whoever sets it up first could read it. Ask them to open this game on their phone, pick their seat and tap &ldquo;Set up {short(other)} on this phone&rdquo;.</p>
+      ) : (
         <>
           <label className={kit.label} htmlFor="dm-text">Message {short(other)}</label>
-          <textarea id="dm-text" className={styles.text} value={text} maxLength={DM_LIMITS.text} placeholder="A deal, a warning, a secret…"
+          <textarea id="dm-text" className={styles.text} value={text} readOnly={busy} maxLength={DM_LIMITS.text} placeholder="A deal, a warning, a secret…"
             onChange={(e) => setText(e.target.value)} />
           <p className={styles.count}>{text.length}/{DM_LIMITS.text}</p>
-          {error ? <p className={styles.bad} role="alert">{error}</p> : null}
           <Button kind="primary" block disabled={busy || !text.trim()} onClick={send}>{busy ? "Sending…" : "Send"}</Button>
         </>
       )}

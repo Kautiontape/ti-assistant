@@ -6,19 +6,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGameState } from "../../context/stateDataHooks";
 import { getSeatKey, seatHeaders } from "../notes/seatClient";
+import { oneName } from "../notes/sides";
 import { markSeen, unreadTotal, type Line, type Seen } from "./model";
 
 export const POLL_OPEN_MS = 6000;
 export const POLL_IDLE_MS = 30000;
+const SEND_WAIT_MS = 15000; // a send with no answer by then has failed, so the box doesn't stay locked
 
-const seenKey = (gameId: string, seat: string) => `play-dm-seen-${gameId}-${seat}`;
+const seenKey = (gameId: string, seat: string) => `play-dm-seen-${gameId}-${oneName(seat)}`;
 const SEEN_EVENT = "play-dm-seen";
 const readSeen = (gameId: string, seat: string): Seen => {
   try { const s = JSON.parse(localStorage.getItem(seenKey(gameId, seat)) ?? "{}"); return s && typeof s === "object" ? s : {}; } catch { return {}; }
 };
 const url = (gameId: string) => `/api/fork/messages/${encodeURIComponent(gameId)}`;
 
-export type DmState = { lines: Line[]; over: boolean; loaded: boolean; offline: boolean };
+// claimed: the seats that are set up, so can be written to; undefined until the server has said.
+export type DmState = { lines: Line[]; over: boolean; loaded: boolean; offline: boolean; claimed?: string[] };
 
 export function useMessages(gameId: string, seat: string | undefined, open: boolean, enabled = true) {
   const [st, setSt] = useState<DmState>({ lines: [], over: false, loaded: false, offline: false });
@@ -50,7 +53,7 @@ export function useMessages(gameId: string, seat: string | undefined, open: bool
         try {
           const r = await fetch(url(gameId), { headers: seatHeaders(gameId), cache: "no-store" });
           if (!dead) {
-            if (r.ok) { const j = await r.json(); setSt({ lines: j.lines ?? [], over: !!j.over, loaded: true, offline: false }); }
+            if (r.ok) { const j = await r.json(); setSt({ lines: j.lines ?? [], over: !!j.over, loaded: true, offline: false, claimed: Array.isArray(j.claimed) ? j.claimed : undefined }); }
             else setSt((s) => ({ ...s, loaded: true, offline: r.status >= 500 }));
           }
         } catch { if (!dead) setSt((s) => ({ ...s, loaded: true, offline: true })); }
@@ -74,13 +77,15 @@ export function useMessages(gameId: string, seat: string | undefined, open: bool
 
   // Sends, then adds the line at once; the next poll confirms it.
   const send = useCallback(async (to: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+    const stop = new AbortController(), late = setTimeout(() => stop.abort(), SEND_WAIT_MS);
     try {
-      const r = await fetch(url(gameId), { method: "POST", headers: { "Content-Type": "application/json", ...seatHeaders(gameId) }, body: JSON.stringify({ to, text }) });
+      const r = await fetch(url(gameId), { method: "POST", headers: { "Content-Type": "application/json", ...seatHeaders(gameId) }, body: JSON.stringify({ to, text }), signal: stop.signal });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return { ok: false, error: j.error ?? "That didn't send." };
-      if (alive.current) setSt((s) => ({ ...s, lines: [...s.lines, j.line] }));
+      if (j.line && alive.current) setSt((s) => ({ ...s, lines: [...s.lines, j.line] }));
       return { ok: true };
     } catch { return { ok: false, error: "Couldn't reach the server. Your message is still in the box." }; }
+    finally { clearTimeout(late); }
   }, [gameId]);
 
   const unread = seat ? unreadTotal(st.lines, seat, seen) : 0;

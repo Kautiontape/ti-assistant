@@ -135,7 +135,8 @@ That document also holds the draft's seat keys (`seats`,
 (a draft made before the seed existed gets one on its next change). When the
 game is created the document keeps only the seats' key hashes, so a phone
 holding a seat that asks for its cards gets 410 "The game has been created."
-while any other phone gets the usual 403. A phone claims a seat with
+while any other phone gets the usual 403. Tapping a name in "Who's holding this
+phone?" asks before it sets that seat up, as /play does. A phone claims a seat with
 `POST {action: "claim", player}` for a key and a 6-digit PIN (a taken seat
 needs its PIN) and sends the key
 as `X-Seat-Key` to read that seat's hand and make its secret and home picks.
@@ -159,7 +160,12 @@ breaks it, look at:
 - Upstream's `dataUpdate` route, called in-process with `CHOOSE_TF_FACTION`
   (Planet, then Unit) for each King. The Planet choice gives the King that
   faction's home planets, and `getFactionSystemNumber` draws its home tile in
-  the King's P# spot.
+  the King's P# spot. If one of these saves fails, the draft remembers the game it
+  made (`made`: its id and a hash of what it was made from) and the next "Create
+  the game" finishes that one, so a retry doesn't leave another game and Discord
+  thread behind. It sends only the choices the game doesn't have yet: upstream
+  answers a repeated `CHOOSE_TF_FACTION` by taking its log entry out. Picks changed
+  in between make a new game.
 - `getDefaultMapString` for each player count (standard at 3 and 6, warp at
   4, 5, 7 and 8), through the Milty draft's `miltyLayout` in
   `src/fork/draft/milty.ts`, which throws if upstream's template stops matching

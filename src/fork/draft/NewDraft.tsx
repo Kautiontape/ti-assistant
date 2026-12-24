@@ -120,6 +120,8 @@ export default function NewDraft() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.id) { setError(json.error ?? "The draft wasn't saved. Check the connection and try again."); return; }
       router.push(`/draft/${json.id}`);
+    } catch {
+      setError("Couldn't reach the server, so the draft may not have been made. Check the connection and try again.");
     } finally {
       setPending(false);
     }

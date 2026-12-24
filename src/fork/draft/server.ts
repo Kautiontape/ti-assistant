@@ -181,8 +181,9 @@ export async function changeDraft(id: string, body: Record<string, unknown>) {
       }
       case "undo": {
         if (!d.picks.length) throw new DraftError(409, "Nothing to undo.");
-        if (d.creating) throw new DraftError(409, "The game is being created.");
-        tx.update(ref, { picks: d.picks.slice(0, -1) });
+        // Past CLAIM_MS nobody is creating it any more (a restart cut it off), as startGame has it.
+        if (d.creating && Date.now() - d.creating < CLAIM_MS) throw new DraftError(409, "The game is being created.");
+        tx.update(ref, { picks: d.picks.slice(0, -1), ...(d.creating ? { creating: FieldValue.delete() } : {}) });
         return { picks: d.picks.length - 1 };
       }
       case "reroll": {
@@ -228,6 +229,19 @@ export function gamePayload(d: Draft, baseFactions: Record<string, { color?: str
 
 const CLAIM_MS = 60_000;
 
+// Ends a start: takes `creating` off, with the game's fields if it made one. Only while the
+// draft is still that start's (`at` is the `creating` it set): one that took over CLAIM_MS may
+// have been undone or started again meanwhile. False then, and nothing is written.
+export async function endStart(ref: DocumentReference, at: number, made: Record<string, unknown> = {}) {
+  const db = await getFirestoreAdmin();
+  return db.runTransaction(async (tx) => {
+    if ((await tx.get(ref)).get("creating") !== at) return false;
+    tx.update(ref, { ...made, creating: FieldValue.delete() });
+    return true;
+  });
+}
+export const START_LOST = "The draft changed while the game was being created. Check it, then create the game again.";
+
 // discordSaved is false only when the draft's Discord choice didn't reach the game.
 export async function startGame(id: string): Promise<{ gameId: string; discordSaved?: false }> {
   const db = await getFirestoreAdmin();
@@ -239,8 +253,9 @@ export async function startGame(id: string): Promise<{ gameId: string; discordSa
     if (d.gameId) return { gameId: d.gameId };
     if (d.picks.length < d.players.length * 3) throw new DraftError(409, "The draft isn't finished.");
     if (d.creating && Date.now() - d.creating < CLAIM_MS) throw new DraftError(409, "Another phone is creating the game.");
-    tx.update(ref, { creating: Date.now() });
-    return { draft: d };
+    const at = Date.now();
+    tx.update(ref, { creating: at });
+    return { draft: d, at };
   });
   if ("gameId" in claimed) return { gameId: claimed.gameId as string };
   try {
@@ -253,11 +268,11 @@ export async function startGame(id: string): Promise<{ gameId: string; discordSa
     const { gameid } = (await res.json()) as { gameid?: string };
     if (!res.ok || !gameid) throw new Error(`create-game answered ${res.status}`);
     const discordSaved = await applyDiscord(ref, gameid);
-    await ref.update({ gameId: gameid, creating: FieldValue.delete() });
+    if (!(await endStart(ref, claimed.at, { gameId: gameid }))) throw new DraftError(409, START_LOST);
     await dropDiscord(ref);
     return { gameId: gameid, ...(discordSaved ? {} : { discordSaved: false as const }) };
   } catch (e) {
-    await ref.update({ creating: FieldValue.delete() });
+    await endStart(ref, claimed.at);
     throw e;
   }
 }

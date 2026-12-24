@@ -3,6 +3,8 @@
 // Shapes of a seat key and PIN (the phone checks them too).
 export const validPin = (pin: unknown): pin is string => typeof pin === "string" && /^\d{6}$/.test(pin);
 export const validKey = (key: unknown): key is string => typeof key === "string" && /^[A-Za-z0-9_-]{20,64}$/.test(key);
+// A key a phone made for a seat it is about to claim (newSeatKey's length at least).
+export const validNewKey = (key: unknown): key is string => validKey(key) && key.length >= 32;
 
 // ---- Notes ----
 // Strokes are vectors in a page 1000 units wide and `h` units tall. Points are

@@ -17,9 +17,14 @@ exactly the same. It just has no notes.
    is claimed, so a mis-tap costs nobody their seat.
 2. **Free seat:** the seat panel (in "This device", "Your notes" and "Messages") asks
    "Keep private notes and messages for X on this phone?". "Set up X on this phone"
-   claims it (`POST /api/fork/seat/<gameId>` with `{faction}`): the server makes a random
-   secret key and a 6-digit PIN, stores only their SHA-256 hashes, and returns the key and
-   PIN. The key goes in localStorage `play-seat-key-<gameId>`. The PIN is shown once:
+   claims it (`POST /api/fork/seat/<gameId>` with `{faction, newKey}`): the phone makes a random
+   secret key, the server a 6-digit PIN; the server stores only their SHA-256 hashes, and
+   returns the key and PIN. The key goes in localStorage `play-seat-key-<gameId>`. The phone
+   keeps the key (in the set-aside slot of step 5) *before* it asks, so if the claim is saved
+   but its answer is lost (a restart, a Wi-Fi drop), "Try again" or a second claim finds the
+   seat already opens to this phone, instead of asking it for a PIN nobody has seen; the PIN
+   then comes from "Show a PIN for another phone". A claim without `newKey` (a phone still
+   running an older app) gets a key made by the server, as before. The PIN is shown once:
    "Another phone can join this seat with PIN 123456". This phone is the seat's **owner**
    (its key is the record's `keyHash`). Once the seat is set up, the owner's seat panel
    offers "Show a PIN for another phone" if it was missed; that replaces the PIN (phones
@@ -87,12 +92,24 @@ The Twilight's Fall draft's seats (`src/fork/tfdraft/seats.ts`, state in
 `forkDrafts/<id>/private/hands.seats`; see `README.md`) use that module too, so
 everything in steps 3 and 4 above holds for them: the same limits (keyed
 `tfdraft:<id>:<player>`, so they never mix with a game's `play:<gameId>:<faction>`), the
-same daily cap and the same owner-only new PIN and "Sign out other phones". Only the
+same daily cap, the same key made by the phone before it claims (kept in
+`tfdraft-newkey-<id>-<player>` until the server answers) and the same owner-only new PIN and "Sign out other phones". Only the
 draft's checks, messages and PIN salt (`tfdraft:<id>`) differ, and a draft seat
 can't be given up. One difference in practice: a phone that opens someone else's free seat (to see
 their cards or pick for them) sets that seat up, so it is the seat's owner, and the
 player's own phone joins with the PIN. The PIN sheet says so (assumed: acting for
 someone is allowed, and the owner is whoever set the seat up).
+
+### The Firmament and the Obsidian are one seat
+
+Puppets of the Blade turns the Firmament into the Obsidian mid-game, and Undo turns it back.
+It is the same player, so the same seat (`src/fork/notes/sides.ts`, used by the server and
+the phone): the key, PIN, notes and messages keep working, and nobody else can claim the
+"new" seat. Nothing is moved in the database. The seat, its notes and its messages stay
+stored under the name it was set up with, and the routes answer with the name that is in the
+game now and accept either. Wrong PINs count for both names together. On the phone, a key set
+aside, unsaved notes, a half-written message and what has been read are found under either
+name. A game from before this rule, where both names were set up, keeps them as two seats.
 
 ## Notes
 
@@ -105,19 +122,27 @@ someone is allowed, and the owner is whoever set the seat up).
   `deploy/ktn/firebase/setup-ttl.sh` turns on the TTL policy for `forkNotes`
   (**run it once**; it's idempotent).
 - `GET`/`PUT /api/fork/notes/<gameId>` read and write the caller's own notes only, found
-  from the key. No key, or a key that opens no seat, is a 403.
+  from the key. No key, or a key that opens no seat, is a 403. A save names the seat its notes
+  are for (`?seat=`) and gets a 409 if the key is for another one.
 - The phone saves 0.8 s after the last change and shows "Saved". If the server can't be
-  reached, the latest version is kept in localStorage (`play-notes-draft-<gameId>`) and
+  reached, the latest version is kept in localStorage (`play-notes-draft-<gameId>`, one per seat) and
   retried every 5 seconds and when the phone is back online. If two phones of one seat
-  edit at once, the later save wins.
+  edit at once, the later save wins. A version kept on the phone from earlier remembers which
+  saved copy it was made from (`base`, its `savedAt`); if the notes were saved again since (and
+  not by this phone's own save whose answer was lost, `sent`), the sheet asks which to keep
+  instead of putting the old version over them.
 
 ## Direct messages
 
 One-to-one messages between two seats. There is no table channel and no group chat: players
 talk over the table in public, and only secrets go to a DM.
 
-- **Who can send:** a phone with a seat key, to any other seat in the game (even one nobody
-  has claimed yet; they see it when they take the seat). The sender is the seat the key opens,
+- **Who can send:** a phone with a seat key, to any other seat in the game that a phone has
+  set up. A free seat can be set up by anyone with the game code, and whoever does reads its
+  messages, so a message to one is refused (409, checked in the send's transaction) and the
+  sheet says so instead of offering a box: the player opens the game, picks their seat and
+  taps "Set up X on this phone". (Until December 2026 such a message was accepted and waited
+  for whoever took the seat.) The sender is the seat the key opens,
   never anything in the URL or body. Up to 1000 characters a message, 20 messages a minute
   per seat and game (in memory, like the PIN limit), 300 messages or 120,000 characters per
   conversation. No sending once the game is over.
@@ -126,11 +151,14 @@ talk over the table in public, and only secrets go to a DM.
   under Firestore's 1 MB limit. Like `forkNotes`, `firestore.rules` has no rule for it, and
   `deleteAt` is copied from the game; `setup-ttl.sh` turns on its TTL policy (**run it once**).
 - `GET`/`POST /api/fork/messages/<gameId>`: GET returns the caller's own conversations (one
-  read per other seat); POST `{to, text}` sends. No key, or a key that opens no seat, is a 403.
+  read per other seat) and `claimed`, the seats that are set up; POST `{to, text}` sends. No key, or a key that opens no seat, is a 403.
 - **Live updates:** phones can't listen to server-only documents, so they poll: every 6 s
   while the Messages sheet is open, every 30 s otherwise (the unread count on the Table tab),
   not at all while the page is hidden. What a phone has read is kept in localStorage
   (`play-dm-seen-<gameId>-<seat>`), so the unread count is per phone.
+- **A half-written message** stays on the phone (`sessionStorage`,
+  `play-dm-draft-<gameId>-<seat>-<other>`) when the sheet closes or the page reloads, until
+  it is sent.
 - **A seat with messages is kept**: "Not my seat" is refused for it (like a seat with
   notes), so whoever claims it next can't read them.
 
