@@ -169,6 +169,19 @@ export default function PlayApp() {
   useEffect(() => {
     if ((phase === "ACTION" || phase === "STRATEGY") && helping && helping !== active) setHelping(undefined);
   }, [phase, active, helping]);
+  // One save for them and the phone is its own seat's again. A sheet with more steps (a splice, a component)
+  // finishes first: some live inside the helped player's card and would go with it.
+  const [helped, setHelped] = useState<Optional<FactionId>>();
+  useEffect(() => { if (w.toast?.as && w.toast.as === helping) setHelped(w.toast.as); }, [w.toast?.id]);
+  useEffect(() => {
+    if (!helped) return;
+    const t = setInterval(() => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      setHelping((h) => (h === helped ? undefined : h));
+      setHelped(undefined);
+    }, 150);
+    return () => clearInterval(t);
+  }, [helped]);
   const controls = (id: Optional<FactionId>) => !!id && (id === seat || id === helping || table);
   const hide = useOptions().hide;
   const tracks = (s: AppSection) => !hide?.includes(s);
@@ -237,7 +250,7 @@ export default function PlayApp() {
 
       {w.toast ? (
         <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status" onClick={w.toast.tone === "error" ? () => w.setToast(undefined) : undefined}>
-          <span>{w.toast.text}</span>
+          <span>{w.toast.text}{w.toast.as ? ` (logged as ${seat ? "you" : "a watching phone"}, for ${short(w.toast.as)})` : null}</span>
           {w.toast.undo ? <button onClick={(e) => { e.stopPropagation(); w.undoNewest(); }} disabled={w.pending}>Undo</button> : null}
           {w.toast.tone === "error" ? <button onClick={() => w.setToast(undefined)}>OK</button> : null}
         </div>

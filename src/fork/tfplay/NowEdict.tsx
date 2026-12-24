@@ -9,7 +9,7 @@ import { useTyrant } from "../../context/stateDataHooks";
 import { getLogEntries } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
-import { HelpBanner, type Ctx } from "../play/ui";
+import type { Ctx } from "../play/ui";
 import { Button, Choices, Chip, Cite, kit, RowAction, Rows, Sheet, Swatch } from "../ui/kit";
 import { SpliceButton, useSpliceGuard } from "./NowSplice";
 import { TfCardsSheet } from "./TfCards";
@@ -19,7 +19,7 @@ import { useTfCards } from "./TfThings";
 const AUR = "Radiant Aur" as FactionId;
 
 export default function NowEdict(ctx: Ctx) {
-  const { factions, short, w, controls, setHelping, helping } = ctx;
+  const { factions, short, w, controls, setHelping } = ctx;
   // CHOOSE_EDICT ends a "turn" upstream, so the choices are read from the phase
   // and each edict's own records (a splice, cards gained) from the turn after it.
   const currentPhase = useCurrentPhase();
@@ -44,7 +44,6 @@ export default function NowEdict(ctx: Ctx) {
 
   return (
     <>
-      {helping ? <HelpBanner who={helping} short={short} stop={() => setHelping(undefined)} /> : null}
       {tyrant ? (
         <section className={kit.card} aria-label="The tyrant's edict" style={{ ["--c" as string]: `var(--p-${(factions[tyrant]?.color ?? "black").toLowerCase()})` }}>
           <p className={kit.eyebrow}><span>Tyrant</span></p>

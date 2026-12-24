@@ -17,7 +17,7 @@ import { FrontierRow } from "./Frontier";
 import { BaalRow, MartyrCard, MartyrRows, SingularityRow } from "./TacticalExtras";
 import { OtherEndings, UnpassButton, useTurnEnd } from "./TurnControls";
 import styles from "./play.module.scss";
-import { useNow, HelpBanner, type Ctx } from "./ui";
+import { useNow, HelpBack, type Ctx } from "./ui";
 import { Button, CardTag, Chip, cx, kit, pcolor, RowLink, Rows, Sheet as KitSheet, Swatch } from "../ui/kit";
 import { followEvents } from "../tfplay/tf";
 import { SpliceStatus } from "../tfplay/NowSplice";
@@ -114,9 +114,8 @@ export default function NowAction(ctx: Ctx) {
       ) : null}
       {mine ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(f?.color) }} aria-label="Your turn">
-          {helping && helping !== seat ? <HelpBanner who={active} short={short} stop={() => setHelping(undefined)} /> : null}
           <p className={kit.eyebrow}><span>{whose}</span><span className={kit.num}>{elapsed !== undefined ? fmtDuration(elapsed) : ""}</span></p>
-          {active !== seat && !helping ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div> : null}
+          {active !== seat ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div> : null}
           {ctx.table ? upNext : null}
           {!selected ? (
             <>
@@ -159,6 +158,7 @@ export default function NowAction(ctx: Ctx) {
               <OtherEndings active={active} selected={selected} end={end} ctx={ctx} />
             </>
           )}
+          <HelpBack ctx={ctx} />
         </section>
       ) : (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(f?.color) }} aria-label="Now playing">

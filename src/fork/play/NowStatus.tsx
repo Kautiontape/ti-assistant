@@ -17,7 +17,7 @@ import {
 import styles from "./play.module.scss";
 import { StatusAbilities } from "./StatusAbilities";
 import { TurnClock } from "./turnClock";
-import { HelpBanner, type Ctx, type Sheet } from "./ui";
+import { HelpBack, type Ctx, type Sheet } from "./ui";
 import { Button, Chip, Choices, cx, kit, More, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import { TfStatusFinish } from "../tfplay/TfTable";
 
@@ -60,7 +60,6 @@ export default function NowStatus(ctx: Ctx) {
     <>
       {hideObjectives ? null : who ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label="Scoring">
-          {helping && helping !== seat ? <HelpBanner who={helping} short={short} stop={() => setHelping(undefined)} /> : null}
           <p className={kit.eyebrow}><span>{who === seat ? "Your scoring" : `${short(who)}'s scoring`}</span></p>
           <Rows>
             {(["public", "secret"] as const).map((which) => {
@@ -73,6 +72,7 @@ export default function NowStatus(ctx: Ctx) {
             })}
             {objectives[SFTT] ? <ThroneRow giver={who} ctx={ctx} /> : null}
           </Rows>
+          <HelpBack ctx={ctx} />
         </section>
       ) : (
         <section className={kit.card} aria-label="Scoring">

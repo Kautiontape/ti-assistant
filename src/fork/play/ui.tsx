@@ -114,13 +114,10 @@ export function useMounted() {
   return mounted;
 }
 
-export function HelpBanner({ who, short, stop }: { who: FactionId; short: Ctx["short"]; stop: () => void }) {
-  return (
-    <div className={kit.banner}>
-      <span className={kit.grow}>You're helping <b>{short(who)}</b>. Everything you do is logged as you, for {short(who)}.</span>
-      <Button size="small" onClick={stop}>Stop</Button>
-    </div>
-  );
+// After "Do it for X", the way back without saving anything. A save goes back by itself (PlayApp).
+export function HelpBack({ ctx }: { ctx: Ctx }) {
+  if (!ctx.helping || ctx.helping === ctx.seat || ctx.table) return null;
+  return <Button kind="quiet" block onClick={() => ctx.setHelping(undefined)}>{ctx.seat ? "Back to your own seat" : "Back to watching"}</Button>;
 }
 
 // Players by points, with points by source (the same sums as upstream's computeVPs).

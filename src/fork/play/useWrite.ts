@@ -165,8 +165,8 @@ function useCheckedUndo() {
 
 export type Seen = { state: GameState; log: ActionLog; agendas: Partial<Record<AgendaId, Agenda>> };
 
-// `waiting`: a stand-in shown while another save is running.
-export interface Toast { id: number; text: string; undo?: boolean; tone?: "error"; waiting?: boolean }
+// `waiting`: a stand-in shown while another save is running. `as`: the player this phone just saved it for.
+export interface Toast { id: number; text: string; undo?: boolean; tone?: "error"; waiting?: boolean; as?: FactionId }
 
 // `locked` runs instead of a write while the game is view-only (it has a password
 // this device hasn't entered); /play opens its password sheet.
@@ -266,7 +266,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       let undoable = true;
       try { undoable = groupKey(newestGroup(await serverNewest())) === actor.id; } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
-      show({ text: actor.as && !table ? `${label} (you helped)` : label, undo: undoable });
+      show({ text: label, as: table ? undefined : actor.as, undo: undoable });
       return true;
     }
     // After a lost connection the same tap finishes it; after a refusal (the game moved on) it
