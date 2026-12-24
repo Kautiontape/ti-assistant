@@ -80,6 +80,12 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       const card = (turn.find((x) => x.data.action === "SELECT_ACTION")?.data as { event?: { action?: string } } | undefined)?.event?.action;
       return { phase: state.phase, active: state.activeplayer, ...(card ? { card, answer: { faction: e.event.faction, state: answerOf(log, e.event.faction), card } } : {}) };
     }
+    case "JOIN_SPLICE":
+    case "LEAVE_SPLICE": {
+      // The splice's own switches: on or off for the answer the phone shows.
+      const card = cardOf(log);
+      return card ? { answer: { faction: e.event.factionId, state: answerOf(log, e.event.factionId), card } } : undefined;
+    }
     case "CAST_VOTES":
     case "PLAY_RIDER": {
       // The faction's vote (or the rider) as this phone shows it; another phone's newer one refuses this write.

@@ -266,7 +266,7 @@ function RidersSheet({ d, faction, rider: card, close, ctx }: { d: AgendaData; f
           }}>Confirm</Button>
         </>
       ) : null}
-      {choice && left === choice ? <p className={kit.confirm} role="alert">Nothing is recorded yet for {short(who)}. {rider && outcome ? "Tap Confirm to record it" : rider ? "Pick the outcome, then Confirm" : "Pick the rider and the outcome, then Confirm"}, or tap Done again to leave it out.</p> : null}
+      {choice && left === choice ? <p className={kit.confirm} role="alert">{short(who)}&apos;s choice isn&apos;t recorded yet. {rider && outcome ? "Tap Confirm to record it" : rider ? "Pick the outcome, then Confirm" : "Pick the rider and the outcome, then Confirm"}, or tap Done again to leave it out.</p> : null}
       <Button block onClick={() => (choice && left !== choice ? setLeft(choice) : close())}>Done</Button>
     </KitSheet>
   );

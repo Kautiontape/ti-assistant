@@ -111,7 +111,7 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     if (card?.event?.action !== ex.card) throw new ForkConflict(`${ex.card} is over`);
   }
   if (ex.answer && cardOf(turn) === ex.answer.card) {
-    // Someone else answered for this player meanwhile. (Once the card is over there is no answer to compare: `card` and `turn` say so.)
+    // Someone else answered for this player meanwhile. (Once the card is over there's no answer to compare.)
     const { faction, state, card } = ex.answer, now = answerOf(turn, faction);
     if (now !== state) throw new ForkConflict(now === "PENDING" ? `${faction}'s answer to ${card} was taken back` : `${faction} has already ${now === "DONE" ? "followed" : "skipped"} ${card}`);
   }

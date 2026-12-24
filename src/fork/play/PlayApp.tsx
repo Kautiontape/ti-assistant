@@ -156,10 +156,12 @@ export default function PlayApp() {
   // A follow sheet belongs to a secondary not answered yet, or answered from this phone (half a follow saved): when
   // another phone answers for that player, it closes.
   else if (sheet?.kind === "research" && sheet.follow && !w.pending) {
-    const theirs = answerEntry(log, sheet.faction);
-    if (theirs && !w.saidHere(theirs)) {
+    const theirs = answerEntry(log, sheet.faction), answer = answerOf(log, sheet.faction);
+    if (theirs && answer !== "PENDING" && !w.saidHere(theirs)) {
+      const said = `${short(sheet.faction)} ${answer === "DONE" ? "followed" : "skipped"} on another phone, so the open sheet was closed.`;
       setSheet(undefined);
-      w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text: `${short(sheet.faction)} ${answerOf(log, sheet.faction) === "DONE" ? "followed" : "skipped"} on another phone, so the open sheet was closed.` }));
+      // After half a save an error is still up, asking for another tap in this sheet: the news goes first.
+      w.setToast((t) => (t?.tone === "error" ? { ...t, id: Date.now(), text: `${said} Before that: ${t.text}` } : { id: Date.now(), text: said }));
     }
   }
   useUndoKey(() => void w.undoNewest(groupKey(newestGroup(log))), log.length > 0); // Ctrl/Cmd+Z, same server check as the Log tab's Undo
