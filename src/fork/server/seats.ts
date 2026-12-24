@@ -6,7 +6,7 @@ import "server-only";
 import { Timestamp } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { hasKey, hashKey, hashPin, type SeatRecord } from "../notes/keys";
-import { keptAs, oneName, otherSide, playedAs } from "../notes/sides";
+import { keptAs, namesOf, oneName, otherSide, playedAs } from "../notes/sides";
 import { noteRef } from "./notes";
 import { privateRef, readPrivate } from "./private";
 import { claimWithPin, isOwner, solo, type ClaimOpts, type ClaimResult } from "./seatClaim";
@@ -89,7 +89,8 @@ export async function releaseSeat(gameId: string, faction: string, key: string):
     const [note, msgs] = await Promise.all([tx.get(notes), tx.get(convos)]);
     const n = note.data() as { text?: string; sketches?: string } | undefined;
     if ((n?.text ?? "").trim() || (n?.sketches && n.sketches !== "[]")) return { ok: false, status: 409, error: "This seat has notes, so it stays yours." };
-    if (msgs.docs.some((d) => { const m = d.data() as { a?: string; b?: string; msgs?: unknown[] }; return (m.a === faction || m.b === faction) && !!m.msgs?.length; })) {
+    const names = namesOf(seats, faction);
+    if (msgs.docs.some((d) => { const m = d.data() as { a?: string; b?: string; msgs?: unknown[] }; return (names.includes(m.a!) || names.includes(m.b!)) && !!m.msgs?.length; })) {
       return { ok: false, status: 409, error: "This seat has messages, so it stays yours." };
     }
     delete seats[faction];

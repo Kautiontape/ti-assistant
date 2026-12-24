@@ -77,13 +77,15 @@ export function useMessages(gameId: string, seat: string | undefined, open: bool
 
   // Sends, then adds the line at once; the next poll confirms it.
   const send = useCallback(async (to: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+    const stop = new AbortController(), late = setTimeout(() => stop.abort(), SEND_WAIT_MS);
     try {
-      const r = await fetch(url(gameId), { method: "POST", headers: { "Content-Type": "application/json", ...seatHeaders(gameId) }, body: JSON.stringify({ to, text }), signal: AbortSignal.timeout?.(SEND_WAIT_MS) });
+      const r = await fetch(url(gameId), { method: "POST", headers: { "Content-Type": "application/json", ...seatHeaders(gameId) }, body: JSON.stringify({ to, text }), signal: stop.signal });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return { ok: false, error: j.error ?? "That didn't send." };
       if (j.line && alive.current) setSt((s) => ({ ...s, lines: [...s.lines, j.line] }));
       return { ok: true };
     } catch { return { ok: false, error: "Couldn't reach the server. Your message is still in the box." }; }
+    finally { clearTimeout(late); }
   }, [gameId]);
 
   const unread = seat ? unreadTotal(st.lines, seat, seen) : 0;
