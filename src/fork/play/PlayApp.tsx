@@ -263,7 +263,7 @@ export default function PlayApp() {
 
       {w.toast ? (
         <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status" onClick={w.toast.tone === "error" ? () => w.setToast(undefined) : undefined}>
-          <span>{w.toast.text}{w.toast.as ? ` (logged as ${seat ? "you" : "a watching phone"}, for ${short(w.toast.as)})` : null}</span>
+          <span>{w.toast.head ? <b style={{ display: "block" }}>{w.toast.head}</b> : null}{w.toast.text}{w.toast.as ? ` (logged as ${seat ? "you" : "a watching phone"}, for ${short(w.toast.as)})` : null}</span>
           {w.toast.undo ? <button onClick={(e) => { e.stopPropagation(); w.undoNewest(); }} disabled={w.pending}>Undo</button> : null}
           {w.toast.tone === "error" ? <button onClick={() => w.setToast(undefined)}>OK</button> : null}
         </div>

@@ -56,8 +56,9 @@ chart has a table view.
 
 ## Toasts
 
-A save shows a toast for 6 seconds, with Undo. A save that did not work says why in plain words, sits above an
-open sheet, and stays until it is tapped.
+A save shows a toast for 6 seconds, with Undo. A save that did not work says so in a first line of its own, in
+bold ("Not saved."), then why in plain words, and last what was tapped, in quotes. It sits above an open sheet,
+and stays until it is tapped.
 
 ## Sheets
 
