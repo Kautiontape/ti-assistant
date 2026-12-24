@@ -59,18 +59,18 @@ export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, titl
   const [type, setType] = useState<TfType>(types[0]!);
   const [q, setQ] = useState("");
   // Taking a card someone else holds is a transfer: it asks first.
-  const [taking, setTaking] = useState<Optional<{ id: string; owner: FactionId }>>();
+  const [taking, setTaking] = useState<Optional<{ type: TfType; id: string; owner: FactionId }>>(); // with its own type: the list below can be switched meanwhile
   const gained = gainedIn(currentTurn, faction);
   const mine = ownedBy(byType, faction);
   const pool = Object.values(byType[type]).filter((c): c is NonNullable<typeof c> => !!c && c.owner !== faction && (!from || c.owner === from) && (!othersOnly || !!c.owner) && (!q || c.name.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => Number(!!a.owner) - Number(!!b.owner) || a.name.localeCompare(b.name));
   // A unit upgrade replaces the one they hold for the same unit (upstream keeps one each).
-  const replaces = (id: string) => (type === "UNIT_UPGRADE" ? replacedUpgrade(byType.UNIT_UPGRADE, faction, id) : undefined);
-  const replacing = (id: string) => { const r = replaces(id); return r ? `, replacing ${r.name}` : ""; };
-  const gain = (id: string, owner: Optional<FactionId>) => w.write([Events.GainTFCardEvent(faction, cardEvent(type, id))],
-    `${owner ? `${short(faction)} took ${name(type, id)} from ${short(owner)}` : `${short(faction)} gained ${name(type, id)}`}${replacing(id)}`, faction);
+  const replaces = (type: TfType, id: string) => (type === "UNIT_UPGRADE" ? replacedUpgrade(byType.UNIT_UPGRADE, faction, id) : undefined);
+  const replacing = (type: TfType, id: string) => { const r = replaces(type, id); return r ? `, replacing ${r.name}` : ""; };
+  const gain = (type: TfType, id: string, owner: Optional<FactionId>) => w.write([Events.GainTFCardEvent(faction, cardEvent(type, id))],
+    `${owner ? `${short(faction)} took ${name(type, id)} from ${short(owner)}` : `${short(faction)} gained ${name(type, id)}`}${replacing(type, id)}`, faction);
   const detail = (c: { id: string; owner?: FactionId }) => {
-    const r = replaces(c.id);
+    const r = replaces(type, c.id);
     if (c.owner) return `Held by ${short(c.owner)}${r ? ` · replaces ${r.name}` : ""}`;
     return r ? `Replaces ${r.name} (one ${r.unit} upgrade each)` : undefined;
   };
@@ -104,9 +104,9 @@ export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, titl
       <Section title="Gain a card">
         {taking ? (
           <div style={{ display: "grid", gap: 8 }}>
-            <p className={kit.confirm}>{short(faction)} takes {name(type, taking.id)} from {short(taking.owner)}{replacing(taking.id)}?</p>
+            <p className={kit.confirm}>{short(faction)} takes {name(taking.type, taking.id)} from {short(taking.owner)}{replacing(taking.type, taking.id)}?</p>
             <div className={kit.buttons}>
-              <Button kind="primary" disabled={w.pending} onClick={async () => { if (await gain(taking.id, taking.owner)) setTaking(undefined); }}>Take it</Button>
+              <Button kind="primary" disabled={w.pending} onClick={async () => { if (await gain(taking.type, taking.id, taking.owner)) setTaking(undefined); }}>Take it</Button>
               <Button onClick={() => setTaking(undefined)}>Cancel</Button>
             </div>
           </div>
@@ -117,7 +117,7 @@ export function TfCardsSheet({ faction, ctx, close, types = ORDER, discard, titl
         <input className={kit.search} type="search" placeholder={`Find ${TYPE_NAMES[type].one === "ability" ? "an" : "a"} ${TYPE_NAMES[type].one}`} value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Find a card`} />
         <Rows>
           {pool.slice(0, 40).map((c) => (
-            <RowAction key={c.id} verb={c.owner ? "Take" : "Gain"} disabled={w.pending} onClick={() => (c.owner ? setTaking({ id: c.id, owner: c.owner }) : gain(c.id, undefined))}
+            <RowAction key={c.id} verb={c.owner ? "Take" : "Gain"} disabled={w.pending} onClick={() => (c.owner ? setTaking({ type, id: c.id, owner: c.owner }) : gain(type, c.id, undefined))}
               title={c.name} detail={detail(c)} />
           ))}
         </Rows>
