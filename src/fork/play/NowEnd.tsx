@@ -100,7 +100,7 @@ export function LastObjective({ factions, short, w }: Ctx) {
   const [asking, setAsking] = useState(false);
   return (
     <div className={kit.section} role="group" aria-label="No objective left">
-      <p className={kit.sub}>All five stage II objectives should be out by now. With none left, the game ends now and the most points wins.</p>
+      <p className={kit.sub}>All five stage II objectives should be out by now. If none is left to reveal, the game ends once everyone has scored, and the most points wins.</p>
       {asking ? (
         <>
           <p className={kit.confirm}>End the game? {line(short)}.</p>
