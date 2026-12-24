@@ -77,6 +77,8 @@ export function getOppositeHandler(
   gameData: StoredGameData,
   data: GameUpdateData,
 ) {
+  const fork = getForkOpposite(gameData, data); // ktn seam S4: first, as upstream throws on an orphan entry
+  if (fork) return fork;
   switch (data.action) {
     case "ADD_TECH": {
       const removeTechData: RemoveTechData = {
@@ -666,5 +668,5 @@ export function getOppositeHandler(
         event: data.event,
       });
   }
-  return getForkOpposite(gameData, data); // ktn seam S4
+  return undefined;
 }

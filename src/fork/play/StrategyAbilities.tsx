@@ -114,8 +114,12 @@ export function SwapSheet({ by, arbiter, close, ctx }: StrategySwap & { close: (
   const [give, setGive] = useState<Optional<StrategyCardId>>(mine.length === 1 ? mine[0]!.id : undefined);
   const [take, setTake] = useState<Optional<StrategyCardId>>();
   const name = arbiter ? "Imperial Arbiter" : "Quantum Datahub Node";
-  const g = give ? strategyCards[give] : undefined;
-  const t = take ? strategyCards[take] : undefined;
+  // Only while the cards are still theirs to swap: after the same swap from another phone (or Imperial
+  // Arbiter discarded with it), the picks made here would swap the cards back.
+  const law = useAgenda("Imperial Arbiter");
+  const g = mine.find((c) => c.id === give);
+  const t = theirs.find((c) => c.id === take);
+  if (arbiter && !(law?.resolved && law.passed)) return <KitSheet title={`${name} (${short(by)})`} close={close}><p className={kit.sub}>Imperial Arbiter has been used, so there's nothing left to swap here.</p></KitSheet>;
   return (
     <KitSheet title={`${name} (${short(by)})`} close={close}>
       {arbiter ? <p className={kit.sub}>{short(by)} discards Imperial Arbiter to swap one of their strategy cards with another player's.</p>

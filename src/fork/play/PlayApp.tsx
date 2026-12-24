@@ -15,6 +15,7 @@ import { ActionLog, Optional } from "../../util/types/types";
 import styles from "./play.module.scss";
 import { useWrite } from "./useWrite";
 import { useUndoKey } from "./undoKey";
+import { turnMoved, turnShown, type TurnShown } from "../actions/turnStart";
 import NowEdict from "../tfplay/NowEdict"; // Twilight's Fall (tfall)
 import { TfSetupCard, TyrantCard } from "../tfplay/TfTable";
 import { useRegisterTfNames } from "../tfplay/TfThings";
@@ -62,7 +63,11 @@ import { Button, CardTag, Chevron, Chip, Choices, cx, DockContext, kit, pcolor, 
 
 type Tab = "now" | "table" | "map" | "log";
 
-function useSeat(gameId: string) {
+// Puppets of the Blade turns the Firmament into the Obsidian mid-game (Undo turns it back), so a phone
+// follows whichever of the two is in the game. The choice kept on the phone doesn't change.
+const OTHER_SIDE: Partial<Record<FactionId, FactionId>> = { Firmament: "Obsidian", Obsidian: "Firmament" };
+
+function useSeat(gameId: string, factions: Partial<Record<FactionId, Faction>>) {
   const key = `play-seat-${gameId}`;
   const [seat, setSeatState] = useState<Optional<FactionId>>();
   useEffect(() => {
@@ -81,7 +86,8 @@ function useSeat(gameId: string) {
     setSeatState(id);
     try { id ? localStorage.setItem(key, id) : localStorage.removeItem(key); } catch {}
   };
-  return [seat, setSeat] as const;
+  const other = seat && !factions[seat] ? OTHER_SIDE[seat] : undefined;
+  return [other && factions[other] ? other : seat, setSeat] as const;
 }
 
 export default function PlayApp() {
@@ -89,9 +95,13 @@ export default function PlayApp() {
   const factions = useFactions();
   const state = useGameState();
   const log = useActionLog();
-  const [seat, setSeat] = useSeat(gameId);
+  const [seat, setSeat] = useSeat(gameId, factions);
   const [tab, setTab] = useState<Tab>("now");
-  const [sheet, setSheet] = useState<Optional<Sheet>>();
+  const phaseKey = `${state.phase}:${state.round}`;
+  // `phase`: what was on when the sheet was opened. `turn`: it was opened from a turn's own controls (Now) and belongs to that turn only.
+  const [opened, setOpened] = useState<Optional<{ sheet: Sheet; phase: string; turn?: TurnShown }>>();
+  const sheet = opened?.sheet;
+  const setSheet = (s: Optional<Sheet>) => setOpened(s && { sheet: s, phase: phaseKey });
   const [helping, setHelping] = useState<Optional<FactionId>>();
 
   const short = (id: Optional<string>) => (id ? factions[id as FactionId]?.shortname ?? id : "Someone");
@@ -121,15 +131,17 @@ export default function PlayApp() {
   const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }));
   // A sheet that acts in one phase (reveal, vote, pass…) closes when the phase or round ends,
   // so it can't act on a phase that's over; sheets that only show or edit the game stay.
-  const phaseKey = `${state.phase}:${state.round}`;
-  const [sheetPhase, setSheetPhase] = useState(phaseKey);
-  if (sheetPhase !== phaseKey) {
-    setSheetPhase(phaseKey);
-    // Not while this phone's own write is saving: its sheet may be what moved the phase on.
-    if (sheet && !w.pending && !PHASELESS_SHEETS.has(sheet.kind)) {
-      setSheet(undefined);
-      w.setToast({ id: Date.now(), text: "The game moved on to a new phase, so the open sheet was closed." });
-    }
+  // Not while this phone's own write is saving: its sheet may be what moved the phase on. Once it's done, the
+  // sheet closes if the save was refused: tapping it again would save into the new phase.
+  if (opened && opened.phase !== phaseKey && !w.pending && !PHASELESS_SHEETS.has(opened.sheet.kind)) {
+    setSheet(undefined);
+    w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text: "The game moved on to a new phase, so the open sheet was closed." }));
+  }
+  // A sheet of one turn closes when that turn ends, from whichever phone: Pass, Skip or a component
+  // left open would otherwise act on the next player.
+  else if (opened?.turn && !w.pending && turnMoved(opened.turn, state, log)) {
+    setSheet(undefined);
+    w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text: "That turn is over, so the open sheet was closed." }));
   }
   useUndoKey(() => void w.undoNewest(groupKey(newestGroup(log))), log.length > 0); // Ctrl/Cmd+Z, same server check as the Log tab's Undo
   const wide = useMedia(WIDE);
@@ -137,7 +149,7 @@ export default function PlayApp() {
   const [mapBig, setMapBig] = useState(false);
 
   useEffect(() => {
-    if (!w.toast) return;
+    if (!w.toast || w.toast.tone === "error" || w.toast.waiting) return; // an error stays until it's tapped, "Saving" until it is saved
     const t = setTimeout(() => w.setToast(undefined), 6000);
     return () => clearTimeout(t);
   }, [w.toast?.id]);
@@ -157,7 +169,13 @@ export default function PlayApp() {
   const controls = (id: Optional<FactionId>) => !!id && (id === seat || id === helping || table);
   const hide = useOptions().hide;
   const tracks = (s: AppSection) => !hide?.includes(s);
-  const ctx = { factions, short, isFaction, subject, imperial, places, line, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks };
+  const ctx = { factions, short, isFaction, subject, imperial, places, line, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks } satisfies Ctx;
+  // The turn's own controls: what they open and save belongs to the turn on screen. A system's sheet
+  // (attachments) is about the board, so it stays.
+  const inTurn = (turn: TurnShown): Ctx => ({ ...ctx, open: (s) => setOpened({ sheet: s, phase: phaseKey, turn: s.kind === "system" ? undefined : turn }),
+    w: { ...w, write: (events, label, as, seen) => w.write(events, label, as, seen, true) } });
+  const turnCtx = inTurn(turnShown(state, log));
+  const sheetCtx = opened?.turn ? inTurn(opened.turn) : ctx;
   const docked = !!sheet && dockInfo && INFO_SHEETS.has(sheet.kind);
 
   return (
@@ -190,7 +208,7 @@ export default function PlayApp() {
             {phase !== "END" ? <GameEndBanner {...ctx} /> : null}
             {phase === "SETUP" ? <TfSetupCard ctx={ctx} /> : null}
             <CombatBanner ctx={ctx} />
-            {phase === "END" ? <NowEnd {...ctx} /> : phase === "ACTION" ? <NowAction {...ctx} /> : phase === "STRATEGY" ? <NowStrategy {...ctx} /> : phase === "STATUS" ? <NowStatus {...ctx} /> : phase === "AGENDA" ? <NowAgenda {...ctx} /> : phase === "SETUP" ? <NowSetup {...ctx} /> : phase === "EDICT" ? <NowEdict {...ctx} /> : <NotNativeYet phase={phase} gameId={gameId} seat={seat} />}
+            {phase === "END" ? <NowEnd {...ctx} /> : phase === "ACTION" ? <NowAction {...turnCtx} /> : phase === "STRATEGY" ? <NowStrategy {...turnCtx} /> : phase === "STATUS" ? <NowStatus {...ctx} /> : phase === "AGENDA" ? <NowAgenda {...ctx} /> : phase === "SETUP" ? <NowSetup {...ctx} /> : phase === "EDICT" ? <NowEdict {...ctx} /> : <NotNativeYet phase={phase} gameId={gameId} seat={seat} />}
             {phase === "STATUS" ? <PhotoReminder ctx={ctx} /> : null}
             {phase === "ACTION" || phase === "STATUS" || phase === "AGENDA" || phase === "STRATEGY" ? (
               <section className={kit.card} aria-label="Anything else">
@@ -215,9 +233,10 @@ export default function PlayApp() {
       {tab === "log" ? <main className={cx(styles.main, styles.wideLog)}><LogTab {...ctx} log={log} /></main> : null}
 
       {w.toast ? (
-        <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status">
+        <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status" onClick={w.toast.tone === "error" ? () => w.setToast(undefined) : undefined}>
           <span>{w.toast.text}</span>
-          {w.toast.undo ? <button onClick={() => w.undoNewest()} disabled={w.pending}>Undo</button> : null}
+          {w.toast.undo ? <button onClick={(e) => { e.stopPropagation(); w.undoNewest(); }} disabled={w.pending}>Undo</button> : null}
+          {w.toast.tone === "error" ? <button onClick={() => w.setToast(undefined)}>OK</button> : null}
         </div>
       ) : null}
 
@@ -227,7 +246,7 @@ export default function PlayApp() {
         ))}
       </nav>
 
-      {sheet ? <Sheets sheet={sheet} close={() => setSheet(undefined)} {...ctx} setSeat={setSeat} prefs={prefs} setPrefs={setPrefs} wide={wide} /> : null}
+      {sheet ? <Sheets sheet={sheet} close={() => setSheet(undefined)} {...sheetCtx} setSeat={setSeat} prefs={prefs} setPrefs={setPrefs} wide={wide} /> : null}
     </PlayPopouts>
     </div>
     </DockContext.Provider>

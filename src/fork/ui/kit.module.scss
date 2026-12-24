@@ -335,5 +335,6 @@
     span { flex: 1; min-width: 0; }
     button { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 0; background: color-mix(in oklch, var(--bg) 18%, var(--ink)); color: var(--bg); font-weight: 700; cursor: pointer; }
   }
-  .toastError { outline: 3px solid var(--accent); }
+  // Above an open sheet (z-index 20): a save that didn't work must be readable where it was tapped.
+  .toastError { z-index: 25; outline: 3px solid var(--accent); }
 }

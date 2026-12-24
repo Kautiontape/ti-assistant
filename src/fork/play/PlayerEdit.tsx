@@ -74,8 +74,8 @@ export function PlayerEditSheet({ faction: id, close, ctx }: { faction: FactionI
 
   return (
     <KitSheet title={`${s}: change`} close={close}>
-      {/* The sheet stays open for several changes and covers the toast, so the last change and its Undo show here. */}
-      {w.toast ? (
+      {/* The sheet stays open for several changes and covers the toast, so the last change and its Undo show here. An error shows over the sheet. */}
+      {w.toast && w.toast.tone !== "error" ? (
         <div className={kit.banner} role="note" aria-label="Last change">
           <span className={kit.grow}>{w.toast.text}</span>
           {w.toast.undo ? <Button size="small" disabled={w.pending} onClick={() => w.undoNewest()}>Undo</Button> : null}

@@ -5,32 +5,45 @@ import "server-only";
 // instead of applied twice: a second "Start the status phase" would otherwise
 // skip the status phase, and a second Undo would undo one action too many.
 import type { DocumentData, DocumentReference, Transaction } from "firebase-admin/firestore";
-import { getForkHandler } from "../actions/registry";
+import { createIntl } from "react-intl";
+import { buildObjectives } from "../../data/GameData";
+import { getHandler } from "../../util/api/gameLog";
+import { ORPHANS } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
+import { timesScored } from "../actions/scored";
+import { splicePicks, tfCard } from "../actions/splicePicks";
+import { turnMoved, type TurnShown } from "../actions/turnStart";
 
 export type Expect = {
   phase?: Phase; // the phase this write ends or acts in
   round?: number;
   active?: string; // whose turn the phone showed
+  turn?: TurnShown; // the turn this write belongs to, from a sheet or button of that turn
   noAction?: boolean; // the phone showed no action chosen this turn
+  noComponent?: boolean; // PLAY_COMPONENT: the phone showed no component used this turn
   noCombat?: boolean; // START_COMBAT: the phone showed no combat open (one left open from an earlier turn counts)
   openCombat?: boolean; // END_COMBAT: the phone showed a combat still open (maybe left open from an earlier turn)
   newest?: number; // UNDO (and /play's own undos of a resolve): the server time of the entry the phone means to undo
   agendaNum?: number; // RESOLVE_AGENDA: the agenda the phone showed (1 or 2); resolving it in the agenda phase moves on to the next
   unresolved?: AgendaId; // RESOLVE_AGENDA: the phone showed this agenda not resolved yet (Executive Order doesn't move agendaNum)
-  prior?: string | null; // CAST_VOTES / PLAY_RIDER: the faction's vote (or the rider) the phone showed, as eventKey(), null for none
+  prior?: string | null; // CAST_VOTES / PLAY_RIDER / SWAP_MAP_TILES: the faction's vote (the rider, this turn's swap) the phone showed, as eventKey(), null for none
+  noEdict?: boolean; // CHOOSE_EDICT: the phone showed no edict chosen yet for this slot (the tyrant's or Radiant Aur's)
+  scored?: number; // SCORE_OBJECTIVE / UNSCORE_OBJECTIVE: how often the phone showed it scored (timesScored)
+  picks?: number; // a splice pick: how many had been taken when the phone showed whose pick it is
+  holders?: Record<string, string>; // SWAP_STRATEGY_CARDS: who the phone showed holding each of the two cards
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
 };
 
 export class ForkConflict extends Error {}
 
-// The fork's undo-style actions delete the entry they take back. With that
-// entry already gone (a second phone sent the same undo), the handler's
-// validate() is false, which upstream's route retries and then answers with a
-// bare 500, like a busy save. Refusing here gives the phone a 409 that says
-// why. validate() stays as the backstop.
-const UNDOES = new Set<string>(["UNRESOLVE_AGENDA", "UNREVEAL_SUB_AGENDA", "UNSTART_COMBAT", "UNEND_COMBAT"]);
+// An undo-style action deletes the entry it takes back (ORPHANS in registry.ts). With that entry gone, the save
+// would log the undo itself, and Undo couldn't get past that. Not "Back to the game": a game must always reopen.
+const nothingLeft = (gameData: StoredGameData, data: GameUpdateData) => {
+  if (!ORPHANS.has(data.action) || data.action === "CONTINUE_GAME") return false;
+  const handler = getHandler(gameData, data);
+  return !!handler && !hasTarget(handler);
+};
 
 // Open means the newest START_COMBAT/END_COMBAT is a start: the screen's rule (combats()/openCombat() in
 // src/fork/play/logic.ts), so an extra END or a combat left open across End turn reads the same here.
@@ -46,28 +59,77 @@ async function combatOpen(t: Transaction, gameRef: DocumentReference<DocumentDat
   return last?.data.action === "START_COMBAT";
 }
 
+// The same point scored, or taken back, from two phones. Upstream logs both, so one Undo removes the point and
+// leaves it logged; a second "take back" removes the last scorer's point, whoever that is; and a giver's one
+// Support for the Throne (`key`) counts twice. A phone says how often it showed the point scored; upstream's
+// pages don't, and theirs move a Support by scoring it before they take it back.
+function scoredAlready(gameData: StoredGameData, data: ScoreObjectiveData | UnscoreObjectiveData, shown?: number): string | undefined {
+  const { faction, objective: id, key } = data.event;
+  const o = buildObjectives(gameData, createIntl({ locale: "en" }))[id];
+  const times = timesScored(o, data.event);
+  if (data.action === "UNSCORE_OBJECTIVE" ? !times : times && (key || !o?.repeatable)) return times ? `${faction} has already scored ${id}` : `${faction} doesn't have ${id} any more`;
+  if (shown === undefined) return undefined;
+  if (times !== shown) return `${faction}'s ${id} was just changed on another phone`;
+  const holder = key && data.action === "SCORE_OBJECTIVE" ? o?.keyedScorers?.[key]?.[0] : undefined;
+  return holder ? `${key}'s ${id} is already with ${holder}` : undefined;
+}
+
 export async function forkGuard(t: Transaction, gameRef: DocumentReference<DocumentData>, gameData: StoredGameData, data: GameUpdateData) {
-  if (UNDOES.has(data.action)) {
-    const handler = getForkHandler(gameData, data);
-    if (handler && !hasTarget(handler)) throw new ForkConflict("there's nothing left to undo");
-  }
+  if (nothingLeft(gameData, data)) throw new ForkConflict("there's nothing left to take back");
+  // A save for a faction that isn't in the game (the Firmament once it is the Obsidian, from a phone that
+  // hasn't followed) would create it: a player with points and no technologies breaks every phone.
+  // Ending a combat only logs it, and one the Firmament started must still end.
+  const who = (data as { event?: { faction?: unknown } }).event?.faction;
+  if (typeof who === "string" && who !== "None" && data.action !== "SELECT_FACTION" && data.action as string !== "END_COMBAT" && !gameData.factions[who as FactionId]) throw new ForkConflict(`${who} isn't in this game any more`);
+  // Ending a game that is over would store "END" as the phase to go back to.
+  const over = gameData.state.phase === "END";
+  if (data.action === "END_GAME" && over) throw new ForkConflict("the game is already over");
+  if (data.action === "CONTINUE_GAME" && !over) throw new ForkConflict("the game is already going on again");
   const ex = (data as { expect?: Expect }).expect;
+  const already = data.action === "SCORE_OBJECTIVE" || data.action === "UNSCORE_OBJECTIVE" ? scoredAlready(gameData, data, ex?.scored) : undefined;
+  if (already) throw new ForkConflict(already);
+  // The same Twilight's Fall card from two phones: a second take skips the next player's pick, a second
+  // turn-up fills another card's place.
+  if (data.action === "GAIN_TF_CARD" && tfCard(data.event, gameData).owner === data.event.faction) throw new ForkConflict(`${data.event.faction} already has ${tfCard(data.event).id}`);
+  if (data.action === "REVEAL_TF_CARD" && ((gameData.actionLog ?? []) as ActionLogEntry<GameUpdateData>[]).some((e) => e.data.action === "REVEAL_TF_CARD" && tfCard(e.data.event).id === tfCard(data.event).id)) throw new ForkConflict(`${tfCard(data.event).id} is already face up`);
   if (!ex) return;
   const s = gameData.state;
   const turn: ActionLogEntry<GameUpdateData>[] = gameData.actionLog ?? []; // this turn's entries, newest first
-  if (ex.phase && s.phase !== ex.phase) throw new ForkConflict(`the game is in ${s.phase}, not ${ex.phase}`);
-  if (ex.round !== undefined && s.round !== ex.round) throw new ForkConflict(`the game is in round ${s.round}, not ${ex.round}`);
-  if (ex.active && s.activeplayer !== ex.active) throw new ForkConflict(ex.card ? `the turn has moved on: ${s.activeplayer} is up, not ${ex.active} with ${ex.card}` : `${s.activeplayer} is up, not ${ex.active}`);
+  if (ex.turn && turnMoved(ex.turn, s, turn)) throw new ForkConflict("that turn is over");
+  // The phone shows these words after "The game changed first": the screen's words, no ids or phase codes.
+  if (ex.phase && s.phase !== ex.phase) throw new ForkConflict(`the ${s.phase === "END" ? "game is over" : `${s.phase.toLowerCase()} phase is on now`}`);
+  if (ex.round !== undefined && s.round !== ex.round) throw new ForkConflict(`round ${s.round} is on now`);
+  if (ex.active && s.activeplayer !== ex.active) throw new ForkConflict(`${s.activeplayer && s.activeplayer !== "None" ? `${s.activeplayer} is up now` : "nobody is up now"}${ex.card ? `, so ${ex.card} is over` : ""}`);
   if (ex.card !== undefined) {
     // The same player can be up again (everyone else passed): the card must still be this turn's.
     const card = turn.find((e) => e.data.action === "SELECT_ACTION")?.data as { event?: { action?: string } } | undefined;
-    if (card?.event?.action !== ex.card) throw new ForkConflict(`the turn has moved on: ${ex.card} is no longer the card in play`);
+    if (card?.event?.action !== ex.card) throw new ForkConflict(`${ex.card} is over`);
   }
+  const moved = Object.entries(ex.holders ?? {}).find(([id, who]) => (gameData.strategycards?.[id as StrategyCardId]?.faction ?? "None") !== who)?.[0];
+  if (moved) throw new ForkConflict(`${moved} has already changed hands`);
   if (ex.noAction && turn.some((e) => e.data.action === "SELECT_ACTION")) throw new ForkConflict("this turn's action is already chosen");
+  const used = ex.noComponent && (turn.find((e) => e.data.action === "PLAY_COMPONENT")?.data as { event?: { name?: string } } | undefined)?.event?.name;
+  if (used) throw new ForkConflict(`${used} was already used this turn`);
   if (ex.noCombat && (await combatOpen(t, gameRef, turn))) throw new ForkConflict("a combat is already open");
   if (ex.openCombat && !(await combatOpen(t, gameRef, turn))) throw new ForkConflict("no combat is open");
-  if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`the game is on agenda ${s.agendaNum}, not ${ex.agendaNum}`);
+  if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`agenda ${s.agendaNum} is on now`);
   if (ex.unresolved && gameData.agendas?.[ex.unresolved]?.resolved) throw new ForkConflict(`${ex.unresolved} is already resolved`);
+  if (ex.noEdict && data.action === "CHOOSE_EDICT") {
+    // Choosing an edict ends a "turn", so the tyrant's isn't in this one: look back to the start of the phase.
+    const entries = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").where("data.action", "in", ["ADVANCE_PHASE", "CHOOSE_EDICT"]).limit(5));
+    for (const { data: d } of entries.docs.map((x) => x.data() as ActionLogEntry<GameUpdateData>)) {
+      if (d.action !== "CHOOSE_EDICT") break;
+      if (!!d.event.tyrant === !!data.event.tyrant) throw new ForkConflict(`${d.event.edictId} is already chosen`);
+    }
+  }
+  if (ex.picks !== undefined) {
+    const picks = splicePicks(turn, data);
+    if (picks !== undefined && picks !== ex.picks) throw new ForkConflict("someone just took a card in the splice, so the next player is up");
+  }
+  if (ex.prior !== undefined && data.action === "SWAP_MAP_TILES") {
+    const now = turn.find((e) => e.data.action === "SWAP_MAP_TILES");
+    if ((now ? eventKey((now.data as { event?: unknown }).event) : null) !== ex.prior) throw new ForkConflict("the map was just changed on another phone");
+  }
   if (ex.prior !== undefined && (data.action === "CAST_VOTES" || data.action === "PLAY_RIDER")) {
     // Two phones writing the same faction's vote (or the same rider): the one that didn't see the other's is refused.
     const vote = data.action === "CAST_VOTES";
