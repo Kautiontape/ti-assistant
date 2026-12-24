@@ -80,7 +80,11 @@ export default function RestorePage({ gameId }: { gameId: string }) {
     try {
       const r = await fetch(`/api/fork/restore/${gameId}`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ cancel: true, by: by.trim() || "someone" }), signal: AbortSignal.timeout(30_000) });
       const body = await r.json().catch(() => ({}));
-      if (r.ok) { setCancelled(true); setDone(undefined); } else setNotCancelled(typeof body.error === "string" ? body.error : "The restore wasn't cancelled. Try again.");
+      if (r.ok) {
+        setCancelled(true);
+        setDone(undefined);
+        setInfo((i) => (i?.game ? { ...i, game: { ...i.game, restoring: undefined } } : i)); // the list can take 10 s to answer when the bucket is down
+      } else setNotCancelled(typeof body.error === "string" ? body.error : "The restore wasn't cancelled. Try again.");
       await load();
     } catch {
       setNotCancelled("No answer from the server. Try again.");
@@ -103,7 +107,7 @@ export default function RestorePage({ gameId }: { gameId: string }) {
     : !info.storage ? "This server keeps no copies, so there is nothing to restore from."
     : !info.bucket ? `The copies can't be reached right now.${info.copies.lastOkAt ? ` The last copy was made at ${when(info.copies.lastOkAt)} (${ago(info.copies.lastOkAt)}).` : ""}`
     : !moments.length ? "There are no copies of this game yet. One is made after every change."
-    : `The newest copy is from ${when(moments[0]!.at)} (${ago(moments[0]!.at)}).${info.behind ? " The newest change isn't copied yet: it will be in a few seconds." : ""}`;
+    : `The newest copy is from ${when(moments[0]!.at)} (${ago(moments[0]!.at)}).${info.behind ? " The newest change isn't copied yet: it will be in a few seconds, or, if it was a name, a colour or a setting, with the next change in the game." : ""}`;
 
   return (
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}><main className={styles.main}>
