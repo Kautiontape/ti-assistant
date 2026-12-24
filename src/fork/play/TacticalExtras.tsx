@@ -4,13 +4,14 @@
 // Muaat's hero, Adjudicator Ba'al (a system becomes a supernova); and Become a
 // Martyr for a player who lost a home planet.
 import { useState } from "react";
-import { useCurrentTurn, useLeaders, useOptions, usePlanets, useSystems, useTechs } from "../../context/dataHooks";
+import { useCurrentTurn, useLeaders, useOptions, usePlanets, useRelics, useSystems, useTechs } from "../../context/dataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { getAdjudicatorBaalSystem, getClaimedPlanets, getResearchedTechs, getScoredObjectives } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { hasTech } from "../../util/api/techs";
 import { getMapString } from "../../util/options";
 import { Optional } from "../../util/types/types";
+import { secretsAtLimit, secretsWarning } from "./logic";
 import type { Ctx } from "./ui";
 import { Button, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
 
@@ -135,7 +136,9 @@ const MARTYR = "Become a Martyr";
 function useMartyrs(actor: FactionId, ctx: Ctx) {
   const currentTurn = useCurrentTurn();
   const planets = usePlanets();
-  const martyr = useObjectives()[MARTYR];
+  const objectives = useObjectives();
+  const relics = useRelics();
+  const martyr = objectives[MARTYR];
   if (!martyr || !ctx.tracks("OBJECTIVES")) return [];
   const losers = new Set<FactionId>();
   for (const c of getClaimedPlanets(currentTurn, actor)) {
@@ -144,7 +147,9 @@ function useMartyrs(actor: FactionId, ctx: Ctx) {
   }
   const taken = (martyr.scorers ?? []).length > 0;
   return [...losers].map((id) => ({ id, scored: getScoredObjectives(currentTurn, id).includes(MARTYR) }))
-    .filter((m) => m.scored || !taken);
+    .filter((m) => m.scored || !taken)
+    // A fourth secret: a warning, not a block, as on the other ways to score one.
+    .map((m) => ({ ...m, full: m.scored ? undefined : secretsAtLimit(objectives, relics, m.id), warning: m.scored ? undefined : secretsWarning(objectives, relics, m.id, ctx.short(m.id)) }));
 }
 
 function martyrWrite(id: FactionId, scored: boolean, ctx: Ctx) {
@@ -158,9 +163,9 @@ export function MartyrRows({ actor, ctx }: { actor: FactionId; ctx: Ctx }) {
   const martyrs = useMartyrs(actor, ctx);
   return (
     <>
-      {martyrs.map(({ id, scored }) => (
+      {martyrs.map(({ id, scored, full }) => (
         <RowAction key={id} verb={scored ? "Take back" : "Score"} disabled={ctx.w.pending} title={`${ctx.short(id)}: ${MARTYR}`}
-          detail={scored ? "Scored this turn" : "Lost a planet in their home system"} onClick={() => martyrWrite(id, scored, ctx)} />
+          detail={scored ? "Scored this turn" : full ? `Has ${full.scored} secrets already, the most a player can score` : "Lost a planet in their home system"} onClick={() => martyrWrite(id, scored, ctx)} />
       ))}
     </>
   );
@@ -175,6 +180,7 @@ export function MartyrCard({ actor, active, ctx }: { actor: FactionId; active: F
       <p className={kit.eyebrow}><span>{ctx.short(actor)} took a planet in a home system</span></p>
       <h2 className={kit.title}>{MARTYR}?</h2>
       <p className={kit.sub}>{me.scored ? "You scored this secret this turn." : "If it's in your hand, score this secret now."}</p>
+      {me.warning ? <p className={kit.sub} role="note">{me.warning}</p> : null}
       <div className={kit.buttons}>
         <Button kind={me.scored ? undefined : "primary"} disabled={ctx.w.pending} onClick={() => martyrWrite(me.id, me.scored, ctx)}>{me.scored ? "Take back" : "Score"}</Button>
       </div>

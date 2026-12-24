@@ -5,7 +5,7 @@
 // unpass, and the extras recorded when passing.
 import { useState } from "react";
 import { reaches } from "../actions/target";
-import { useActionCard, useActionLog, useCurrentTurn, useLeader, usePlanets, useStrategyCards } from "../../context/dataHooks";
+import { useActionCard, useActionLog, useCurrentTurn, useLeader, usePlanets, useRelics, useStrategyCards } from "../../context/dataHooks";
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useNewSpeaker } from "../../context/actionLogDataHooks";
@@ -14,6 +14,7 @@ import { usePassedFactionIds } from "../../context/factionDataHooks";
 import { Events } from "../../util/api/events";
 import { Optional } from "../../util/types/types";
 import { useOpenCombat } from "./Combat";
+import { secretsWarning } from "./logic";
 import type { Ctx } from "./ui";
 import { SecondariesCard } from "./NowCards";
 import { useSpliceGuard } from "../tfplay/NowSplice";
@@ -151,6 +152,7 @@ export function PassSheet({ faction: id, close, ctx }: { faction: FactionId; clo
   const pe = objectives["Prove Endurance"];
   const last = all.length - 1 === passed.filter((p) => p !== id).length;
   const canProve = ctx.tracks("OBJECTIVES") && !!pe && last && !(pe.scorers ?? []).includes(id) && !(pe.type === "SECRET" && (pe.scorers ?? []).length > 0);
+  const full = secretsWarning(objectives, useRelics(), id, short(id));
   // Faunus: when passing, take a non-home, non-legendary planet with no attachments (Faunus.tsx).
   const hasFaunus = ctx.tracks("PLANETS") && planets["Faunus"]?.owner === id;
   const faunusTargets = hasFaunus ? Object.values(planets).filter((p): p is Planet => !!p && !p.home && !p.attributes.includes("legendary") && !(p.attachments ?? []).length && p.owner !== id)
@@ -171,6 +173,7 @@ export function PassSheet({ faction: id, close, ctx }: { faction: FactionId; clo
     <KitSheet title="Pass for the round?" close={close}>
       <p className={kit.confirm}>{short(id)} passes and takes no more turns this round.</p>
       {canProve ? <Switch label="Score Prove Endurance" detail="They're the last player to pass" checked={prove} onChange={setProve} /> : null}
+      {canProve && pe?.type === "SECRET" && full ? <p className={kit.sub} role="note">{full}</p> : null}
       {hasFaunus ? (
         <div className={kit.section}>
           <p className={kit.sub}>Faunus: exhaust it to take control of a non-home, non-legendary planet with no units and no attachments.</p>
