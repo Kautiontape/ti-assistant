@@ -6,10 +6,16 @@ import type { ActionLog, Optional } from "../../util/types/types";
 export function splicePicks(turn: ActionLog, data: GameUpdateData): Optional<number> {
   const up = turn.flatMap((e) => (e.data.action === "REVEAL_TF_CARD" ? [e.data.event] : []));
   if (!up.length) return undefined;
-  const id = (c: object) => { const { type, ability, genome, paradigm, upgrade } = c as Record<string, string>; return `${type}:${ability ?? genome ?? paradigm ?? upgrade}`; };
   const king = data.action === "ADD_TECH" && /^(Antimatter|Wavelength) /.test(data.event.tech);
-  const card = data.action === "GAIN_TF_CARD" && up.some((c) => id(c) === id(data.event));
+  const card = data.action === "GAIN_TF_CARD" && up.some((c) => tfCard(c).id === tfCard(data.event).id);
   if (!king && !card) return undefined;
   const type = data.action === "GAIN_TF_CARD" ? data.event.type : up[0]!.type;
   return turn.filter((e) => (e.data.action === "GAIN_TF_CARD" && e.data.event.type === type) || e.data.action === "ADD_TECH").length;
+}
+
+// The card a Twilight's Fall event names, and who has it. Ids don't repeat across the four kinds.
+export function tfCard(event: object, gameData?: StoredGameData): { id: string; owner?: FactionId } {
+  const { ability, genome, paradigm, upgrade } = event as Record<string, Optional<string>>;
+  const [id, cards] = ability ? [ability, gameData?.abilities] : genome ? [genome, gameData?.genomes] : paradigm ? [paradigm, gameData?.paradigms] : [upgrade ?? "", gameData?.upgrades];
+  return { id, owner: (cards as Optional<Record<string, { owner?: FactionId }>>)?.[id]?.owner };
 }

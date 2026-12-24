@@ -12,7 +12,7 @@ import { ORPHANS } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
 import { timesScored } from "../actions/scored";
-import { splicePicks } from "../actions/splicePicks";
+import { splicePicks, tfCard } from "../actions/splicePicks";
 import { turnMoved, type TurnShown } from "../actions/turnStart";
 
 export type Expect = {
@@ -88,6 +88,10 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   const ex = (data as { expect?: Expect }).expect;
   const already = data.action === "SCORE_OBJECTIVE" || data.action === "UNSCORE_OBJECTIVE" ? scoredAlready(gameData, data, ex?.scored) : undefined;
   if (already) throw new ForkConflict(already);
+  // The same Twilight's Fall card from two phones: a second take skips the next player's pick, a second
+  // turn-up fills another card's place.
+  if (data.action === "GAIN_TF_CARD" && tfCard(data.event, gameData).owner === data.event.faction) throw new ForkConflict(`${data.event.faction} already has ${tfCard(data.event).id}`);
+  if (data.action === "REVEAL_TF_CARD" && ((gameData.actionLog ?? []) as ActionLogEntry<GameUpdateData>[]).some((e) => e.data.action === "REVEAL_TF_CARD" && tfCard(e.data.event).id === tfCard(data.event).id)) throw new ForkConflict(`${tfCard(data.event).id} is already face up`);
   if (!ex) return;
   const s = gameData.state;
   const turn: ActionLogEntry<GameUpdateData>[] = gameData.actionLog ?? []; // this turn's entries, newest first
