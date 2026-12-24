@@ -275,7 +275,8 @@ export default function PlayApp() {
         ))}
       </nav>
 
-      {sheet ? <Sheets sheet={sheet} close={() => setSheet(undefined)} {...sheetCtx} setSeat={setSeat} prefs={prefs} setPrefs={setPrefs} wide={wide} /> : null}
+      {/* A sheet closes when its save is answered: by then the player may have opened another one, which stays. */}
+      {sheet ? <Sheets sheet={sheet} close={() => setOpened((o) => (o?.sheet === sheet ? undefined : o))} {...sheetCtx} setSeat={setSeat} prefs={prefs} setPrefs={setPrefs} wide={wide} /> : null}
     </PlayPopouts>
     </div>
     </DockContext.Provider>

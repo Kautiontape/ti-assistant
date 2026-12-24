@@ -51,7 +51,7 @@ export function ObjectivesSheet({ close, ctx }: { close: () => void; ctx: Ctx })
   const o = open ? objectives[open] : undefined;
 
   let body: React.ReactNode;
-  if (o) body = <ObjectiveScorers o={o} ids={ids} ctx={ctx} back={() => setOpen(undefined)} />;
+  if (o) body = <ObjectiveScorers o={o} ids={ids} ctx={ctx} back={() => setOpen((now) => (now === open ? undefined : now))} />; // Hide goes back once it's saved: by then another one may be open
   else if (revealing) body = <Reveal stage={tab as "STAGE ONE" | "STAGE TWO" | "SECRET"} all={all} ctx={ctx} back={() => setRevealing(false)} />;
   else if (tab === "SECRET" && player) body = <Secrets who={player} all={all} ctx={ctx} back={() => setPlayer(undefined)} />;
   else if (tab === "SECRET") {
