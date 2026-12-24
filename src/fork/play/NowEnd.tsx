@@ -41,10 +41,11 @@ export function useReachedTarget(factions: Ctx["factions"]) {
   // and status phases, else in speaker order (endTieBreak, as upstream).
   const rule = endTieBreak(useGameState().phase);
   const order = useCompleteOrderedFactionIds(rule);
-  const { reached: sides, tied } = gameResult({ variant, points: vps, partners, target, secondary, order });
+  const result = gameResult({ variant, points: vps, partners, target, secondary, order });
   const points = (id: FactionId) => vps[id] ?? 0;
   const total = (side: readonly FactionId[]) => sideTotal(side, vps);
-  return { target, secondary, alliance, sides, tied, points, total, rule };
+  const line = (name: (id: FactionId) => string) => resultLine(result, { variant, points: vps, rule, name });
+  return { target, secondary, alliance, sides: result.reached, tied: result.tied, points, total, rule, line };
 }
 
 export function GameEndBanner(ctx: Ctx) {
@@ -87,6 +88,29 @@ export function GameEndBanner(ctx: Ctx) {
         </>
       ) : <Button kind="primary" size="tall" block disabled={w.pending} onClick={() => setAsking(true)}>End the game</Button>}
     </section>
+  );
+}
+
+// From round 9 all five stage II objectives are out. When the speaker has none left
+// to reveal, the game ends and the most points wins (rule 61.15). The app doesn't
+// track the deck, so it says when and leaves the call to the table.
+export const LAST_REVEAL_ROUND = 8;
+export function LastObjective({ factions, short, w }: Ctx) {
+  const { line } = useReachedTarget(factions);
+  const [asking, setAsking] = useState(false);
+  return (
+    <div className={kit.section} role="group" aria-label="No objective left">
+      <p className={kit.sub}>All five stage II objectives should be out by now. With none left, the game ends now and the most points wins.</p>
+      {asking ? (
+        <>
+          <p className={kit.confirm}>End the game? {line(short)}.</p>
+          <div className={kit.buttons}>
+            <Button kind="primary" disabled={w.pending} onClick={() => w.write([Events.EndGameEvent()], "The game ended")}>End the game</Button>
+            <Button onClick={() => setAsking(false)}>Keep playing</Button>
+          </div>
+        </>
+      ) : <Button block disabled={w.pending} onClick={() => setAsking(true)}>End the game</Button>}
+    </div>
   );
 }
 

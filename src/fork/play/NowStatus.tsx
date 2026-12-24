@@ -15,6 +15,7 @@ import {
   scoredThisPhase, secretsWarning, SFTT, throneHolder,
 } from "./logic";
 import styles from "./play.module.scss";
+import { LAST_REVEAL_ROUND, LastObjective } from "./NowEnd";
 import { StatusAbilities } from "./StatusAbilities";
 import { TurnClock } from "./turnClock";
 import { HelpBanner, type Ctx, type Sheet } from "./ui";
@@ -122,6 +123,7 @@ export default function NowStatus(ctx: Ctx) {
             <Button size="small" forOther={speaker !== seat} disabled={w.pending} onClick={() => open({ kind: "reveal", as: speaker })}>{speaker === seat ? "Reveal" : `Reveal for ${short(speaker)}`}</Button>
           </div>
         )}
+        {!hideObjectives && !revealed.length && round > LAST_REVEAL_ROUND ? <LastObjective {...ctx} /> : null}
         <More title="The steps of the phase">
           {/* Upstream's numbered steps, in its order; the first two are tracked above, the rest happen on the board. */}
           <ol className={kit.sub} style={{ margin: 0, paddingLeft: 22, display: "grid", gap: 4 }}>
