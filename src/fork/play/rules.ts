@@ -50,12 +50,16 @@ export function sideTotal(side: readonly string[], points: Record<string, number
   return side.reduce((n, id) => n + (points[id] ?? 0), 0);
 }
 
-// Sides with the most points first; a tie goes to the side whose earliest
-// member comes first in `order` (initiative or speaker order, see endTieBreak).
+// The sides that reached the target, the winner first. Players score one at a
+// time in initiative order, and the first to reach the target wins (rules 81.1
+// and 98.7), so between two players only `order` counts (initiative or speaker
+// order, see endTieBreak), not who ended up with more. Between two alliances the
+// most points go first, and a tie goes to the side whose earliest member comes first.
 export function rankSides<T extends string>(sides: T[][], points: Record<string, number>, order: readonly string[]): T[][] {
   const at = (id: string) => (order.indexOf(id) < 0 ? Infinity : order.indexOf(id));
   const first = (side: readonly string[]) => Math.min(...side.map(at));
-  return [...sides].sort((a, b) => sideTotal(b, points) - sideTotal(a, points) || first(a) - first(b));
+  const more = (a: T[], b: T[]) => (a.length === 1 && b.length === 1 ? 0 : sideTotal(b, points) - sideTotal(a, points));
+  return [...sides].sort((a, b) => more(a, b) || first(a) - first(b));
 }
 
 // The final standings as sides, from upstream's points order (players sorted by
@@ -77,12 +81,12 @@ export function sidesInOrder<T extends string>(order: readonly T[], partners: Pa
   return sides;
 }
 
-// The winner at game over: the first side in the final standings (sidesInOrder)
-// that met the end condition (reachedGroups), so a side ranked high on points
-// that never met it (alliance-separate with a partner below the secondary
-// target) doesn't win. If none met it, as when the game was ended by hand
-// early, the first side. `tied` are the later sides from the same pool on the
-// same points, which lost on the tie-break.
+// The winner at game over: the first of `sides` that met the end condition
+// (reachedGroups), so a side ranked high on points that never met it
+// (alliance-separate with a partner below the secondary target) doesn't win. If
+// none met it, as when the game was ended by hand early, the first side. `tied`
+// are the later sides from the same pool that lost on the tie-break: those on
+// the same points, and any other player who also reached the target.
 export function pickWinner<T extends string>(sides: T[][], reached: readonly (readonly string[])[], points: Record<string, number>): { winner: T[]; tied: T[][] } {
   const key = (side: readonly string[]) => [...side].sort().join("\u0000");
   const met = new Set(reached.map(key));
@@ -91,7 +95,83 @@ export function pickWinner<T extends string>(sides: T[][], reached: readonly (re
   const winner = pool[0];
   if (!winner) return { winner: [], tied: [] };
   const top = sideTotal(winner, points);
-  return { winner, tied: pool.slice(1).filter((s) => sideTotal(s, points) === top) };
+  const players = qualifying.length > 0 && winner.length === 1;
+  return { winner, tied: pool.slice(1).filter((s) => players || sideTotal(s, points) === top) };
+}
+
+// Who wins, for the end banner, the game-over screen and Discord alike. `order`
+// is every player in initiative or speaker order (endTieBreak). `reached` are the
+// sides that met the end condition, the first in `order` first; with none, the
+// winner is the side with the most points. With several, the winner is the one
+// that got there first, which the points alone don't say: `said` is what the
+// table confirmed when it ended the game (END_GAME's event, from NowEnd.tsx), and
+// without it nobody is named (`how` is "open"). "alone": only that side was there
+// when the game ended, so nobody was asked.
+export type SaidWinner = { winner: string; by: "order" | "table" | "alone" };
+export type EndRules<T extends string> = {
+  variant?: string;
+  points: Record<string, number>;
+  partners: Record<string, string | undefined>;
+  target: number;
+  secondary: number;
+  order: readonly T[];
+  said?: Partial<SaidWinner>;
+};
+export type GameResult<T extends string> = { reached: T[][]; winner: T[]; tied: T[][]; how: "order" | "first" | "alone" | "open"; target: number };
+export function gameResult<T extends string>({ variant, points, partners, target, secondary, order, said }: EndRules<T>): GameResult<T> {
+  const alliance = variant === "alliance-combined" || variant === "alliance-separate";
+  const reached = rankSides(reachedGroups(variant, points, partners, target, secondary) as T[][], points, order);
+  if (reached.length > 1) {
+    const first = reached.find((s) => (s as string[]).includes(said?.winner ?? ""));
+    const others = reached.filter((s) => s !== first);
+    if (!first) return { reached, winner: [], tied: reached, how: "open", target };
+    return said?.by === "order" ? { reached, ...pickWinner([first, ...others], reached, points), how: "order", target } : { reached, winner: first, tied: others, how: said?.by === "alone" ? "alone" : "first", target };
+  }
+  // Ended early: most points first, ties in `order` (the sort is stable).
+  const sides = sidesInOrder(order, partners as Partial<Record<T, T | undefined>>, alliance).sort((a, b) => sideTotal(b, points) - sideTotal(a, points));
+  return { reached, ...pickWinner(reached.length ? reached : sides, reached, points), how: "order", target };
+}
+
+// Whether `order` settles who wins between several sides at the target: only when
+// they all got there in this status phase, where players score one at a time in
+// initiative order. If the table played on after someone reached it, or a point
+// has its own moment (Imperial, Support for the Throne, a secret of another phase
+// entered late, one added by hand), the app can't tell who was first and has to
+// ask. So too for alliances, where it takes both partners. `log` is newest first.
+const scoredInOrder = (o: Objective) => o.type === "STAGE ONE" || o.type === "STAGE TWO" || (o.type === "SECRET" && (o.phase ?? "STATUS") === "STATUS");
+export function settledByOrder({ variant, points, partners, target, secondary }: Omit<EndRules<string>, "order" | "said">, phase: string, log: readonly { data: GameUpdateData }[], objectives: Partial<Record<ObjectiveId, Objective>>): boolean {
+  if (phase !== "STATUS" || variant === "alliance-combined" || variant === "alliance-separate") return false;
+  // The points each player had when the phase began.
+  const before = { ...points };
+  const add = (id: string, n: number) => { before[id] = (before[id] ?? 0) + n; };
+  for (const { data: d } of log) {
+    if (d.action === "ADVANCE_PHASE") break;
+    if (d.action === "MANUAL_VP_UPDATE") add(d.event.faction, Math.max(0, -d.event.vps));
+    if (d.action !== "SCORE_OBJECTIVE" && d.action !== "UNSCORE_OBJECTIVE") continue;
+    const o = objectives[d.event.objective];
+    if (d.action === "UNSCORE_OBJECTIVE") add(d.event.faction, o?.points ?? 0);
+    else if (o && scoredInOrder(o)) add(d.event.faction, -o.points);
+  }
+  return reachedGroups(variant, before, partners, target, secondary).length === 0;
+}
+
+// The result in one line, for the game-over screen and Discord.
+export function resultLine<T extends string>({ winner, tied, how, target }: GameResult<T>, { variant, points, rule, name }: { variant?: string; points: Record<string, number>; rule: "INITIATIVE" | "SPEAKER"; name: (id: T) => string }): string {
+  const total = (side: readonly T[]) => sideTotal(side, points);
+  const names = (side: readonly T[]) => side.map(name).join(" and ");
+  const withTotals = (sides: T[][]) => sides.map((s) => `${names(s)} (${total(s)})`).join(" and ");
+  if (how === "open") return `${withTotals(tied)} ${tied.length === 2 ? "both" : "all"} reached ${target} points`;
+  const top = total(winner);
+  if (!winner.length || top <= 0) return "No points scored";
+  const onTie = `on ${rule === "INITIATIVE" ? "initiative" : "speaker order"}`;
+  const won = winner.length === 2 && variant === "alliance-combined" ? `${names(winner)} win with ${top} points together`
+    : winner.length === 2 && variant === "alliance-separate" ? `${names(winner)} win with ${winner.map((id) => points[id] ?? 0).join(" and ")} points`
+      : `${names(winner)} wins with ${top} points`;
+  if (how === "first") return `${won}, the first to reach ${target}, ahead of ${withTotals(tied)}`;
+  if (!tied.length || how === "alone") return won;
+  if (winner.length === 2) return `${won}, ahead of ${tied.map(names).join(" and of ")} ${onTie}`;
+  if (tied.every((s) => total(s) === top)) return `${names(winner)} wins ${onTie}, tied with ${tied.map(names).join(" and ")} on ${top} points`;
+  return `${won} ${onTie}, ahead of ${withTotals(tied)}`;
 }
 
 // The score race in an alliance game (play-test row 75): partners as one team,

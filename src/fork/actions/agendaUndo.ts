@@ -1,4 +1,4 @@
-import { RepealAgendaHandler } from "../../util/model/resolveAgenda";
+import { RepealAgendaHandler, withoutRiders } from "../../util/model/resolveAgenda";
 import { hasTarget } from "./target";
 
 // Undo of a resolved agenda, where upstream's UNDO misses things. Upstream's
@@ -45,7 +45,8 @@ export class UnrevealSubAgendaHandler implements Handler {
   }
   getUpdates(): Record<string, any> {
     const { subAgenda, target } = this.data.event;
-    const updates = new RepealAgendaHandler(this.gameData, { action: "REPEAL_AGENDA", event: { agenda: subAgenda, target, repealedBy: "UNDO" } }).getUpdates();
+    // Undoing the resolve took the riders' points back too, once, as resolving gave them (seam S14).
+    const updates = new RepealAgendaHandler(withoutRiders(this.gameData), { action: "REPEAL_AGENDA", event: { agenda: subAgenda, target, repealedBy: "UNDO" } }).getUpdates();
     // Undoing Covert Legislation's resolve already stepped the agenda number back.
     delete updates["state.agendaNum"];
     return updates;

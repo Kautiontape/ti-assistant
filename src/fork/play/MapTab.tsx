@@ -10,7 +10,7 @@ import { useActiveFactionId } from "../../context/gameDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { getSelectedActionFromLog } from "../../util/api/data";
 import { Events } from "../../util/api/events";
-import { getWormholeNexusSystemNumber } from "../../util/map";
+import { getFactionSystemNumber, getWormholeNexusSystemNumber } from "../../util/map";
 import { getMapString } from "../../util/options";
 import { applyAllPlanetAttachments, fracturePlanetsOwned } from "../../util/planets";
 import { Optional } from "../../util/types/types";
@@ -18,6 +18,7 @@ import { attachableTo, claimablePlanets, planetsInSystem } from "./logic";
 import styles from "./play.module.scss";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, Cite, cx, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
+import { MapCodes } from "./MapCodes";
 
 const OVERLAYS: [OverlayDetails, string][] = [["OWNERS", "Owners"], ["NONE", "Tiles"], ["TYPES", "Types"], ["TECH_SKIPS", "Skips"], ["ATTACHMENTS", "Attachments"]];
 
@@ -89,6 +90,7 @@ export default function MapTab({ big, ...ctx }: Ctx & { big?: { on: boolean; set
             />
           </div>
         </div>
+        <MapCodes mapString={mapString} expansions={options.expansions} homes={ordered.map((f) => ({ number: getFactionSystemNumber(f), keleres: f.id === "Council Keleres", who: ctx.short(f.id) + (f.playerName ? ` (${f.playerName})` : "") }))} />
       </section>
       <section className={kit.card} aria-label="Find a planet">
         <input className={kit.search} type="search" placeholder="Find a planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a planet" />

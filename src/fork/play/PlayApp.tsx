@@ -2,7 +2,7 @@
 // The fork's phone-first player screen (/[locale]/play/[gameId]). See the
 // "Interface design" note in Trilium and prototype/play for the design.
 // Strings are English and live in fork code, so upstream's message files stay untouched.
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useActionLog, useAgenda, useCurrentTurn, useGameId, useOptions, usePlanets, useRelics, useStrategyCards } from "../../context/dataHooks";
 import { useFactions, usePassedFactionIds } from "../../context/factionDataHooks";
 import { useActiveFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
@@ -15,6 +15,8 @@ import { ActionLog, Optional } from "../../util/types/types";
 import styles from "./play.module.scss";
 import { useWrite } from "./useWrite";
 import { useUndoKey } from "./undoKey";
+import { answerEntry, answerOf } from "../actions/secondary";
+import { turnMoved, turnShown, type TurnShown } from "../actions/turnStart";
 import NowEdict from "../tfplay/NowEdict"; // Twilight's Fall (tfall)
 import { TfSetupCard, TyrantCard } from "../tfplay/TfTable";
 import { useRegisterTfNames } from "../tfplay/TfThings";
@@ -53,7 +55,7 @@ import { RaceTeams, raceTeams } from "./RaceTeams";
 import NowStatus, { StatusSheet } from "./NowStatus";
 import NowStrategy from "./NowStrategy";
 import NowSetup, { RapidSheet, SetupChoiceSheet, StartingSheet } from "./NowSetup";
-import { PHASES, useMounted, useRace, type Sheet, type Ctx } from "./ui";
+import { askedKey, PHASES, useMounted, useRace, type Sheet, type Ctx } from "./ui";
 import { PlayPopouts } from "./things";
 import { LockedBanner, UnlockSheet } from "./NowLocked";
 import { BaalSheet, SingularitySheet } from "./TacticalExtras";
@@ -62,7 +64,11 @@ import { Button, CardTag, Chevron, Chip, Choices, cx, DockContext, kit, pcolor, 
 
 type Tab = "now" | "table" | "map" | "log";
 
-function useSeat(gameId: string) {
+// Puppets of the Blade turns the Firmament into the Obsidian mid-game (Undo turns it back), so a phone
+// follows whichever of the two is in the game. The choice kept on the phone doesn't change.
+const OTHER_SIDE: Partial<Record<FactionId, FactionId>> = { Firmament: "Obsidian", Obsidian: "Firmament" };
+
+function useSeat(gameId: string, factions: Partial<Record<FactionId, Faction>>) {
   const key = `play-seat-${gameId}`;
   const [seat, setSeatState] = useState<Optional<FactionId>>();
   useEffect(() => {
@@ -81,7 +87,8 @@ function useSeat(gameId: string) {
     setSeatState(id);
     try { id ? localStorage.setItem(key, id) : localStorage.removeItem(key); } catch {}
   };
-  return [seat, setSeat] as const;
+  const other = seat && !factions[seat] ? OTHER_SIDE[seat] : undefined;
+  return [other && factions[other] ? other : seat, setSeat] as const;
 }
 
 export default function PlayApp() {
@@ -89,9 +96,13 @@ export default function PlayApp() {
   const factions = useFactions();
   const state = useGameState();
   const log = useActionLog();
-  const [seat, setSeat] = useSeat(gameId);
+  const [seat, setSeat] = useSeat(gameId, factions);
   const [tab, setTab] = useState<Tab>("now");
-  const [sheet, setSheet] = useState<Optional<Sheet>>();
+  const phaseKey = `${state.phase}:${state.round}`;
+  // `phase`: what was on when the sheet was opened. `turn`: it was opened from a turn's own controls (Now) and belongs to that turn only.
+  const [opened, setOpened] = useState<Optional<{ sheet: Sheet; phase: string; turn?: TurnShown }>>();
+  const sheet = opened?.sheet;
+  const setSheet = (s: Optional<Sheet>) => setOpened(s && { sheet: s, phase: phaseKey });
   const [helping, setHelping] = useState<Optional<FactionId>>();
 
   const short = (id: Optional<string>) => (id ? factions[id as FactionId]?.shortname ?? id : "Someone");
@@ -118,17 +129,39 @@ export default function PlayApp() {
   };
   const { prefs, setPrefs } = useDevicePrefs();
   const table = prefs.always;
+  // Someone who joins by code has no seat yet: ask whose phone this is, once.
+  useEffect(() => {
+    try {
+      const asked = localStorage.getItem(askedKey(gameId)); // "again": Change seat on the crash page
+      if (asked !== "again" && (asked || state.phase === "END" || localStorage.getItem(`play-seat-${gameId}`) || localStorage.getItem("play-always-actions") === "1")) return;
+      localStorage.setItem(askedKey(gameId), "1");
+    } catch { return; }
+    setOpened((o) => o ?? { sheet: { kind: "seat" }, phase: `${state.phase}:${state.round}` });
+  }, [gameId]);
   const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }));
   // A sheet that acts in one phase (reveal, vote, pass…) closes when the phase or round ends,
   // so it can't act on a phase that's over; sheets that only show or edit the game stay.
-  const phaseKey = `${state.phase}:${state.round}`;
-  const [sheetPhase, setSheetPhase] = useState(phaseKey);
-  if (sheetPhase !== phaseKey) {
-    setSheetPhase(phaseKey);
-    // Not while this phone's own write is saving: its sheet may be what moved the phase on.
-    if (sheet && !w.pending && !PHASELESS_SHEETS.has(sheet.kind)) {
+  // Not while this phone's own write is saving: its sheet may be what moved the phase on. Once it's done, the
+  // sheet closes if the save was refused: tapping it again would save into the new phase.
+  if (opened && opened.phase !== phaseKey && !w.pending && !PHASELESS_SHEETS.has(opened.sheet.kind)) {
+    setSheet(undefined);
+    w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text: "The game moved on to a new phase, so the open sheet was closed." }));
+  }
+  // A sheet of one turn closes when that turn ends, from whichever phone: Pass, Skip or a component
+  // left open would otherwise act on the next player.
+  else if (opened?.turn && !w.pending && turnMoved(opened.turn, state, log)) {
+    setSheet(undefined);
+    w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text: "That turn is over, so the open sheet was closed." }));
+  }
+  // A follow sheet belongs to a secondary not answered yet, or answered from this phone (half a follow saved): when
+  // another phone answers for that player, it closes.
+  else if (sheet?.kind === "research" && sheet.follow && !w.pending) {
+    const theirs = answerEntry(log, sheet.faction), answer = answerOf(log, sheet.faction);
+    if (theirs && answer !== "PENDING" && !w.saidHere(theirs)) {
+      const said = `${short(sheet.faction)} ${answer === "DONE" ? "followed" : "skipped"} on another phone, so the open sheet was closed.`;
       setSheet(undefined);
-      w.setToast({ id: Date.now(), text: "The game moved on to a new phase, so the open sheet was closed." });
+      // After half a save an error is still up, asking for another tap in this sheet: the news goes first.
+      w.setToast((t) => (t?.tone === "error" ? { ...t, id: Date.now(), text: `${said} Before that: ${t.text}` } : { id: Date.now(), text: said }));
     }
   }
   useUndoKey(() => void w.undoNewest(groupKey(newestGroup(log))), log.length > 0); // Ctrl/Cmd+Z, same server check as the Log tab's Undo
@@ -137,7 +170,7 @@ export default function PlayApp() {
   const [mapBig, setMapBig] = useState(false);
 
   useEffect(() => {
-    if (!w.toast) return;
+    if (!w.toast || w.toast.tone === "error" || w.toast.waiting) return; // an error stays until it's tapped, "Saving" until it is saved
     const t = setTimeout(() => w.setToast(undefined), 6000);
     return () => clearTimeout(t);
   }, [w.toast?.id]);
@@ -150,14 +183,40 @@ export default function PlayApp() {
   // phases the helped player's turn (they may end it from their own phone).
   // Only these effects stop it: a write that returns late must not stop a help
   // started for the next player in the meantime.
-  useEffect(() => setHelping(undefined), [phase]);
+  // Not while a save is under way: the phone already shows the next turn then, and a refused End turn comes back.
+  const helpTurn = useRef<Optional<{ who: FactionId; turn: TurnShown }>>(undefined);
   useEffect(() => {
-    if ((phase === "ACTION" || phase === "STRATEGY") && helping && helping !== active) setHelping(undefined);
-  }, [phase, active, helping]);
+    if (!helping) { helpTurn.current = undefined; return; }
+    if (helpTurn.current?.who !== helping) helpTurn.current = { who: helping, turn: turnShown(state, log) };
+    if (w.pending) return;
+    const { turn } = helpTurn.current;
+    // Whose turn it is doesn't change when the helped player goes again or is the last one left (turnMoved).
+    if (phase !== turn.phase || ((phase === "ACTION" || phase === "STRATEGY") && helping !== active) || (phase === "ACTION" && turnMoved(turn, state, log))) setHelping(undefined);
+  }, [helping, phase, active, log, w.pending]);
+  // One save for them and the phone is its own seat's again, unless that save only opened the next step (the
+  // action chosen, a component played). A sheet with more steps (a splice) finishes first: some live inside
+  // the helped player's card and would go with it.
+  const [helped, setHelped] = useState<Optional<FactionId>>();
+  useEffect(() => { if (w.savedFor?.as && !w.savedFor.more && w.savedFor.as === helping) setHelped(helping); }, [w.savedFor]);
+  useEffect(() => {
+    if (!helped) return;
+    const t = setInterval(() => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      setHelping((h) => (h === helped ? undefined : h));
+      setHelped(undefined);
+    }, 150);
+    return () => clearInterval(t);
+  }, [helped]);
   const controls = (id: Optional<FactionId>) => !!id && (id === seat || id === helping || table);
   const hide = useOptions().hide;
   const tracks = (s: AppSection) => !hide?.includes(s);
-  const ctx = { factions, short, isFaction, subject, imperial, places, line, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks };
+  const ctx = { factions, short, isFaction, subject, imperial, places, line, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks } satisfies Ctx;
+  // The turn's own controls: what they open and save belongs to the turn on screen. A system's sheet
+  // (attachments) is about the board, so it stays.
+  const inTurn = (turn: TurnShown): Ctx => ({ ...ctx, open: (s) => setOpened({ sheet: s, phase: phaseKey, turn: s.kind === "system" ? undefined : turn }),
+    w: { ...w, write: (events, label, as, seen) => w.write(events, label, as, seen, true) } });
+  const turnCtx = inTurn(turnShown(state, log));
+  const sheetCtx = opened?.turn ? inTurn(opened.turn) : ctx;
   const docked = !!sheet && dockInfo && INFO_SHEETS.has(sheet.kind);
 
   return (
@@ -171,7 +230,9 @@ export default function PlayApp() {
         </div>
         <div className={styles.turn}>
           {active && (phase === "ACTION" || phase === "STRATEGY") ? (
-            <Tag tone="now">{phase === "STRATEGY" ? "Picking" : "Up"}: {short(active)}</Tag>
+            // Your own turn says so; a phone shows only the name otherwise. The words left out can still be read out.
+            <Tag tone="now"><span className={styles.up}>{active === seat && !table ? <>Your turn<span className={styles.unseen}> ({phase === "STRATEGY" ? "Picking" : "Up"}: {short(active)})</span></>
+              : <><span className={styles.upWord}>{phase === "STRATEGY" ? "Picking" : "Up"}: </span>{short(active)}</>}</span></Tag>
           ) : null}
         </div>
         <button className={styles.seatBtn} onClick={() => setSheet({ kind: "seat" })} aria-label="Change seat" aria-haspopup="dialog">
@@ -190,8 +251,8 @@ export default function PlayApp() {
             {phase !== "END" ? <GameEndBanner {...ctx} /> : null}
             {phase === "SETUP" ? <TfSetupCard ctx={ctx} /> : null}
             <CombatBanner ctx={ctx} />
-            {phase === "END" ? <NowEnd {...ctx} /> : phase === "ACTION" ? <NowAction {...ctx} /> : phase === "STRATEGY" ? <NowStrategy {...ctx} /> : phase === "STATUS" ? <NowStatus {...ctx} /> : phase === "AGENDA" ? <NowAgenda {...ctx} /> : phase === "SETUP" ? <NowSetup {...ctx} /> : phase === "EDICT" ? <NowEdict {...ctx} /> : <NotNativeYet phase={phase} gameId={gameId} seat={seat} />}
-            {phase === "STATUS" ? <PhotoReminder ctx={ctx} /> : null}
+            {phase === "END" ? <NowEnd {...ctx} /> : phase === "ACTION" ? <NowAction {...turnCtx} /> : phase === "STRATEGY" ? <NowStrategy {...turnCtx} /> : phase === "STATUS" ? <NowStatus {...ctx} /> : phase === "AGENDA" ? <NowAgenda {...ctx} /> : phase === "SETUP" ? <NowSetup {...ctx} /> : phase === "EDICT" ? <NowEdict {...ctx} /> : <NotNativeYet phase={phase} gameId={gameId} seat={seat} />}
+            <PhotoReminder ctx={ctx} />
             {phase === "ACTION" || phase === "STATUS" || phase === "AGENDA" || phase === "STRATEGY" ? (
               <section className={kit.card} aria-label="Anything else">
                 <p className={kit.eyebrow}><span>Anything else?</span></p>
@@ -215,9 +276,10 @@ export default function PlayApp() {
       {tab === "log" ? <main className={cx(styles.main, styles.wideLog)}><LogTab {...ctx} log={log} /></main> : null}
 
       {w.toast ? (
-        <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status">
-          <span>{w.toast.text}</span>
-          {w.toast.undo ? <button onClick={() => w.undoNewest()} disabled={w.pending}>Undo</button> : null}
+        <div className={cx(kit.toast, w.toast.tone === "error" && kit.toastError)} role="status" onClick={w.toast.tone === "error" ? () => w.setToast(undefined) : undefined}>
+          <span>{w.toast.head ? <b style={{ display: "block" }}>{w.toast.head}</b> : null}{w.toast.text}{w.toast.as ? ` (logged as ${seat ? "you" : "a watching phone"}, for ${short(w.toast.as)})` : null}</span>
+          {w.toast.undo ? <button onClick={(e) => { e.stopPropagation(); w.undoNewest(); }} disabled={w.pending}>Undo</button> : null}
+          {w.toast.tone === "error" ? <button onClick={() => w.setToast(undefined)}>OK</button> : null}
         </div>
       ) : null}
 
@@ -227,7 +289,8 @@ export default function PlayApp() {
         ))}
       </nav>
 
-      {sheet ? <Sheets sheet={sheet} close={() => setSheet(undefined)} {...ctx} setSeat={setSeat} prefs={prefs} setPrefs={setPrefs} wide={wide} /> : null}
+      {/* A sheet closes when its save is answered: by then the player may have opened another one, which stays. */}
+      {sheet ? <Sheets sheet={sheet} close={() => setOpened((o) => (o?.sheet === sheet ? undefined : o))} {...sheetCtx} setSeat={setSeat} prefs={prefs} setPrefs={setPrefs} wide={wide} /> : null}
     </PlayPopouts>
     </div>
     </DockContext.Provider>

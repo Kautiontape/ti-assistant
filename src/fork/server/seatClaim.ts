@@ -18,7 +18,8 @@ const seatLimiter = new PinLimiter(30);
 export type ClaimResult =
   | { ok: true; key: string; pin?: string; joined?: boolean; others?: number }
   | { ok: false; status: number; error: string; taken?: boolean };
-export type ClaimOpts = { pin?: string; key?: string; newPin?: boolean; signOutOthers?: boolean; client?: string };
+// newKey: the key the phone made and kept before asking, for a free seat (validNewKey).
+export type ClaimOpts = { pin?: string; key?: string; newKey?: string; newPin?: boolean; signOutOthers?: boolean; client?: string };
 
 // Who is guessing, for the per-client wrong-PIN limit. The site is behind
 // Cloudflare, so nginx's X-Real-IP is a Cloudflare edge shared by everyone:
@@ -50,7 +51,10 @@ export type SeatDecision = { result: ClaimResult; next?: SeatRecord };
 
 // Claims a free seat (returns a key and a PIN), or joins a taken one with its
 // PIN (returns another key for the new device; both keep working). A device that
-// already holds the seat's key gets "ok" again. Only the owner's key can ask for
+// already holds the seat's key gets "ok" again. The phone makes the key of a free
+// seat and keeps it before it asks (newKey), so when the claim is saved but its
+// answer is lost, asking again is recognised instead of refused; a phone that
+// sends none gets one made here. Only the owner's key can ask for
 // a fresh PIN (newPin; phones that joined stay in) or sign every joined phone
 // out (signOutOthers, which also sets a new PIN, so the old one can't bring
 // them back). A seat holds at most 8 keys; the oldest joined one drops off.
@@ -102,9 +106,10 @@ export async function claimWithPin(
 
 function decideSeat(cur: SeatRecord | undefined, opts: ClaimOpts, blocked: string | undefined, pinHashOf: (pin: string) => string): SeatDecision & { wrong?: boolean } {
   if (!cur) {
-    const key = newSeatKey(), pin = newPin();
+    const key = opts.newKey ?? newSeatKey(), pin = newPin();
     return { result: { ok: true, key, pin }, next: { keyHash: hashKey(key), pinHash: pinHashOf(pin), claimedAt: Date.now() } };
   }
+  if (!opts.newPin && !opts.signOutOthers && opts.newKey && hasKey(cur, opts.newKey)) return { result: { ok: true, key: opts.newKey } };
   if (opts.key && hasKey(cur, opts.key)) {
     if (!opts.newPin && !opts.signOutOthers) return { result: { ok: true, key: opts.key } };
     if (!isOwner(cur, opts.key)) return { result: { ok: false, status: 403, error: OWNER_ONLY } };

@@ -1,15 +1,18 @@
 "use client";
 // The agenda phase's data from upstream, and the vote rules /play shares between
 // the agenda screen (NowAgenda.tsx) and the agenda cards (AgendaCards.tsx).
+import { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import { canFactionVote, computeRemainingVotes, translateOutcome } from "../../components/VoteBlock/VoteBlock";
 import { useActionLog, useAgendas, useAttachments, useCurrentTurn, useLeaders, useOptions, usePlanets, useRelics, useStrategyCards, useTechs } from "../../context/dataHooks";
 import { useNumFactions } from "../../context/factionDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useGameState, useSpeaker } from "../../context/stateDataHooks";
-import { getActionCardTargets, getActiveAgenda, getAllVotes, getPlayedRelic, getPlayedRiders, getPromissoryTargets, getSelectedEligibleOutcomes, getSelectedSubAgenda } from "../../util/actionLog";
+import { getActionCardTargets, getActiveAgenda, getAllVotes, getLogEntries, getPlayedRelic, getPlayedRiders, getPromissoryTargets, getSelectedEligibleOutcomes, getSelectedSubAgenda } from "../../util/actionLog";
 import { getCurrentPhaseLogEntries, getCurrentPhasePreviousLogEntries } from "../../util/api/actionLog";
+import { hasLeader } from "../../util/factions";
 import { Optional } from "../../util/types/types";
+import { executedThisPhase } from "./agendaRules";
 import { bonusPlayed, VOTE_BONUSES } from "./logic";
 import type { Ctx } from "./ui";
 
@@ -46,6 +49,29 @@ export function useAgendaData() {
 }
 export type AgendaData = ReturnType<typeof useAgendaData>;
 
+// The agenda on the table. Executive Order's stays in the turn once it's resolved, so that one no longer counts.
+export const liveAgenda = (d: AgendaData): Optional<Agenda> =>
+  d.agenda && !getLogEntries<ResolveAgendaData>(d.currentTurn, "RESOLVE_AGENDA").some((e) => e.data.event.agenda === d.agenda!.id) ? d.agenda : undefined;
+
+// A sheet left open while another phone settles its agenda closes, and says why: it would come back for
+// the next agenda with a live button. (For the Reveal sheet: another phone has revealed one.) True while
+// it's closing. This phone's own save is left alone, as its sheet is what moved the agenda on.
+export function useAgendaMoved(d: AgendaData, w: Ctx["w"], close: () => void, about = true): boolean {
+  const now = liveAgenda(d);
+  const [opened] = useState(now);
+  const moved = about && !w.pending && opened?.id !== now?.id;
+  useEffect(() => {
+    if (!moved) return;
+    const text = opened ? `${opened.name} isn't on the table any more, so the open sheet was closed.` : `${now?.name} is already revealed, so the open sheet was closed.`;
+    // An error stays, and so does this phone's own Undo, with the reason added.
+    w.setToast((t) => (t?.tone === "error" ? t : t?.undo ? { ...t, id: Date.now(), text: `${t.text}. ${text}` } : { id: Date.now(), text }));
+    close();
+    // Once: `close` and `w` are new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moved]);
+  return moved;
+}
+
 export function outcomeLabel(d: AgendaData, ctx: Ctx, target: Optional<string>) {
   if (!target) return "";
   if (ctx.isFaction(target)) return ctx.short(target);
@@ -62,10 +88,17 @@ export function burialSitesTarget(d: AgendaData): Optional<FactionId> {
   return t && t !== "None" ? (t as FactionId) : undefined;
 }
 
+// Upstream adds planets' resources to Xxcha's votes while their hero is unlocked:
+// Codex III's Xxekir Grom. Thunder's Edge replaces that hero with an action, so
+// with it upstream is asked without the hero (planetTotals.ts leaves it out too).
+function votingLeaders(d: AgendaData) {
+  return d.options.expansions.includes("THUNDERS EDGE") ? { ...d.leaders, "Xxekir Grom": undefined } : d.leaders;
+}
+
 function upstreamRemaining(d: AgendaData, ctx: Ctx, id: FactionId) {
   const state = { ...d.state, ancientBurialSites: burialSitesTarget(d) };
   return computeRemainingVotes(id, ctx.factions, d.planets, d.attachments, d.agendas, d.options, state,
-    getCurrentPhasePreviousLogEntries(d.actionLog), d.leaders, d.techs);
+    getCurrentPhasePreviousLogEntries(d.actionLog), votingLeaders(d), d.techs);
 }
 
 export function available(d: AgendaData, ctx: Ctx, id: FactionId) {
@@ -76,6 +109,13 @@ export function available(d: AgendaData, ctx: Ctx, id: FactionId) {
   // Maw of Worlds exhausts its owner's planets for the phase (VoteBlock's VotingSection).
   if (d.relics["Maw of Worlds"]?.owner === id && getPlayedRelic(getCurrentPhaseLogEntries(d.actionLog), "Maw of Worlds")) return 0;
   return influence;
+}
+
+// Without planets tracked: how many more votes a player cast on the first agenda than they had saved.
+// "Available" stops at 0 there, so a new count has to make up for these first.
+export function overcast(d: AgendaData, f: Optional<Faction>) {
+  const cast = getAllVotes(getCurrentPhasePreviousLogEntries(d.actionLog)).filter((v) => v.faction === f?.id).reduce((n, v) => n + v.votes, 0);
+  return Math.max(0, cast - (f?.availableVotes ?? 0));
 }
 
 // Votes a player could still add (upstream's "Remaining Votes"): planet votes
@@ -95,13 +135,20 @@ export function voteTotal(d: AgendaData, faction: FactionId, votes: number, extr
 }
 export const playedBonuses = (d: AgendaData, faction: FactionId) => VOTE_BONUSES.filter((b) => bonusPlayed(d.currentTurn, b, faction)).map((b) => b.id);
 
+// Elected by Public Execution this agenda phase. Upstream's canFactionVote only
+// covers the speaker; Xxcha's commander still lets its owner vote, as there.
+function executed(d: AgendaData, f: Faction) {
+  return d.state.phase === "AGENDA" && executedThisPhase(d.actionLog) === f.id && !hasLeader("Elder Qanoj", f, d.leaders);
+}
+
 export function canVote(d: AgendaData, ctx: Ctx, id: FactionId) {
   const f = ctx.factions[id];
-  return !!f && canFactionVote(f, d.agendas, d.state, d.currentTurn, d.leaders);
+  return !!f && canFactionVote(f, d.agendas, d.state, d.currentTurn, d.leaders) && !executed(d, f);
 }
 
 // Why a player can't vote, for the Votes card (undefined when they can). Mirrors
-// upstream's canFactionVote (VoteBlock.tsx) check for check and in its order;
+// upstream's canFactionVote (VoteBlock.tsx) check for check and in its order, then
+// executed() above;
 // follow it if upstream changes. Xxcha's commander is covered by canVote itself.
 export function whyNoVote(d: AgendaData, ctx: Ctx, id: FactionId): Optional<string> {
   if (canVote(d, ctx, id)) return undefined;
@@ -112,5 +159,7 @@ export function whyNoVote(d: AgendaData, ctx: Ctx, id: FactionId): Optional<stri
   if (rider) return `Can't vote: played ${rider.rider}`;
   const execution = d.agendas["Public Execution"];
   if (execution?.resolved && execution.target === id && execution.activeRound === d.state.round) return "Can't vote: Public Execution";
+  const f = ctx.factions[id];
+  if (f && executed(d, f)) return "Can't vote: Public Execution";
   return "Can't vote";
 }

@@ -18,6 +18,16 @@ import {
 } from "./scoreObjective";
 import { SetSpeakerHandler } from "./setSpeaker";
 
+// ktn seam S14
+export function withoutRiders(gameData: StoredGameData): StoredGameData {
+  return {
+    ...gameData,
+    actionLog: (gameData.actionLog ?? []).filter(
+      (entry: ActionLogEntry<GameUpdateData>) => entry.data.action !== "PLAY_RIDER"
+    ),
+  };
+}
+
 export class ResolveAgendaHandler implements Handler {
   constructor(public gameData: StoredGameData, public data: ResolveAgendaData) {
     this.data.event.phase = this.gameData.state.phase;
@@ -31,7 +41,8 @@ export class ResolveAgendaHandler implements Handler {
     let updates: Record<string, any> = {
       [`state.paused`]: false,
       [`sequenceNum`]: "INCREMENT",
-      [`state.votingStarted`]: false,
+      // ktn seam S11: putting a repealed law back (an undo) leaves the vote as it is.
+      ...(this.data.event.resolvedBy === "UNDO" ? {} : { [`state.votingStarted`]: false }),
       [`agendas.${this.data.event.agenda}.passed`]:
         this.data.event.target !== "Against",
       [`agendas.${this.data.event.agenda}.resolved`]: true,
@@ -143,10 +154,9 @@ export class ResolveAgendaHandler implements Handler {
               data.event.faction,
               objectives
             );
-            const factionVPs =
-              buildFactions(this.gameData, intl)[data.event.faction]?.vps ?? 0;
+            // ktn seam S12: a player on 0 has no point to lose.
             if (VPs === 0 && this.data.event.target === "Against") {
-              updates[`factions.${data.event.faction}.vps`] = factionVPs + 1;
+              forFactions.delete(data.event.faction);
             }
           }
         }
@@ -294,7 +304,8 @@ export class ResolveAgendaHandler implements Handler {
         if (!subAgenda) {
           break;
         }
-        const handler = new ResolveAgendaHandler(this.gameData, {
+        // ktn seam S14: the vote's riders pay out once, below, not for the hidden agenda too.
+        const handler = new ResolveAgendaHandler(withoutRiders(this.gameData), {
           action: "RESOLVE_AGENDA",
           event: {
             agenda: subAgenda,
@@ -384,7 +395,8 @@ export class RepealAgendaHandler implements Handler {
     let updates: Record<string, any> = {
       [`state.paused`]: false,
       [`sequenceNum`]: "INCREMENT",
-      [`state.votingStarted`]: true,
+      // ktn seam S11: only undoing a resolve reopens its vote; repealing a law doesn't.
+      ...(this.data.event.repealedBy === "UNDO" ? { [`state.votingStarted`]: true } : {}),
       [`agendas.${this.data.event.agenda}.passed`]: "DELETE",
       [`agendas.${this.data.event.agenda}.activeRound`]: "DELETE",
       // Decide how to handle this.
@@ -570,7 +582,8 @@ export class RepealAgendaHandler implements Handler {
           if (!agenda || !agenda.target) {
             return {};
           }
-          const repealHandler = new ResolveAgendaHandler(this.gameData, {
+          // ktn seam S14: the undone vote's riders don't pay again for the laws coming back.
+          const repealHandler = new ResolveAgendaHandler(withoutRiders(this.gameData), {
             action: "RESOLVE_AGENDA",
             event: {
               agenda: agenda.id,

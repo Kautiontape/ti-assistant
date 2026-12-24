@@ -54,6 +54,12 @@ so a chart never relies on colour alone: the legend lists every player with
 their value, tapping one highlights their line and labels it by name, and each
 chart has a table view.
 
+## Toasts
+
+A save shows a toast for 6 seconds, with Undo. A save that did not work says so in a first line of its own, in
+bold ("Not saved."), then why in plain words, and last what was tapped, in quotes. It sits above an open sheet,
+and stays until it is tapped.
+
 ## Sheets
 
 `Sheet` is a bottom sheet on a phone and a centred dialog from 700px. On a
@@ -65,6 +71,8 @@ With details beside the screen, the Map tab has "Expand the map" (Shawn's ask,
 2026-10-24): the map spans both columns, and a system's sheet opens over its
 right edge. The map's Zoom and Expand buttons sit above it, at the left on a
 wide screen, so the docked sheet never covers them.
+
+On a desktop (1180px and wider) the draft has its own layout: a strip of who's up that never leaves the screen, what there is to pick, and a rail where a slice or faction opens (Shawn's choice, 2026-12-23).
 
 ## Device settings
 

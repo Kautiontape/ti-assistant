@@ -29,7 +29,13 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
   const total = useSpliceTotal(type, s);
   const started = s.revealed.length > 0;
   // Once someone has picked, the total no longer counts Engineer's 2 (upstream counts them for the first pick only).
-  const picking = Object.keys(s.takenBy).length + s.techs.length > 0;
+  const made = Object.keys(s.takenBy).length + s.techs.length;
+  const picking = made > 0;
+  // When someone picks on another phone, every "takes it" button becomes the next player's in place. They wait
+  // a moment, so a tap already on its way isn't recorded for that player.
+  const [ready, setReady] = useState(made);
+  useEffect(() => { const t = setTimeout(() => setReady(made), 800); return () => clearTimeout(t); }, [made]);
+  const turning = ready !== made;
   const one = TYPE_NAMES[type].one;
   const kind = THING_KIND[type];
   const toReveal = Math.max(0, total - s.revealed.length);
@@ -72,12 +78,12 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
           {s.pickers.map((id, i) => {
             const took = Object.entries(s.takenBy).filter(([, f]) => f === id).map(([c]) => c);
             const tech = s.techs.filter((t) => t.faction === id).map((t) => techs[t.tech]?.name ?? t.tech);
-            const done = i < s.pickers.indexOf(current as FactionId) || !current || current === s.thief;
+            const done = i < made || !current || current === s.thief; // by place: with Magus' extra pick the initiator is first and last
             return (
               <li key={`${id}-${i}`} className={kit.line} style={{ minHeight: 44, gap: 8 }}>
                 <Chip faction={id} factions={factions} short={short} small player={false} />
                 <span className={kit.grow} />
-                {id === current ? <Tag tone="now">Picking</Tag> : done && (took.length || tech.length) ? <span className={kit.sub}>{[...took.map((c) => name(type, c)), ...tech].join(", ")}</span> : null}
+                {id === current && i === made ? <Tag tone="now">Picking</Tag> : done && (took.length || tech.length) ? <span className={kit.sub}>{[...took.map((c) => name(type, c)), ...tech].join(", ")}</span> : null}
               </li>
             );
           })}
@@ -125,7 +131,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
             const r = current && type === "UNIT_UPGRADE" ? replacedUpgrade(byType.UNIT_UPGRADE, current, id) : undefined;
             const wait = s.revealed.length < total ? "Turn the rest face up first" : undefined;
             return current ? (
-              <RowAction key={id} verb={takeVerb} disabled={w.pending || s.revealed.length < total || puttingBack}
+              <RowAction key={id} verb={takeVerb} disabled={w.pending || turning || s.revealed.length < total || puttingBack}
                 onClick={() => w.write([Events.GainTFCardEvent(current, cardEvent(type, id))], `${short(current)} took ${name(type, id)} in the splice${r ? `, replacing ${r.name}` : ""}`, current)}
                 title={byType[type][id]?.name ?? id} detail={r ? (wait ? `${wait} · replaces ${r.name}` : `Replaces ${r.name} (one ${r.unit} upgrade each)`) : wait} />
             ) : <RowAction key={id} verb="Not taken" disabled onClick={() => {}} title={byType[type][id]?.name ?? id} />;
@@ -188,7 +194,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
         <Section title={`Or ${short(current)} takes a King technology instead`}>
           <Rows>
             {kingTechs.map((id) => (
-              <RowAction key={id} verb="Take it" disabled={w.pending} title={techs[id]?.name ?? id}
+              <RowAction key={id} verb="Take it" disabled={w.pending || turning} title={techs[id]?.name ?? id}
                 onClick={() => w.write([Events.AddTechEvent(current, id)], `${short(current)} took ${techs[id]?.name ?? id} instead of a card`, current)} />
             ))}
           </Rows>

@@ -10,7 +10,8 @@ import { TURN_BOUNDARIES } from "../../util/api/actionLog";
 // reverse. So the fork's Un* handlers validate only when this is true.
 export function hasTarget(handler: Handler): boolean {
   for (const entry of handler.gameData.actionLog ?? []) {
-    if (handler.getActionLogAction(entry) === "DELETE") {
+    const action = handler.getActionLogAction(entry);
+    if (action === "DELETE" || action === "REWIND_AND_DELETE") {
       return true;
     }
     if (TURN_BOUNDARIES.includes(entry.data.action)) {
@@ -20,13 +21,22 @@ export function hasTarget(handler: Handler): boolean {
   return false;
 }
 
-// UNDO of an orphan UNRESOLVE_AGENDA, UNREVEAL_SUB_AGENDA, UNSTART_COMBAT or
-// UNEND_COMBAT entry, logged before hasTarget guarded them. It only removes the
+// Whether "Change the action" or a component's "Take it back" still can: its entry
+// is newer than the last boundary. An Executive Order's agenda, once resolved, is one,
+// and then only Undo goes back past it. The same goes for a card played before an agenda that was
+// vetoed. `log` is newest first; `is` tells one card's entry from another's.
+export function reaches(log: ActionLogEntry<GameUpdateData>[], action: GameUpdateData["action"], is: (event: any) => boolean = () => true): boolean {
+  const at = log.findIndex((e) => (e.data.action === action && is((e.data as { event?: unknown }).event)) || TURN_BOUNDARIES.includes(e.data.action));
+  return log[at]?.data.action === action;
+}
+
+// UNDO of an orphan undo-style entry (UNRESOLVE_AGENDA, UNSELECT_ACTION and the rest of
+// ORPHANS in registry.ts), logged before the guard refused them. It only removes the
 // entry so UNDO can get past it: the game state it changed is left as it is.
 // UNDO always targets the newest entry, and updateActionLog stops at the first
 // DELETE, so matching the action deletes that one.
 export class DropOrphanHandler implements Handler {
-  constructor(public gameData: StoredGameData, public data: ForkUpdateData) {}
+  constructor(public gameData: StoredGameData, public data: ForkUpdateData | GameUpdateData) {}
   validate() {
     return true;
   }
@@ -34,7 +44,7 @@ export class DropOrphanHandler implements Handler {
     return { [`state.paused`]: false, [`sequenceNum`]: "INCREMENT" };
   }
   getLogEntry(): ActionLogEntry<GameUpdateData> {
-    return { timestampMillis: Date.now(), data: this.data };
+    return { timestampMillis: Date.now(), data: this.data as GameUpdateData };
   }
   getActionLogAction(entry: ActionLogEntry<GameUpdateData>): ActionLogAction {
     return entry.data.action === this.data.action ? "DELETE" : "IGNORE";

@@ -1,11 +1,13 @@
 import { getForkHandler } from "../../../../src/fork/actions/registry"; // ktn seam S4
 import { forkAfterUpdate } from "../../../../src/fork/server/afterUpdate"; // ktn seam S9
 import { ForkConflict, forkGuard } from "../../../../src/fork/server/guard"; // ktn seam S9
+import { allRead, saveLine } from "../../../../src/fork/server/saveLine"; // ktn seam S16
 import {
   DocumentData,
   DocumentReference,
   FieldValue,
   Firestore,
+  QuerySnapshot, // ktn seam S16
   Timestamp,
   Transaction,
 } from "firebase-admin/firestore";
@@ -203,6 +205,7 @@ export async function POST(
   try {
     let numAttempts = 3;
     let shouldRetry = true;
+    const inLine = saveLine(gameId); // ktn seam S16
     while (shouldRetry && numAttempts > 0) {
       if (!data.action) {
         return new Response("Missing info", {
@@ -210,12 +213,9 @@ export async function POST(
         });
       }
 
-      shouldRetry = await updateInTransaction(
-        db,
-        gameRef,
-        timerRef,
-        data,
-        gameTime,
+      // ktn seam S16: inLine
+      shouldRetry = await inLine(() =>
+        updateInTransaction(db, gameRef, timerRef, data, gameTime),
       );
       if (shouldRetry) {
         // Backoff after failures to potentially allow other updates to complete.
@@ -251,14 +251,11 @@ function convertToServerUpdates(updates: Record<string, any>) {
   return serverUpdates;
 }
 
-async function updateActionLog(
+// ktn seam S16: updateActionLog's reads, so they can run beside the others.
+async function getLogToUpdate(
   gameRef: DocumentReference<DocumentData>,
   t: Transaction,
-  handler: Handler,
-  gameTime: number,
-  deleteAt: Timestamp,
 ) {
-  const currentTimestampMillis = Date.now();
   const turnBoundary = await t.get(
     gameRef
       .collection("actionLog")
@@ -273,12 +270,23 @@ async function updateActionLog(
       .timestampMillis;
   });
 
-  const actionLog = await t.get(
+  return t.get(
     gameRef
       .collection("actionLog")
       .orderBy("timestampMillis", "desc")
       .where("timestampMillis", ">=", timestamp),
   );
+}
+
+function updateActionLog(
+  gameRef: DocumentReference<DocumentData>,
+  t: Transaction,
+  handler: Handler,
+  gameTime: number,
+  deleteAt: Timestamp,
+  actionLog: QuerySnapshot<DocumentData>, // ktn seam S16
+) {
+  const currentTimestampMillis = Date.now();
 
   let foundLogEntry = false;
   let endOfTurn = false;
@@ -395,13 +403,14 @@ function updateInTransaction(
 ) {
   return db.runTransaction(async (t) => {
     const gameData = await getGameDataInTransaction(gameRef, t);
-    gameData.actionLog = await getCurrentTurnLogEntriesInTransaction(
-      gameRef,
-      t,
-      gameData.state.phase,
-    );
+    // ktn seam S16: the reads that need only the phase, all at once.
+    const [currentTurn, timers, logToUpdate] = await allRead([
+      getCurrentTurnLogEntriesInTransaction(gameRef, t, gameData.state.phase),
+      getTimersInTransaction(timerRef, t),
+      getLogToUpdate(gameRef, t),
+    ]);
+    gameData.actionLog = currentTurn;
     await forkGuard(t, gameRef, gameData, data); // ktn seam S9
-    const timers = await getTimersInTransaction(timerRef, t);
 
     // TODO: Validate actions.
     let handler: Optional<Handler>;
@@ -753,7 +762,14 @@ function updateInTransaction(
 
     updates[`lastUpdate`] = data.timestamp;
     // Needs to happen after handler.getUpdates();
-    await updateActionLog(gameRef, t, handler, gameTime, gameData.deleteAt);
+    updateActionLog(
+      gameRef,
+      t,
+      handler,
+      gameTime,
+      gameData.deleteAt,
+      logToUpdate, // ktn seam S16
+    );
 
     if (Object.keys(updates).length > 0) {
       t.update(gameRef, updates);

@@ -10,3 +10,126 @@
   .factionName { display: inline-flex; align-items: center; gap: 8px; }
   .problems { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
 }
+
+// ---------- Desktop (kit's WIDE, 1180px and up): a stage and a rail ----------
+// Only pages that render their desktop layout carry .desk, so nothing here
+// reaches a phone. The text is a step larger than the kit's desktop size,
+// unless this device has a size of its own.
+.desk:not([data-text]) { --fs: 16px; }
+.desk {
+  main.wide {
+    width: 100%; max-width: 1320px; margin: 0 auto; padding: 28px 24px 40px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px 32px; align-items: start;
+  }
+  // The new-draft form: short, so it sits a little down the page, and its two cards line up under the heading.
+  main.form { max-width: 1060px; padding-top: 9vh; > .heading { grid-column: 1 / -1; } }
+  .heading { margin: 0; font-size: calc(var(--fs) * 1.45); line-height: 1.2; }
+  section.roomy { padding: 24px; gap: 22px; }
+  section.quietCard { padding: 18px; }
+  .names { display: grid; gap: 10px; }
+}
+
+// ---------- A draft under way on a desktop: the strip, the stage, the rail ----------
+.desk.live {
+  // The strip's height, from its lines, text and padding: what's below it and what sticks under it both need it.
+  --rows: 3;
+  --strip-h: calc(25px + var(--rows) * 6px + var(--fs) * (1.45 + 1.276 * var(--rows)));
+  --under: calc(var(--top-h) + var(--strip-h) + 16px);
+  --page: 1320px;
+  --tabs-h: 0px; // no tabs here: a toast sits at the very bottom, clear of the map
+  scroll-padding-top: var(--under);
+
+  main.run {
+    max-width: var(--page); padding: 16px 24px; // the rail ends 16px above the bottom too
+  }
+  .stage { display: grid; gap: 14px; align-content: start; min-width: 0; }
+  .stageHead {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; min-height: 44px;
+    .heading { text-wrap: balance; }
+  }
+  .stacked .stageHead { flex-direction: column; align-items: flex-start; } // five tabs: under the heading
+  @media (max-width: 1399px) { .stageHead { flex-direction: column; align-items: flex-start; } }
+
+  // What there is to pick: cards, four slices or three factions to a row.
+  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  button.big {
+    display: grid; gap: 6px; padding: 10px 12px; background: var(--panel); border-color: var(--line); justify-items: center;
+    &:hover { border-color: var(--accent); }
+    > * { min-width: 0; max-width: 100%; }
+    &[data-open] { border-color: var(--accent); background: var(--accent-soft); }
+    // Taken: the picture and its numbers step back, the owner's name doesn't.
+    &[data-taken] { opacity: 1; &:not([data-open]) { background: none; } > :not(:last-child) { opacity: 0.4; } }
+  }
+  .bigTop { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; width: 100%; white-space: nowrap; > :last-child { font-size: calc(var(--fs) * 1.1); word-spacing: -0.35em; } }
+  @media (max-width: 1399px) { .bigTop > :last-child { font-size: calc(var(--fs) * 0.9); } }
+  button.crest { align-content: center; min-height: 150px; gap: 10px; }
+  .crestIcon { width: 64px; height: 64px; }
+  .verb { color: var(--accent); font-weight: 700; }
+  .place { font-size: calc(var(--fs) * 1.3); }
+  // The Map tab: as big as the window allows, so it's whole without scrolling.
+  div.stageMap { max-width: none; width: min(100%, 100vh - var(--under) - 78px); overflow: visible; }
+  .stacked div.stageMap { width: min(100%, 100vh - var(--under) - 132px); }
+  @media (max-width: 1399px) { div.stageMap { width: min(100%, 100vh - var(--under) - 132px); } }
+
+  // The finished draft: nothing but the map, with everyone's name on their home.
+  div.stageMap.whole { width: min(100%, 100vh - var(--under) - 20px); }
+  .homes {
+    list-style: none; margin: 0; padding: 0;
+    li {
+      position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; padding: 2px 10px; border-radius: 8px;
+      background: color-mix(in oklch, var(--bg) 88%, transparent); font-size: calc(var(--fs) * 0.8); line-height: 1.25; white-space: nowrap;
+    }
+    b { font-size: var(--fs); }
+  }
+
+  // Details only: what's open, or the last pick and the map so far.
+  .rail {
+    position: sticky; top: var(--under); max-height: calc(100vh - var(--under) - 16px); overflow: auto; overscroll-behavior: contain;
+    display: grid; grid-auto-rows: max-content; gap: 14px; align-content: start; min-width: 0;
+    // The kit's docked sheet, as a card in the rail. It scrolls by itself, between its title and its button.
+    > aside {
+      position: static; width: auto; max-height: inherit; padding-bottom: 0; border: 1px solid var(--line); border-radius: 14px; box-shadow: none;
+      ul { gap: 0; }
+      li { min-height: 40px; padding: 3px 0; line-height: 1.35; }
+    }
+  }
+  .tight { gap: 10px; }
+  .own { justify-self: start; }
+  .soFar img[alt="System Tile"] { filter: opacity(0.45); } // empty places step back, so what is on the map stands out
+  .snug { width: 88%; margin-inline: auto; }
+  section.slim { padding-block: 10px; }
+  // The last pick beside its Undo, where the rail has more to hold.
+  section.lastPick { grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 4px; > :first-child { grid-column: 1 / -1; } }
+  .takeBar { position: sticky; bottom: 0; background: var(--panel); display: grid; gap: 8px; padding: 8px 0 16px; }
+
+  @media (min-width: 1800px) {
+    --page: 1680px;
+    main.run { grid-template-columns: minmax(0, 1fr) 400px; }
+    button.crest { min-height: 215px; }
+    .crestIcon { width: 96px; height: 96px; }
+  }
+}
+@media (min-width: 1800px) { .desk.live:not([data-text]) { --fs: 18px; } }
+
+.desk .strip {
+  position: sticky; top: var(--top-h); z-index: 4; background: var(--bg); border-bottom: 1px solid var(--line);
+  table { width: 100%; max-width: var(--page); margin: 0 auto; padding: 8px 24px; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+  th, td {
+    padding: 3px 9px; text-align: left; font-weight: 400; font-size: calc(var(--fs) * 0.88); line-height: 1.45;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  th:first-child, td:first-child { width: calc(var(--fs) * 6); padding-left: 0; color: var(--muted); }
+  i { font-style: normal; font-weight: 700; }
+  thead th { font-weight: 700; font-size: var(--fs); padding-block: 4px; }
+  tr[data-now] th { color: var(--ink); font-weight: 700; }
+  [data-you] { background: var(--panel); }
+  thead [data-you] { border-radius: 8px 8px 0 0; }
+  tr:last-child td[data-you] { border-radius: 0 0 8px 8px; }
+  [data-state="waiting"] { color: var(--muted); }
+  [data-state="later"] { color: var(--muted); font-size: calc(var(--fs) * 0.8); }
+  [data-state="up"] { background: var(--accent); color: var(--accent-ink); font-weight: 700; border-radius: 6px; }
+  [data-state="next"] { font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--line-strong); border-radius: 6px; }
+}
+// For screen readers only.
+.desk .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

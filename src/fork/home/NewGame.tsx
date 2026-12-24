@@ -59,6 +59,7 @@ export default function NewGame() {
   const [sheet, setSheet] = useState<"events" | number>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [asking, setAsking] = useState(false); // Start over, asked first
   const [discordStatus] = useDiscordStatus();
   const [discord, setDiscord] = useState<DiscordChoice>();
   // A game made whose Discord choice didn't save: the page says so instead of moving on.
@@ -89,7 +90,8 @@ export default function NewGame() {
   }
   function assign(picks: Record<number, FactionId>) {
     setSeats((prev) => {
-      const used = new Set(prev.map((s, i) => (picks[i] ? undefined : s.color)).filter((c): c is FactionColor => !!c));
+      const moving = (s: Seat) => !!s.id && Object.values(picks).includes(s.id); // its seat is emptied, so its colour is free
+      const used = new Set(prev.map((s, i) => (picks[i] || moving(s) ? undefined : s.color)).filter((c): c is FactionColor => !!c));
       return prev.map((s, i) => {
         const id = picks[i];
         if (!id) return Object.values(picks).includes(s.id as FactionId) ? { ...s, id: undefined, color: undefined } : s;
@@ -113,17 +115,20 @@ export default function NewGame() {
     }));
   }
   function processed(str: string, style = mapStyle, n = count) {
-    return str ? processMapString(str, style, n, has("THUNDERS EDGE")) : "";
+    return str ? processMapString(str.replace(/\s+/g, " "), style, n, has("THUNDERS EDGE")) : "";
   }
   function readMap(str: string, style: MapStyle) {
     if (!str.trim() || !MAP_STRING.test(str.trim())) return;
-    const ids = extractFactionIds(str.trim(), style, count, has("THUNDERS EDGE"));
+    const ids = extractFactionIds(str.trim().replace(/\s+/g, " "), style, count, has("THUNDERS EDGE"));
     if (ids && Object.keys(ids).length) assign(ids);
   }
   function changeCount(n: number) {
     setCount(n);
     setMapStyle("standard");
-    if (n % 2) setVariant("normal");
+    // An odd table is a normal game, to a normal game's points.
+    if (n % 2 && alliance) { setVariant("normal"); setVp(10); setVp2(10); }
+    // A partner in a seat that's gone would stop the game from being made.
+    setSeats((prev) => prev.map((s, i) => (i >= n || (s.alliancePartner ?? -1) >= n ? { ...s, alliancePartner: undefined } : s)));
     if (speaker >= n) setSpeaker(0);
   }
   function toggleExpansion(e: Expansion, on: boolean) {
@@ -162,7 +167,7 @@ export default function NewGame() {
   function reset() {
     setCount(6); setSeats(Array.from({ length: 8 }, () => ({}))); setSpeaker(0);
     setExpansions(new Set(START_EXPANSIONS)); setEvents(new Set()); setHide(new Set(START_HIDE));
-    setVariant("normal"); setVp(10); setVp2(10); setMapStyle("standard"); setMapString(""); setPassword(""); setError("");
+    setVariant("normal"); setVp(10); setVp2(10); setMapStyle("standard"); setMapString(""); setPassword(""); setError(""); setAsking(false);
   }
 
   const missing = active.findIndex((s) => !s.id || !s.color || (alliance && s.alliancePartner === undefined));
@@ -321,7 +326,15 @@ export default function NewGame() {
               {blocker ? <p className={kit.sub}>{blocker}</p> : null}
               {error ? <p className={kit.sub} role="alert">{error}</p> : null}
               <Button kind="primary" size="tall" block disabled={!!blocker || pending} onClick={start}>{pending ? "Making the game…" : "Start the game"}</Button>
-              <Button kind="quiet" block onClick={reset}>Start over</Button>
+              {asking ? (
+                <>
+                  <p className={kit.confirm}>Clear every seat, the map and the options?</p>
+                  <div className={kit.buttons}>
+                    <Button onClick={reset}>Clear it all</Button>
+                    <Button onClick={() => setAsking(false)}>Keep it</Button>
+                  </div>
+                </>
+              ) : <Button kind="quiet" block onClick={() => setAsking(true)}>Start over</Button>}
             </>
           )}
         </section>

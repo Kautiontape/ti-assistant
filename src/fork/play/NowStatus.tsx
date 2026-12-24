@@ -3,7 +3,7 @@
 // tracked; the rest of the phase happens on the board. Rules follow upstream's
 // main/phase/status/StatusPhase.tsx (see logic.ts).
 import { useState } from "react";
-import { useCurrentTurn, useOptions, usePlanets, useStrategyCards } from "../../context/dataHooks";
+import { useCurrentTurn, useOptions, usePlanets, useRelics, useStrategyCards } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useAgendaUnlocked, useRound, useSpeaker } from "../../context/stateDataHooks";
@@ -12,12 +12,13 @@ import { sortStrategyCards } from "../../util/strategyCards";
 import { Optional } from "../../util/types/types";
 import {
   missingHomePlanets, revealableObjectives, revealStage, scorablePublics, scorableSecrets,
-  scoredThisPhase, SFTT, throneHolder,
+  scoredThisPhase, secretsWarning, SFTT, throneHolder,
 } from "./logic";
 import styles from "./play.module.scss";
+import { LAST_REVEAL_ROUND, LastObjective } from "./NowEnd";
 import { StatusAbilities } from "./StatusAbilities";
 import { TurnClock } from "./turnClock";
-import { HelpBanner, type Ctx, type Sheet } from "./ui";
+import { HelpBack, type Ctx, type Sheet } from "./ui";
 import { Button, Chip, Choices, cx, kit, More, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import { TfStatusFinish } from "../tfplay/TfTable";
 
@@ -60,7 +61,6 @@ export default function NowStatus(ctx: Ctx) {
     <>
       {hideObjectives ? null : who ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(factions[who]?.color) }} aria-label="Scoring">
-          {helping && helping !== seat ? <HelpBanner who={helping} short={short} stop={() => setHelping(undefined)} /> : null}
           <p className={kit.eyebrow}><span>{who === seat ? "Your scoring" : `${short(who)}'s scoring`}</span></p>
           <Rows>
             {(["public", "secret"] as const).map((which) => {
@@ -73,6 +73,7 @@ export default function NowStatus(ctx: Ctx) {
             })}
             {objectives[SFTT] ? <ThroneRow giver={who} ctx={ctx} /> : null}
           </Rows>
+          <HelpBack ctx={ctx} />
         </section>
       ) : (
         <section className={kit.card} aria-label="Scoring">
@@ -99,8 +100,11 @@ export default function NowStatus(ctx: Ctx) {
               label: <span className={kit.line} style={{ width: "100%" }}>
                 <Chip faction={id} factions={factions} short={short} small />
                 <span className={kit.grow} />
-                <Tag tone={s.publics.length ? "done" : undefined}>{s.publics.length ? "Public ✓" : "Public"}</Tag>
-                <Tag tone={s.secrets.length ? "done" : undefined}>{s.secrets.length ? "Secret ✓" : "Secret"}</Tag>
+                {/* Only what is scored, one above the other: side by side the second was cut off on a 360 px phone. */}
+                <span style={{ display: "grid", gap: 4, justifyItems: "end" }}>
+                  {s.publics.length ? <Tag tone="done">Public ✓</Tag> : null}
+                  {s.secrets.length ? <Tag tone="done">Secret ✓</Tag> : null}
+                </span>
               </span>,
             };
           })} />
@@ -122,12 +126,13 @@ export default function NowStatus(ctx: Ctx) {
             <Button size="small" forOther={speaker !== seat} disabled={w.pending} onClick={() => open({ kind: "reveal", as: speaker })}>{speaker === seat ? "Reveal" : `Reveal for ${short(speaker)}`}</Button>
           </div>
         )}
+        {!hideObjectives && !revealed.length && round > LAST_REVEAL_ROUND ? <LastObjective {...ctx} /> : null}
         <More title="The steps of the phase">
           {/* Upstream's numbered steps, in its order; the first two are tracked above, the rest happen on the board. */}
           <ol className={kit.sub} style={{ margin: 0, paddingLeft: 22, display: "grid", gap: 4 }}>
             <li>Score objectives, in initiative order.</li>
             <li>The speaker reveals an objective.</li>
-            <li>Draw action cards: 1 each, 2 with Neural Motivator; Yssaril draws 3 and discards 1.</li>
+            <li>Draw action cards: 1 each, 2 with Neural Motivator; Yssaril draws 1 more and discards 1.</li>
             <li>Remove command tokens from the board.</li>
             <li>Gain 2 command tokens (Sol 3; 1 more with Hyper Metabolism) and redistribute.</li>
             <li>Ready cards.</li>
@@ -201,6 +206,7 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactica
     .filter((o) => matches(o, q) && !(tactical && (o.id === "Become a Martyr" || o.id === "Prove Endurance")) && !exclude?.includes(o.id))
     .sort((a, b) => a.points - b.points || a.name.localeCompare(b.name));
   const missing = which === "public" ? missingHomePlanets(planets, faction) : [];
+  const full = secretsWarning(objectives, useRelics(), faction, short(faction));
   const score = async (o: Objective) => {
     if (await w.write([Events.ScoreObjectiveEvent(faction, o.id)], `${short(faction)} scored ${o.name}`, faction)) close();
   };
@@ -218,6 +224,7 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactica
       ))}
       {done.length && phase === "STATUS" ? <p className={kit.sub}>{anyPhase ? "Imperial scores one public objective." : `Players normally score one ${which} objective each status phase.`}</p> : null}
       {missing.length ? <p className={kit.sub}>{short(faction)} doesn't control {missing.map((p) => p.name).join(" and ")}. A player without all their home planets can't score public objectives.</p> : null}
+      {which === "secret" && full ? <p className={kit.sub} role="note">{full}</p> : null}
       {which === "secret" ? <p className={kit.sub}>Hands aren't tracked, so every unscored {phase === "STATUS" ? "" : `${phase.toLowerCase()}-phase `}secret is listed. It's public once scored.</p> : null}
       <Search q={q} setQ={setQ} placeholder={which === "public" ? "Find an objective" : "Find a secret"} />
       {list.length ? (
@@ -232,28 +239,31 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactica
   );
 }
 
+// What the giver's note changing hands says and saves, whichever side records it.
 // The user's wording: "{X} gives {Y} Support for the Throne, granting {Y} +1 Victory Point?"
+function throneMove(giver: FactionId, to: FactionId, holder: Optional<FactionId>, short: Ctx["short"]) {
+  const g = short(giver), t = short(to), h = holder ? short(holder) : "";
+  // Unscore first, with the exact holder and giver: upstream's unscore of a
+  // repeatable objective removes the wrong scorer if the holder doesn't match.
+  const events: GameUpdateData[] = [];
+  if (holder) events.push(Events.UnscoreObjectiveEvent(holder, SFTT, giver));
+  if (to !== giver) events.push(Events.ScoreObjectiveEvent(to, SFTT, giver));
+  const sentence = to === giver ? `${h} returns Support for the Throne to ${g}, losing 1 victory point?`
+    : holder ? `${g} moves Support for the Throne from ${h} to ${t}: ${h} loses 1 victory point and ${t} gains 1?`
+    : `${g} gives ${t} Support for the Throne, granting ${t} +1 victory point?`;
+  const label = to === giver ? `${h} returned Support for the Throne to ${g}` : holder ? `${g} moved Support for the Throne from ${h} to ${t}` : `${g} gave Support for the Throne to ${t}`;
+  return { events, sentence, label };
+}
+
 function GiveSheet({ giver, close, ctx }: { giver: FactionId; close: () => void; ctx: Ctx }) {
   const { factions, short, w } = ctx;
   const objectives = useObjectives();
   const order = useOrderedFactionIds("SPEAKER");
   const holder = throneHolder(objectives, giver);
   const [to, setTo] = useState<Optional<FactionId>>();
-  const g = short(giver), t = to ? short(to) : "", h = holder ? short(holder) : "";
-  const sentence = !to ? null
-    : to === giver ? `${h} returns Support for the Throne to ${g}, losing 1 victory point?`
-    : holder ? `${g} moves Support for the Throne from ${h} to ${t}: ${h} loses 1 victory point and ${t} gains 1?`
-    : `${g} gives ${t} Support for the Throne, granting ${t} +1 victory point?`;
-  const confirm = async () => {
-    if (!to) return;
-    // Unscore first, with the exact holder and giver: upstream's unscore of a
-    // repeatable objective removes the wrong scorer if the holder doesn't match.
-    const events: GameUpdateData[] = [];
-    if (holder) events.push(Events.UnscoreObjectiveEvent(holder, SFTT, giver));
-    if (to !== giver) events.push(Events.ScoreObjectiveEvent(to, SFTT, giver));
-    const label = to === giver ? `${h} returned Support for the Throne to ${g}` : holder ? `${g} moved Support for the Throne from ${h} to ${t}` : `${g} gave Support for the Throne to ${t}`;
-    if (await w.write(events, label, giver)) close();
-  };
+  const g = short(giver), h = holder ? short(holder) : "";
+  // None when it's there already: another phone just recorded it.
+  const move = to && to !== (holder ?? giver) ? throneMove(giver, to, holder, short) : undefined;
   return (
     <KitSheet title={`${g}'s Support for the Throne`} close={close}>
       <Choices label={holder ? `It's in ${h}'s play area. Who should hold it instead?` : "Who receives it?"} value={to} onChange={(v) => setTo(v as FactionId)}
@@ -261,10 +271,37 @@ function GiveSheet({ giver, close, ctx }: { giver: FactionId; close: () => void;
           ...order.filter((id) => id !== giver).map((id) => ({ value: id as string, disabled: id === holder, note: id === holder ? "holds it" : undefined, label: <Chip faction={id} factions={factions} short={short} small player={false} /> })),
           ...(holder ? [{ value: giver as string, label: `Back to ${g}` }] : []),
         ]} />
-      {sentence ? (
+      {move ? (
         <>
-          <p className={kit.confirm}>{sentence}</p>
-          <Button kind="primary" size="tall" block disabled={w.pending} onClick={confirm}>Confirm</Button>
+          <p className={kit.confirm}>{move.sentence}</p>
+          <Button kind="primary" size="tall" block disabled={w.pending}
+            onClick={async () => { if (await w.write(move.events, move.label, giver)) close(); }}>Confirm</Button>
+        </>
+      ) : null}
+    </KitSheet>
+  );
+}
+
+// The same move from the receiver's side ("Points changed?"): pick who gave it.
+export function ReceiveSheet({ to, close, ctx }: { to: FactionId; close: () => void; ctx: Ctx }) {
+  const [giver, setGiver] = useState<Optional<FactionId>>();
+  const { factions, short, w } = ctx;
+  const objectives = useObjectives();
+  const order = useOrderedFactionIds("SPEAKER");
+  const holder = giver && throneHolder(objectives, giver);
+  const move = giver && holder !== to ? throneMove(giver, to, holder, short) : undefined;
+  return (
+    <KitSheet title={`${short(to)} received Support for the Throne`} close={close}>
+      <Choices label={`Whose Support for the Throne did ${short(to)} receive?`} value={giver} onChange={(v) => setGiver(v as FactionId)}
+        options={order.filter((id) => id !== to).map((id) => {
+          const holder = throneHolder(objectives, id);
+          return { value: id as string, disabled: holder === to, note: holder ? `${short(holder)} has it` : undefined, label: <Chip faction={id} factions={factions} short={short} small player={false} /> };
+        })} />
+      {move && giver ? (
+        <>
+          <p className={kit.confirm}>{move.sentence}</p>
+          <Button kind="primary" size="tall" block disabled={w.pending}
+            onClick={async () => { if (await w.write(move.events, move.label, giver)) close(); }}>Confirm</Button>
         </>
       ) : null}
     </KitSheet>

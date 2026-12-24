@@ -114,22 +114,27 @@ export function PhotosCard({ ctx }: { ctx: Ctx }) {
   );
 }
 
-// In the status phase, until this round has a photo or this phone says not this round.
+// The camera can still be open when someone starts the next phase or another photo of the round
+// arrives. The file field stays on the page after the reminder has gone, so that photo is still sent.
 export function PhotoReminder({ ctx }: { ctx: Ctx }) {
-  const { gameId } = ctx;
-  const { round, phase } = useGameState();
-  const { ready, photos } = usePhotos(gameId);
+  const { phase } = useGameState();
   const add = useAddPhoto(ctx);
+  return <>{add.field}{phase === "STATUS" ? <ReminderCard gameId={ctx.gameId} add={add} /> : null}</>;
+}
+
+// In the status phase, until this round has a photo or this phone says not this round.
+function ReminderCard({ gameId, add }: { gameId: string; add: ReturnType<typeof useAddPhoto> }) {
+  const { round } = useGameState();
+  const { ready, photos } = usePhotos(gameId);
   const key = `play-photo-skip-${gameId}-${round}`;
   const [skipped, setSkipped] = useState(true);
   useEffect(() => { try { setSkipped(sessionStorage.getItem(key) === "1"); } catch { setSkipped(false); } }, [key]);
-  if (!ready || skipped || phase !== "STATUS" || photos.some((p) => p.round === round && p.phase === "STATUS")) return null;
+  if (!ready || skipped || photos.some((p) => p.round === round && p.phase === "STATUS")) return null;
   const skip = () => { setSkipped(true); try { sessionStorage.setItem(key, "1"); } catch { /* private mode */ } };
   return (
     <section className={kit.card} aria-label="Board photo">
       <p className={kit.eyebrow}><span>Board photo</span></p>
       <p className={kit.sub}>A photo of the board for round {round}, while everyone's scoring.</p>
-      {add.field}
       <div className={kit.buttons}>
         <Button kind="primary" disabled={add.sending} onClick={add.pick}>{add.sending ? "Sending…" : "Take a photo"}</Button>
         <Button onClick={skip}>Not this round</Button>

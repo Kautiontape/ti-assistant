@@ -97,6 +97,9 @@ export type Ctx = {
   tracks: (s: AppSection) => boolean;
 };
 
+// Set once this phone has been asked whose it is in this game (not "play-seat-…", which the start page lists).
+export const askedKey = (gameId: string) => `play-asked-${gameId}`;
+
 // Clocks and times render only in the browser: the server's clock and time zone differ.
 export function useNow(ms = 1000) {
   const [now, setNow] = useState<Optional<number>>();
@@ -114,13 +117,10 @@ export function useMounted() {
   return mounted;
 }
 
-export function HelpBanner({ who, short, stop }: { who: FactionId; short: Ctx["short"]; stop: () => void }) {
-  return (
-    <div className={kit.banner}>
-      <span className={kit.grow}>You're helping <b>{short(who)}</b>. Everything you do is logged as you, for {short(who)}.</span>
-      <Button size="small" onClick={stop}>Stop</Button>
-    </div>
-  );
+// After "Do it for X", the way back at any time, under X's name (beside it, it cut the name on a phone). The save goes back by itself (PlayApp).
+export function HelpBack({ ctx }: { ctx: Ctx }) {
+  if (!ctx.helping || ctx.helping === ctx.seat || ctx.table) return null;
+  return <Button size="small" onClick={() => ctx.setHelping(undefined)}>{ctx.seat ? "Back to your own seat" : "Back to watching"}</Button>;
 }
 
 // Players by points, with points by source (the same sums as upstream's computeVPs).
