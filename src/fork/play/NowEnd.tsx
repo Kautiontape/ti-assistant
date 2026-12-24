@@ -70,8 +70,8 @@ function EndConfirm({ ctx, close }: { ctx: Ctx; close: () => void }) {
   const pts = side ? `${alliance === "alliance-separate" ? `${points(side[0]!)} and ${points(side[1]!)}` : total(side)} point${!alliance && total(side) === 1 ? "" : "s"}${alliance === "alliance-combined" ? " together" : ""}` : "";
   const behind = side ? sides.filter((s) => s !== side && (!byOrder || !alliance || total(s) === total(side))) : [];
   const why = !behind.length ? "" : byOrder ? `, ahead of ${behind.map((s) => (total(s) === total(side!) ? names(s) : `${names(s)} (${total(s)})`)).join(" and ")} on ${rule === "INITIATIVE" ? "initiative" : "speaker order"}` : `, the first to reach ${target}`;
-  // Also with one side there: a point added after the game is over can't change who won.
-  const said: Optional<SaidWinner> = side ? { winner: side[0]!, by: several && byOrder ? "order" : "table" } : undefined;
+  // "alone": nobody else was there, so nobody was asked. A point entered after the end keeps this winner (NowEnd).
+  const said: Optional<SaidWinner> = side ? { winner: side[0]!, by: !several ? "alone" : byOrder ? "order" : "table" } : undefined;
   const end = Events.EndGameEvent();
   return (
     <>
@@ -79,7 +79,7 @@ function EndConfirm({ ctx, close }: { ctx: Ctx; close: () => void }) {
         <>
           <Choices label={`Who reached ${target} first?`} value={side?.[0]} onChange={(v) => setPicked(v)}
             options={sides.map((s) => ({ value: s[0]! as string, label: names(s), note: `${total(s)} points` }))} />
-          <p className={kit.sub}>{settled ? "They got there in this status phase, so the first in initiative order wins." : `Whoever got there first wins, and the app can't tell who that was. If they got there at the same moment, the first in ${rule === "INITIATIVE" ? "initiative" : "speaker"} order wins.`}</p>
+          <p className={kit.sub}>{settled ? "They got there in this status phase, so the first in initiative order wins." : `Whoever got there first wins, and the app can't tell who that was.${alliance ? "" : " In one status phase, that's the first in initiative order. If one agenda gave them both the points, it's the first in speaker order."}`}</p>
         </>
       ) : null}
       {side || !several ? <p className={kit.confirm}>{side ? `End the game with ${names(side)} the winner${side.length > 1 ? "s" : ""} on ${pts}${why}?` : `End the game? ${line(short)}.`}</p> : null}
@@ -185,6 +185,7 @@ export default function NowEnd(ctx: Ctx) {
           {headline}
         </h2>
         {result.how === "open" ? <p className={kit.sub}>Whoever got there first wins. To say who that was, go back to the game below and end it again.</p> : null}
+        {result.how === "alone" ? <p className={kit.sub}>{result.tied.map((s) => `${s.map((id) => short(id)).join(" and ")} (${sideTotal(s, own)})`).join(" and ")} reached {options["victory-points"] ?? 10} too, with points entered after the end. Whoever got there first wins. If that wasn&apos;t {result.winner.map((id) => short(id)).join(" and ")}, go back to the game below and end it again.</p> : null}
         <DmsOpenLine />
       </section>
       <section className={kit.card} aria-label="Results">

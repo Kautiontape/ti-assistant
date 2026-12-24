@@ -105,8 +105,9 @@ export function pickWinner<T extends string>(sides: T[][], reached: readonly (re
 // winner is the side with the most points. With several, the winner is the one
 // that got there first, which the points alone don't say: `said` is what the
 // table confirmed when it ended the game (END_GAME's event, from NowEnd.tsx), and
-// without it nobody is named (`how` is "open").
-export type SaidWinner = { winner: string; by: "order" | "table" };
+// without it nobody is named (`how` is "open"). "alone": only that side was there
+// when the game ended, so nobody was asked.
+export type SaidWinner = { winner: string; by: "order" | "table" | "alone" };
 export type EndRules<T extends string> = {
   variant?: string;
   points: Record<string, number>;
@@ -116,7 +117,7 @@ export type EndRules<T extends string> = {
   order: readonly T[];
   said?: Partial<SaidWinner>;
 };
-export type GameResult<T extends string> = { reached: T[][]; winner: T[]; tied: T[][]; how: "order" | "first" | "open"; target: number };
+export type GameResult<T extends string> = { reached: T[][]; winner: T[]; tied: T[][]; how: "order" | "first" | "alone" | "open"; target: number };
 export function gameResult<T extends string>({ variant, points, partners, target, secondary, order, said }: EndRules<T>): GameResult<T> {
   const alliance = variant === "alliance-combined" || variant === "alliance-separate";
   const reached = rankSides(reachedGroups(variant, points, partners, target, secondary) as T[][], points, order);
@@ -124,7 +125,7 @@ export function gameResult<T extends string>({ variant, points, partners, target
     const first = reached.find((s) => (s as string[]).includes(said?.winner ?? ""));
     const others = reached.filter((s) => s !== first);
     if (!first) return { reached, winner: [], tied: reached, how: "open", target };
-    return said?.by === "order" ? { reached, ...pickWinner([first, ...others], reached, points), how: "order", target } : { reached, winner: first, tied: others, how: "first", target };
+    return said?.by === "order" ? { reached, ...pickWinner([first, ...others], reached, points), how: "order", target } : { reached, winner: first, tied: others, how: said?.by === "alone" ? "alone" : "first", target };
   }
   // Ended early: most points first, ties in `order` (the sort is stable).
   const sides = sidesInOrder(order, partners as Partial<Record<T, T | undefined>>, alliance).sort((a, b) => sideTotal(b, points) - sideTotal(a, points));
@@ -167,7 +168,7 @@ export function resultLine<T extends string>({ winner, tied, how, target }: Game
     : winner.length === 2 && variant === "alliance-separate" ? `${names(winner)} win with ${winner.map((id) => points[id] ?? 0).join(" and ")} points`
       : `${names(winner)} wins with ${top} points`;
   if (how === "first") return `${won}, the first to reach ${target}, ahead of ${withTotals(tied)}`;
-  if (!tied.length) return won;
+  if (!tied.length || how === "alone") return won;
   if (winner.length === 2) return `${won}, ahead of ${tied.map(names).join(" and of ")} ${onTie}`;
   if (tied.every((s) => total(s) === top)) return `${names(winner)} wins ${onTie}, tied with ${tied.map(names).join(" and ")} on ${top} points`;
   return `${won} ${onTie}, ahead of ${withTotals(tied)}`;
