@@ -20,7 +20,7 @@ import { getHandler } from "../../util/api/gameLog";
 import { updateActionLog } from "../../util/api/update";
 import { poster } from "../../util/api/util";
 import { ActionLog, Optional } from "../../util/types/types";
-import { Actor, groupKey, newestGroup } from "./logic";
+import { Actor, actorOf, groupKey, newestGroup } from "./logic";
 
 // Upstream rebuilds these log entries from the event alone (revealObjective.ts,
 // addTech.ts), so the actor also rides inside the event for them.
@@ -101,6 +101,9 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
   return undefined;
 }
 
+// How long the same tap counts as a retry of the one that got no answer, not as a new one.
+const RETRY_MS = 60_000;
+
 // Upstream's useDataUpdate (src/util/api/dataUpdate.ts), but a refused write
 // says why: the server's 409 (src/fork/server/guard.ts) names what changed.
 type Sent = { ok: true } | { ok: false; conflict?: string };
@@ -112,14 +115,16 @@ function useCheckedUpdate() {
     const gameId = databaseFns.getValue("gameId");
     if (!gameId || databaseFns.getValue("viewOnly")) return { ok: false };
     const sent = fetch(`/api/${gameId}/dataUpdate`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ ...data, timestamp: now, gameTime }) });
-    databaseFns.update((stored) => {
-      const handler = getHandler(stored, data);
-      if (!handler || !handler.validate()) return stored;
-      updateGameData(stored, handler.getUpdates());
-      updateActionLog(stored, handler, now, stored.timers?.game ?? 0);
-      if (stored.timers) stored.timers.paused = false;
-      return stored;
-    }, "CLIENT");
+    try {
+      databaseFns.update((stored) => {
+        const handler = getHandler(stored, data);
+        if (!handler || !handler.validate()) return stored;
+        updateGameData(stored, handler.getUpdates());
+        updateActionLog(stored, handler, now, stored.timers?.game ?? 0);
+        if (stored.timers) stored.timers.paused = false;
+        return stored;
+      }, "CLIENT");
+    } catch { databaseFns.reset(); } // an event upstream's handler can't take: the server's answer decides
     try {
       const res = await sent;
       if (res.status === 200) return { ok: true };
@@ -160,7 +165,8 @@ function useCheckedUndo() {
 
 export type Seen = { state: GameState; log: ActionLog; agendas: Partial<Record<AgendaId, Agenda>> };
 
-export interface Toast { id: number; text: string; undo?: boolean; tone?: "error" }
+// `waiting`: a stand-in shown while another save is running.
+export interface Toast { id: number; text: string; undo?: boolean; tone?: "error"; waiting?: boolean }
 
 // `locked` runs instead of a write while the game is view-only (it has a password
 // this device hasn't entered); /play opens its password sheet.
@@ -177,10 +183,28 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
   const lastId = useRef<Optional<string>>(undefined);
-  const partial = useRef<Optional<{ key: string; done: number; id: string }>>(undefined);
+  const partial = useRef<Optional<{ key: string; done: number; id: string; at: number }>>(undefined);
+  const saving = useRef<Optional<string>>(undefined); // the save under way
+  const missed = useRef<Optional<string>>(undefined); // another change tapped while it ran
 
   const show = (t: Omit<Toast, "id">) => setToast({ ...t, id: Date.now() });
   const refuse = () => (locked ? locked() : show({ text: "This game has a password. Enter it to make changes.", tone: "error" }));
+
+  // One save at a time. Buttons grey out meanwhile, but a switch or a key doesn't, so a tap that comes
+  // too early is named, now and again once the save is done, and never dropped in silence.
+  const tooEarly = (label: string) => {
+    missed.current = label;
+    show({ text: `Not saved yet: ${label}. The last change is still saving; tap it again in a moment.`, tone: "error", waiting: true });
+  };
+  const finish = () => {
+    busy.current = false;
+    saving.current = undefined;
+    setPending(false);
+    const late = missed.current;
+    missed.current = undefined;
+    if (late) setToast((t) => ({ id: Date.now(), tone: "error", undo: t?.waiting ? undefined : t?.undo,
+      text: `${t && !t.waiting ? `${t.text.replace(/\.$/, "")}. ` : ""}Not saved: ${late}. It was tapped while the last change was still saving, so tap it again.` }));
+  };
 
   // What this phone shows now, for a sheet to keep from when it opened (`seen` in write()): its
   // writes then say what the phone showed when the sheet opened, not when it was tapped.
@@ -193,21 +217,35 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       refuse();
       return false;
     }
-    if (busy.current) return false;
-    busy.current = true;
-    setPending(true);
-    // A retry of a tap that half-saved (same events) sends only the steps that didn't save, with the
-    // same actor, if the saved part is still the server's newest action; otherwise it starts again.
     const key = JSON.stringify([events, label, as ?? null]);
+    if (busy.current) {
+      if (key !== saving.current) tooEarly(label); // not a second tap on the same button
+      return false;
+    }
+    busy.current = true;
+    saving.current = key;
+    setPending(true);
+    try {
+      return await save(events, label, key, as, opened, inTurn);
+    } catch {
+      show({ text: `Not saved: ${label}. Something went wrong on this phone; check the screen and try again.`, tone: "error" });
+      return false;
+    } finally {
+      finish();
+    }
+  }
+
+  async function save(events: GameUpdateData[], label: string, key: string, as?: FactionId, opened?: Seen, inTurn?: boolean) {
+    // The same tap again after a lost connection sends only the steps the server doesn't have, with the
+    // same actor: a step whose answer was lost may have saved anyway. Steps someone undid since go again.
     let from = 0;
     let id = `${seat ?? "nobody"}:${Date.now()}`;
     const half = partial.current;
     partial.current = undefined;
-    if (half && half.key === key) {
+    if (half && half.key === key && Date.now() - half.at < RETRY_MS) {
       try {
-        const group = newestGroup(await serverNewest());
-        // A step whose answer was lost may have saved anyway: the group's own entries count as saved.
-        if (groupKey(group) === half.id) { from = Math.min(events.length, Math.max(half.done, group.length)); id = half.id; }
+        const there = (await serverNewest()).filter((e) => actorOf(e)?.id === half.id).length;
+        if (there) { from = Math.min(events.length, Math.max(half.done, there)); id = half.id; }
       } catch { /* can't check: start again; expect still guards the turn-flow steps */ }
     }
     const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
@@ -229,13 +267,13 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       try { undoable = groupKey(newestGroup(await serverNewest())) === actor.id; } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
       show({ text: actor.as && !table ? `${label} (you helped)` : label, undo: undoable });
+      return true;
     }
-    busy.current = false;
-    setPending(false);
-    if (!ok && done > 0) {
-      // Part of the tap saved: say which part. After a lost connection the same tap finishes it;
-      // after a refusal (the game moved on) it isn't offered: a retry would act on the new state.
-      if (!conflict) partial.current = { key, done, id: actor.id };
+    // After a lost connection the same tap finishes it; after a refusal (the game moved on) it
+    // isn't offered: a retry would act on the new state.
+    if (!conflict) partial.current = { key, done, id: actor.id, at: Date.now() };
+    if (done > 0) {
+      // Part of the tap saved: say which part.
       const plain = (list: GameUpdateData[]) => list.map((e) => e.action.toLowerCase().replace(/_/g, " ")).join(", ");
       const steps = (list: GameUpdateData[]) => {
         try {
@@ -244,12 +282,12 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
         } catch { return plain(list); }
       };
       show({ text: `Only partly saved: ${label}. Saved: ${steps(events.slice(0, done))}. Not saved: ${steps(events.slice(done))}${conflict ? ` (${conflict}). Check the screen; Undo or fix the saved part by hand if it no longer applies.` : ". Tap it again to save the rest; the saved part won't be repeated."}`, tone: "error" });
-    } else if (!ok) {
+    } else {
       show({ text: conflict
         ? `Not saved: ${label}. The game changed first (${conflict}). Check the screen, then try again if it still applies.`
         : `Not saved: ${label}. Someone may have just done it, or the connection dropped; check and try again.`, tone: "error" });
     }
-    return ok;
+    return false;
   }
 
   // The newest entries as the server has them. Upstream's UNDO removes the
@@ -271,7 +309,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   async function undoNewest(shown?: string) {
     const target = shown ?? lastId.current;
     if (viewOnly) { refuse(); return; }
-    if (!target || busy.current) return;
+    if (!target) return;
+    if (busy.current) { tooEarly("Undo"); return; }
     busy.current = true;
     setPending(true);
     try {
@@ -302,8 +341,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       if (target === lastId.current) lastId.current = undefined;
       show({ text: `Undid: ${describe(group)}` });
     } finally {
-      busy.current = false;
-      setPending(false);
+      finish();
     }
   }
 
