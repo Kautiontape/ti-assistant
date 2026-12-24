@@ -93,31 +93,45 @@ function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat:
 const draftKey = (gameId: string, seat: string, other: string) => `play-dm-draft-${gameId}-${seat}-${other}`;
 const readDraft = (key: string) => { try { return sessionStorage.getItem(key) ?? ""; } catch { return ""; } };
 const writeDraft = (key: string, text: string) => { try { text ? sessionStorage.setItem(key, text) : sessionStorage.removeItem(key); } catch { /* no storage: kept only while the sheet is open */ } };
+// The last message sent in each conversation, until it has gone: a thread that was left and opened again shows it's
+// still on its way, and hears how it ended. `error` is there once it has failed.
+type Sending = { text: string; done: Promise<{ ok: true } | { ok: false; error: string }>; error?: string };
+const sending = new Map<string, Sending>();
 
 function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; other: FactionId; dm: ReturnType<typeof useMessages>; back: () => void }) {
   const { short, factions } = ctx;
   const draft = draftKey(ctx.gameId, seat, other);
   const [text, setTextState] = useState(() => readDraft(draft));
-  const setText = (t: string) => { setTextState(t); writeDraft(draft, t); };
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const setText = (t: string) => { setTextState(t); writeDraft(draft, t); if (sending.get(draft)?.error) sending.delete(draft); };
+  const [out, setOut] = useState(() => sending.get(draft));
+  const [error, setError] = useState(out?.error);
+  const busy = !!out && !error;
   const end = useRef<HTMLDivElement>(null);
   const ended = dm.ended; // no sending once it's over, even before the messages open
   const lines = threadWith(dm.lines, seat, other);
   const newest = lines[lines.length - 1]?.at ?? 0;
   // Reading it: mark it seen when it opens and whenever something new arrives, and keep the newest in view.
   useEffect(() => { dm.read(other); end.current?.scrollIntoView({ block: "end" }); }, [other, newest]); // eslint-disable-line react-hooks/exhaustive-deps
-  const send = async () => {
+  useEffect(() => {
+    if (!out) return;
+    let left = false;
+    void out.done.then((r) => {
+      if (left) return;
+      if (r.ok) { setTextState((now) => (now === out.text ? "" : now)); setOut(undefined); } else setError(r.error);
+    });
+    return () => { left = true; };
+  }, [out]);
+  // The kept draft goes only once the server has the message, and only if nothing else was typed meanwhile.
+  const send = () => {
     const t = text.trim();
     if (!t || busy) return;
-    setBusy(true); setError(undefined);
-    // Out of the kept draft while it's on its way, so coming back to a slow send doesn't offer it again;
-    // back in if it didn't go. Whatever was typed meanwhile stays.
-    writeDraft(draft, "");
-    const r = await dm.send(other, t);
-    setBusy(false);
-    if (r.ok) setTextState((now) => (now === text ? "" : now));
-    else { if (!readDraft(draft)) writeDraft(draft, text); setError(r.error); }
+    const next: Sending = { text, done: dm.send(other, t).then((r) => {
+      if (!r.ok) next.error = r.error;
+      else { sending.delete(draft); if (readDraft(draft) === text) writeDraft(draft, ""); }
+      return r;
+    }) };
+    sending.set(draft, next);
+    setError(undefined); setOut(next);
   };
   return (
     <>
