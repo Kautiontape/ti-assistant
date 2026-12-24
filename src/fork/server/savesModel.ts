@@ -56,39 +56,49 @@ export function batches<T>(items: T[], size: number): T[][] {
   return out;
 }
 
-// Two fields on the game document, both the fork's own:
-// - forkRestore, while a restore runs (and after one that was cut short, until it
-//   is run again): saves are refused, and the phones say so.
-// - forkRestored, from the last restore that finished: its id is what a phone's
-//   save says it has seen (`expect.restored`), so a screen from before it can't
-//   save onto the restored game.
+// Two marks in the game document's `state`, both the fork's own. In `state` because
+// that is the one part of the game the phone's store hands to the screens untouched
+// (buildCompleteState), and upstream only ever writes single fields of it.
+// - state.forkRestore, while a restore runs (and after one that was cut short, until
+//   it is run again): saves are refused, and the phones say so.
+// - state.forkRestored, from the last restore that finished: its id is what a
+//   phone's save says it has seen (`expect.restored`), so a screen from before it
+//   can't save onto the restored game.
 export type Restoring = { id: number; to: string; by: string; at: number; running: true; kind: "rewind" | "rebuild"; before?: string };
 export type Restored = { id: number; to: string; by: string; at: number; kind: "rewind" | "rebuild"; before?: string };
+type Marked = { forkRestore?: Partial<Restoring>; forkRestored?: Partial<Restored> };
+type Game = Record<string, unknown> & { state?: Record<string, unknown> };
 
 // A copy never says "being restored": that is about the database, not the game.
-export function stripMarks<T extends Record<string, unknown>>(game: T): T {
-  const { forkRestore: _running, ...rest } = game;
-  return rest as T;
+export function stripMarks<T extends Game>(game: T): T {
+  if (!game.state || typeof game.state !== "object") return game;
+  const { forkRestore: _running, ...state } = game.state;
+  return { ...game, state };
 }
 
 // The game document a restore writes last: the copy's, except that its sequence
 // number is past the live game's. A phone that tapped since the copy holds the
 // server's updates back until the server's number reaches its own
 // (src/context/DataStore.tsx), so a lower one would never show on that phone.
-export function restoredGame<T extends Record<string, unknown>>(copy: T, liveSequenceNum: number, restored: Restored) {
+export function restoredGame<T extends Game>(copy: T, liveSequenceNum: number, restored: Restored) {
   const seq = Math.max(Number(copy.sequenceNum) || 0, Number(liveSequenceNum) || 0) + 1;
-  return { ...stripMarks(copy), sequenceNum: seq, forkRestored: restored };
+  const { forkRestore: _running, ...state } = copy.state ?? {};
+  return { ...copy, sequenceNum: seq, state: { ...state, forkRestored: restored } };
 }
+
+// The restore a screen shows, for its saves to name (0: none yet).
+export const restoreSeen = (state: object | undefined) => Number((state as Marked | undefined)?.forkRestored?.id) || 0;
 
 // Why a save is refused because of a restore, or undefined. Called inside the
 // save's transaction (guard.ts), with the game document that transaction read.
 // A save that says nothing about restores (upstream's own screens) is taken, as before.
-export function restoreRefusal(game: { forkRestore?: Partial<Restoring>; forkRestored?: Partial<Restored> }, data: { expect?: { restored?: unknown } }): string | undefined {
-  if (game.forkRestore?.running) return "the game is being put back to an earlier moment. If this stays, open Restore and run it again";
+export function restoreRefusal(game: { state?: object }, data: { expect?: { restored?: unknown } }): string | undefined {
+  const state = game.state as Marked | undefined;
+  if (state?.forkRestore?.running) return "the game is being put back to an earlier moment. If this stays, open Restore and run it again";
   const seen = data.expect?.restored;
   if (seen === undefined || seen === null) return;
-  const now = game.forkRestored?.id ?? 0;
-  if (seen !== now) return `the game was put back to an earlier moment${game.forkRestored?.by ? ` by ${game.forkRestored.by}` : ""}, and this screen was from before that`;
+  const last = state?.forkRestored;
+  if (seen !== restoreSeen(state)) return `the game was put back to an earlier moment${last?.by ? ` by ${last.by}` : ""}, and this screen was from before that`;
 }
 
 // One run at a time per key. A request that arrives during a run asks for one more

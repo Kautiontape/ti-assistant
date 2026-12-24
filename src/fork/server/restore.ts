@@ -1,0 +1,166 @@
+import "server-only";
+// Putting a game back from one of its copies in the bucket (saves.ts).
+// - Rewind (the game is in the database): the game document, its action log and
+//   its timers become the chosen moment's. Seats, notes and messages are not touched.
+// - Rebuild (the game is missing from the database): the same, and the seats,
+//   notes, messages, password and Discord settings come back from the newest
+//   private copy, each only where the database has none.
+// The log is hundreds of documents, more than one batch of writes, so a restore
+// is not one transaction. It is made safe to cut short instead:
+//   1. state.forkRestore is set on the game (a transaction): from here every
+//      save is refused (savesModel.restoreRefusal, called by guard.ts).
+//   2. The game as it is now is copied ("before the restore"), which is what
+//      undoing the restore puts back. No copy, no restore.
+//   3. The log is made the copy's: only entries that differ are written.
+//   4. The timers are written.
+//   5. The game document is written last, without the mark and with
+//      state.forkRestored. Phones show the restored game from this write.
+// Killed anywhere before 5, the mark stays, saves stay refused, and running the
+// restore again (to the same moment or another) finishes it; step 2 is not
+// repeated, so the "before" moment is always the game before the first try.
+import { FieldValue, type DocumentData, type DocumentReference, type Firestore } from "firebase-admin/firestore";
+import { getFirestoreAdmin } from "../../util/server";
+import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
+import { batches, enc, logPlan, restoredGame, validMoment, type Restored, type Restoring } from "./savesModel";
+import { storageReady } from "./storage";
+
+const BATCH = 400;
+const DB_MS = 6_000; // a database that doesn't answer in this long counts as down (for the list and the sheet only)
+
+export type RestoreResult =
+  | { ok: true; kind: "rewind" | "rebuild"; to: string; before?: string; deleted: number; written: number; batches: number; tookMs: number; restored: Restored; privateThings?: boolean }
+  | { ok: false; status: number; error: string };
+
+const running: Set<string> = ((globalThis as { __forkRestores?: Set<string> }).__forkRestores ??= new Set());
+
+export const cleanBy = (by: unknown) => (typeof by === "string" ? by.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60) : "") || "someone";
+
+export async function restoreGame(gameId: string, to: string, by: string): Promise<RestoreResult> {
+  if (!storageReady()) return { ok: false, status: 503, error: "This server keeps no copies (no bucket is set)." };
+  if (!validMoment(to)) return { ok: false, status: 400, error: "Which moment? Send its name from the list." };
+  if (running.has(gameId)) return { ok: false, status: 409, error: "A restore of this game is already running. Wait for it." };
+  running.add(gameId);
+  const t0 = Date.now();
+  try {
+    const copy = await readMoment(gameId, to);
+    if (!copy) return { ok: false, status: 404, error: "There is no copy of this game from that moment." };
+    const db = await getFirestoreAdmin();
+    const gameRef = db.collection("games").doc(gameId);
+    const id = Date.now();
+
+    // 1. The mark. If the game isn't there, this is a rebuild and there is nothing to mark.
+    const marked = await db.runTransaction(async (tx) => {
+      const g = await tx.get(gameRef);
+      if (!g.exists) return undefined;
+      const prev = g.get("state.forkRestore") as Restoring | undefined;
+      const mark: Restoring = { id, to, by, at: id, running: true, kind: "rewind", ...(prev?.running && prev.before ? { before: prev.before } : {}) };
+      tx.update(gameRef, { "state.forkRestore": mark });
+      return mark;
+    });
+    const kind = marked ? "rewind" : "rebuild";
+
+    // 2. The game as it is now, unless a restore cut short already kept it.
+    let before = marked?.before;
+    if (marked && !before) {
+      try {
+        before = await copyBefore(gameId, by);
+      } catch (e) {
+        await gameRef.update({ "state.forkRestore": FieldValue.delete() });
+        console.log(`restore: ${gameId}: no copy of the game as it is`, e);
+        return { ok: false, status: 503, error: "The game as it is now couldn't be copied first, so nothing was changed. Try again." };
+      }
+      await gameRef.update({ "state.forkRestore.before": before });
+    }
+
+    // 3. The log.
+    const log = await writeLog(db, gameRef, copy);
+
+    // 4. The timers.
+    const timersRef = db.collection("timers").doc(gameId);
+    if (copy.timers) await timersRef.set(fromCopy(copy.timers));
+    else await timersRef.delete();
+
+    // A rebuild's private things, each only where the database has none.
+    const privateThings = marked ? undefined : await writePrivateThings(db, gameId);
+
+    // 5. The game document, last.
+    const restored: Restored = { id, to, by, at: Date.now(), kind, ...(before ? { before } : {}) };
+    await db.runTransaction(async (tx) => {
+      const g = await tx.get(gameRef);
+      const mine = g.get("state.forkRestore") as Restoring | undefined;
+      if (marked && mine?.id !== id) throw new Error("another restore took over");
+      tx.set(gameRef, fromCopy(restoredGame(copy.game, g.exists ? Number(g.get("sequenceNum")) || 0 : 0, restored)) as DocumentData);
+    });
+    console.log(`restore: ${gameId} ${kind} to ${to} by ${by}: ${log.deleted} deleted, ${log.written} written, ${Date.now() - t0} ms`);
+    // The restored game is the newest moment, like any save's.
+    void copyGame(gameId);
+    return { ok: true, kind, to, before, ...log, tookMs: Date.now() - t0, restored, ...(privateThings === undefined ? {} : { privateThings }) };
+  } catch (e) {
+    console.log(`restore: ${gameId} to ${to} failed`, e);
+    return { ok: false, status: 500, error: "The restore didn't finish. Run it again: it picks up where it stopped." };
+  } finally {
+    running.delete(gameId);
+  }
+}
+
+async function writeLog(db: Firestore, gameRef: DocumentReference, copy: SaveCopy) {
+  const col = gameRef.collection("actionLog");
+  const live = await col.get();
+  const plan = logPlan(new Map(live.docs.map((d) => [d.id, enc(d.data())])), copy.actionLog);
+  const ops: ({ del: string } | { id: string; data: Record<string, unknown> })[] = [...plan.del.map((del) => ({ del })), ...plan.set];
+  const parts = batches(ops, BATCH);
+  for (const part of parts) {
+    const b = db.batch();
+    for (const op of part) {
+      if ("del" in op) b.delete(col.doc(op.del));
+      else b.set(col.doc(op.id), fromCopy(op.data) as DocumentData);
+    }
+    await b.commit();
+  }
+  return { deleted: plan.del.length, written: plan.set.length, batches: parts.length };
+}
+
+// create(): a document that is there (a seat claimed since, a note written since) is left as it is.
+async function writePrivateThings(db: Firestore, gameId: string): Promise<boolean> {
+  const p = await readNewestPrivate(gameId);
+  if (!p) return false;
+  const put = async (ref: DocumentReference, data: unknown) => {
+    if (!data) return;
+    try { await ref.create(fromCopy(data) as DocumentData); } catch (e) { if ((e as { code?: number }).code !== 6) throw e; } // 6: already there
+  };
+  await put(db.collection("forkPrivate").doc(gameId), p.priv);
+  await put(db.collection("passwords").doc(gameId), p.password);
+  for (const [docId, data] of Object.entries(p.notes ?? {})) if (docId.startsWith(`${gameId}__`)) await put(db.collection("forkNotes").doc(docId), data);
+  for (const [docId, data] of Object.entries(p.messages ?? {})) if (docId.startsWith(`${gameId}__`)) await put(db.collection("forkMessages").doc(docId), data);
+  return true;
+}
+
+// ---- what the restore screen (and the command) is shown ----
+
+export type RestoreInfo = {
+  gameId: string;
+  storage: boolean; // this server has a bucket at all
+  bucket: boolean; // and it answered just now
+  db: boolean; // the database answered just now
+  game: { exists: boolean; round?: number; phase?: string; updatedAt?: number; restoring?: Restoring; restored?: Restored } | null; // null: the database didn't answer
+  copies: CopyStatus; // this server's own record of its copying
+  behind: boolean; // the game has changed since the newest copy
+  moments: Moment[]; // newest first
+};
+
+export async function restoreInfo(gameId: string): Promise<RestoreInfo> {
+  const game = (async () => {
+    const db = await getFirestoreAdmin();
+    return within(DB_MS, "the database", db.collection("games").doc(gameId).get());
+  })().catch((e) => { console.log(`restore: ${gameId}: the database didn't answer`, String(e?.message ?? e)); return undefined; });
+  const list = storageReady() ? listMoments(gameId).catch((e) => { console.log(`restore: ${gameId}: the bucket didn't answer`, String(e?.message ?? e)); return undefined; }) : Promise.resolve(undefined);
+  const [g, moments] = await Promise.all([game, list]);
+  const state = (g?.get("state") ?? {}) as { round?: number; phase?: string; forkRestore?: Restoring; forkRestored?: Restored };
+  return {
+    gameId, storage: storageReady(), bucket: !!moments, db: !!g,
+    game: g ? { exists: g.exists, ...(g.exists ? { round: state.round, phase: state.phase, updatedAt: g.updateTime?.toMillis(), ...(state.forkRestore?.running ? { restoring: state.forkRestore } : {}), ...(state.forkRestored ? { restored: state.forkRestored } : {}) } : {}) } : null,
+    copies: copyStatus(gameId),
+    behind: !!g?.exists && !!moments && !state.forkRestore?.running && (moments[0]?.name ?? "") < nameOf(g),
+    moments: moments ?? [],
+  };
+}

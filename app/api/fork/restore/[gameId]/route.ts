@@ -1,0 +1,51 @@
+import { NextResponse } from "next/server";
+import { canEditGame } from "../../../../../server/util/fetch";
+import { readJson } from "../../../../../src/fork/server/body";
+import { cleanBy, restoreGame, restoreInfo } from "../../../../../src/fork/server/restore";
+import { validGameId } from "../../../../../src/fork/server/storage";
+
+// Putting a game back to an earlier moment (src/fork/server/restore.ts,
+// docs/ktn/recovery.md). The restore screen (/restore/<game>) uses this, and so
+// does a plain command when no screen works (docs/ktn/emergency.md):
+//   GET                 the game's moments, newest first, and whether the database and the bucket answer
+//   GET ?text=1         the same as plain lines, for a terminal
+//   POST {to, by}       put the game back to the moment named `to` ("newest" for the newest), done by `by`
+// Anyone who may change the game may restore it (a game with a password: only a
+// device that has entered it), as with every other change; who did it is kept
+// in the game and in the "before" moment. Nothing private is ever in an answer.
+const no = { "Cache-Control": "no-store" };
+const err = (error: string, status: number) => NextResponse.json({ error }, { status, headers: no });
+
+export async function GET(req: Request, { params }: { params: Promise<{ gameId: string }> }) {
+  const { gameId } = await params;
+  if (!validGameId(gameId)) return err("There's no such game.", 404);
+  const info = await restoreInfo(gameId);
+  if (new URL(req.url).searchParams.get("text") === null) return NextResponse.json(info, { headers: no });
+  const utc = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+  const lines = [
+    `Game ${gameId}: ${info.game === null ? "the database is not answering" : !info.game.exists ? "NOT in the database (a restore rebuilds it)" : `round ${info.game.round}, ${info.game.phase}`}`
+      + `${info.game?.restoring ? `. A RESTORE DID NOT FINISH (to ${info.game.restoring.to}): run it again` : ""}`,
+    !info.storage ? "This server keeps no copies." : !info.bucket ? `The copies can't be reached right now.${info.copies.lastOkAt ? ` Last copy made ${utc(info.copies.lastOkAt)} UTC.` : ""}` : `${info.moments.length} moments, newest first (times in UTC).${info.behind ? " The newest change is not copied yet." : ""}`,
+    "",
+    ...info.moments.map((m) => `${m.name}  ${utc(m.at)}  round ${m.round ?? "?"} ${m.phase ?? "?"}  ${m.entries ?? "?"} entries  ${m.kind === "before" ? "[BEFORE A RESTORE] " : ""}${m.label}`),
+  ];
+  return new Response(lines.join("\n") + "\n", { headers: { "Content-Type": "text/plain; charset=utf-8", ...no } });
+}
+
+export async function POST(req: Request, { params }: { params: Promise<{ gameId: string }> }) {
+  const { gameId } = await params;
+  if (!validGameId(gameId)) return err("There's no such game.", 404);
+  const read = await readJson(req);
+  if (!read.ok) return read.res.status === 413 ? read.res : err("Send {\"to\": \"<moment>\", \"by\": \"<your name>\"}.", 400);
+  const body = read.body as { to?: unknown; by?: unknown } | null;
+  if (!body || typeof body.to !== "string") return err("Send {\"to\": \"<moment>\", \"by\": \"<your name>\"}.", 400);
+  if (!(await canEditGame(gameId))) return err("This game has a password. Restore it from a device that has entered it.", 403);
+  let to = body.to;
+  if (to === "newest") {
+    const info = await restoreInfo(gameId);
+    if (!info.moments.length) return err(info.bucket ? "There are no copies of this game." : "The copies can't be reached right now.", info.bucket ? 404 : 503);
+    to = info.moments[0]!.name;
+  }
+  const r = await restoreGame(gameId, to, cleanBy(body.by));
+  return r.ok ? NextResponse.json(r, { headers: no }) : err(r.error, r.status);
+}
