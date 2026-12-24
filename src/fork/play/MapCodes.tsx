@@ -61,7 +61,7 @@ export function MapCodes({ mapString, homes, expansions }: { mapString: string; 
         <p className={kit.label}>Tabletop Simulator string</p>
         <textarea ref={text} className={kit.num} style={STRING} readOnly rows={4} value={tts} aria-label="Tabletop Simulator string" onFocus={(e) => e.currentTarget.select()} />
         <Button block onClick={copy}>Copy the TTS string</Button>
-        <p className={kit.sub} role="status">{(said.of === tts && said.text) || "0 is a home system. The mod moves each player's home marker there."}</p>
+        <p className={kit.sub} aria-live="polite">{(said.of === tts && said.text) || "0 is a home system. The mod moves each player's home marker there."}</p>
       </div>
     </More>
   );

@@ -356,6 +356,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
     const rows = stripRows();
     // Tabs where there's something to choose from; the other steps have one thing to show.
     const tabs = step?.type === "snake" || choosingKing || (!step && !ended);
+    const emptyMap = d.style !== "nucleus" && s.speaker === undefined; // nothing on it but Mecatol Rex, until priority sets the seats
     const mapOnStage = tabs ? view === "map" : ended || (step?.type === "turns" && acting === undefined);
     return (
       <div className={cx(kit.root, styles.root, draft.desk, draft.live)} style={{ "--rows": rows.length } as React.CSSProperties} {...rootAttrs(prefs)} data-log={d.log.length}>
@@ -369,34 +370,33 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
         <DraftStrip names={d.order.map(nameOf)} you={me !== undefined ? d.order.indexOf(me) : undefined} rows={rows} />
 
         <main className={cx(draft.wide, draft.run)}>
-          <div className={draft.stage}>
+          <div className={cx(draft.stage, tabs && kinds.length > 4 && draft.stacked)}>
             {ended ? null : <div className={draft.stageHead}>{stageTitle()}{tabs ? <Choices label="Show" hideLabel value={view} onChange={setView} options={kinds.map((v) => ({ value: v, label: TABS[v] }))} /> : null}</div>}
-            {mapOnStage ? board(cx(draft.stageMap, ended && draft.whole), ended) : tabs ? cards() : hands()}
+            {mapOnStage ? <>{emptyMap ? <p className={kit.sub}>Slices go on the map when priority sets the seats.</p> : null}{board(cx(draft.stageMap, ended && draft.whole), ended)}</> : tabs ? cards() : hands()}
           </div>
           <aside className={draft.rail} aria-label="Details">
             {thing ? <DockContext.Provider value={true}>{pickSheet(thing)}</DockContext.Provider> : (
               <>
                 {!step ? now() : null}
                 {last && !d.gameId ? (
-                  <section className={cx(kit.card, draft.quietCard)} aria-label="Last pick">
+                  <section className={cx(kit.card, draft.quietCard, draft.lastPick)} aria-label="Last pick">
                     <p className={kit.eyebrow}><span>Last pick</span></p>
                     <p className={kit.confirm}>{undoLabel().replace(/^t/, "T")}</p>
-                    <Button size="small" className={draft.own} disabled={api.pending} onClick={() => (undoReveals ? setSheet({ kind: "undo", step: undoReveals, seen: d.log.length }) : undo(d.log.length))}>Undo</Button>
+                    <Button size="small" disabled={api.pending} onClick={() => (undoReveals ? setSheet({ kind: "undo", step: undoReveals, seen: d.log.length }) : undo(d.log.length))}>Undo</Button>
                   </section>
                 ) : null}
                 {myCardsCard(draft.quietCard)}
                 {!step ? <section className={cx(kit.card, draft.quietCard, draft.slim)} aria-label="Map codes">{codes()}</section> : null}
-                {step && !mapOnStage ? (
+                {step && !mapOnStage && !emptyMap ? (
                   <section className={cx(kit.card, draft.quietCard)} aria-label="Map so far">
                     <p className={kit.eyebrow}><span>Map so far</span></p>
-                    {board(draft.soFar)}
-                    {d.style !== "nucleus" && s.speaker === undefined ? <p className={kit.sub}>Slices go on when priority sets the seats.</p> : null}
+                    {board(cx(draft.soFar, me !== undefined && myCards.length > 0 && draft.snug))}
                   </section>
                 ) : null}
                 <div className={draft.own}>
-                  {ended ? <Button kind="quiet" onClick={() => setView("slice")}>See the slices and Kings</Button> : null}
+                  {ended ? <Button kind="quiet" onClick={() => setView("slice")}>Slices and Kings</Button> : null}
                   <Button kind="quiet" onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "who" }); }}>What everyone has</Button>
-                  <Button kind="quiet" onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "how" }); }}>How this draft runs</Button>
+                  {step ? <Button kind="quiet" onClick={(e) => { opener.current = e.currentTarget; setSheet({ kind: "how" }); }}>How this draft runs</Button> : null}
                 </div>
               </>
             )}
@@ -514,7 +514,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   function myCardsCard(className?: string) {
     return me !== undefined && myCards.length ? (
       <section className={cx(kit.card, className)} aria-label="Your cards">
-        <p className={kit.eyebrow}><span>Your cards</span><span>{d.gameId ? "Everyone can see them now" : "Only on your phone until shown"}</span></p>
+        <p className={kit.eyebrow}><span>Your cards</span><span>{d.gameId ? "Everyone can see them now" : wide ? (step ? "Secret until shown" : "Shown to everyone") : "Only on your phone until shown"}</span></p>
         <ul className={styles.list}>{myCards.map((c) => <li key={c}><RefCard f={c} name={fname(c)} /><span className={kit.grow} />{roleOf(me, c)}</li>)}</ul>
       </section>
     ) : null;
@@ -528,7 +528,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   function roleOf(p: number, card: string) {
     if (s.priority[p] === card) return <Tag>Priority</Tag>;
     if (s.homes[p]?.card === card) return <Tag>Home</Tag>;
-    if (s.units[p] === card) return <Tag>Starting units</Tag>;
+    if (s.units[p] === card) return <Tag>{wide ? "Units" : "Starting units"}</Tag>;
     if (myHand?.staged === card) return <Tag tone="now">Picked</Tag>;
     return null;
   }
