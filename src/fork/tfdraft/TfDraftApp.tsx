@@ -3,8 +3,8 @@
 // same draft. In turn-based steps anyone can pick for whoever is up, as in
 // /play. In secret steps a phone picks for its own player; picking for someone
 // else shows their cards, so it asks first. Seeing a player's cards takes their
-// seat key (useTfDraft.ts): choosing who holds the phone claims that seat, and a
-// seat another phone holds asks for its PIN.
+// seat key (useTfDraft.ts): choosing who holds the phone asks, then claims that
+// seat, and a seat another phone holds asks for its PIN.
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import FactionIcon from "../../components/FactionIcon/FactionIcon";
@@ -28,7 +28,8 @@ type View = "slice" | "seat" | "pack" | "king" | "map";
 // What getting a seat's key is for: this phone's own seat, a secret pick for someone, or helping with a home pick.
 type SeatUse = "me" | "peek" | "help";
 // pin: a PIN shown once; others (from the owner's new PIN) is how many other phones are on the seat, and signOut the open "Sign out other phones" confirm.
-type SheetState = { kind: "me"; error?: string } | { kind: "peek"; player: number } | { kind: "join"; player: number; then: SeatUse; error?: string } | { kind: "pin"; player: number; pin: string; others?: number; signOut?: boolean; error?: string }
+// claim: the question before this phone sets up a seat as its own, so a tap on the wrong name takes nobody's seat.
+type SheetState = { kind: "me"; error?: string } | { kind: "claim"; player: number } | { kind: "peek"; player: number } | { kind: "join"; player: number; then: SeatUse; error?: string } | { kind: "pin"; player: number; pin: string; others?: number; signOut?: boolean; error?: string }
   | { kind: "replace"; player: number; step: SecretStep; value: string } | { kind: "undo"; step: SecretStep; seen: number } | { kind: SnakeKind; value: number | string };
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -250,8 +251,8 @@ function Live({ d }: { d: TfDraft }) {
           <Choices list label="Who's holding this phone?" hideLabel value={me === undefined ? "watching" : String(me)}
             onChange={(v) => {
               const p = v === "watching" ? undefined : Number(v);
+              if (p !== undefined && p !== me && !d.gameId && !hasKey(p)) return setSheet({ kind: "claim", player: p });
               setMe(p); setPeek(undefined); setSheet(undefined);
-              if (p !== undefined && !d.gameId && !hasKey(p)) { claimedFor.current = p; void takeSeat(p, "me"); }
             }}
             options={[...d.players.map((_, p) => ({ value: String(p), label: nameOf(p) })), { value: "watching", label: "Nobody: just watching" }]} />
           {me !== undefined && !d.gameId && !hasKey(me) ? <Button block disabled={seatBusy} onClick={() => takeSeat(me, "me")}>Use {nameOf(me)}&apos;s seat on this phone</Button> : null}
@@ -262,6 +263,13 @@ function Live({ d }: { d: TfDraft }) {
             </Rows>
           ) : null}
           {sheet.error ? <p className={kit.sub} role="alert">{sheet.error}</p> : null}
+        </Sheet>
+      ) : sheet?.kind === "claim" ? (
+        <Sheet title={`Is this ${nameOf(sheet.player)}'s phone?`} close={() => setSheet(undefined)}>
+          <p className={kit.confirm}>Keep {nameOf(sheet.player)}&apos;s seat and cards on this phone?</p>
+          <p className={kit.sub}>Another phone then needs a PIN from this one to see {nameOf(sheet.player)}&apos;s cards. If the seat is already on another phone, this one asks for its PIN.</p>
+          <Button kind="primary" size="tall" block disabled={seatBusy} onClick={() => { const p = sheet.player; claimedFor.current = p; setMe(p); setPeek(undefined); setSheet(undefined); void takeSeat(p, "me"); }}>Set up {nameOf(sheet.player)} on this phone</Button>
+          <Button block onClick={() => setSheet({ kind: "me" })}>Back</Button>
         </Sheet>
       ) : sheet?.kind === "peek" ? (
         <Sheet title={`Pick for ${nameOf(sheet.player)}?`} close={() => setSheet(undefined)}>

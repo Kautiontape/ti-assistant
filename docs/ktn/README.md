@@ -135,7 +135,8 @@ That document also holds the draft's seat keys (`seats`,
 (a draft made before the seed existed gets one on its next change). When the
 game is created the document keeps only the seats' key hashes, so a phone
 holding a seat that asks for its cards gets 410 "The game has been created."
-while any other phone gets the usual 403. A phone claims a seat with
+while any other phone gets the usual 403. Tapping a name in "Who's holding this
+phone?" asks before it sets that seat up, as /play does. A phone claims a seat with
 `POST {action: "claim", player}` for a key and a 6-digit PIN (a taken seat
 needs its PIN) and sends the key
 as `X-Seat-Key` to read that seat's hand and make its secret and home picks.
