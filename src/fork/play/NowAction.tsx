@@ -111,6 +111,21 @@ export default function NowAction(ctx: Ctx) {
 
   return (
     <>
+      {/* Above the turn's card, which grows a line with each answer: the buttons must not move under a thumb. */}
+      {myPrompt ? (
+        <section className={kit.card} aria-label="Secondary">
+          <p className={kit.eyebrow}><span>{(isCard as StrategyCard).name} was played</span></p>
+          <h2 className={kit.title}>Follow the secondary?</h2>
+          <p className={kit.sub}>{(isCard as StrategyCard).secondary}</p>
+          <div className={kit.buttons}>
+            {/* Nekro Virus can't research on the Technology secondary (ActionPhase.tsx). */}
+            <Button kind="primary" disabled={w.pending} onClick={() => selected === "Technology" && seat !== "Nekro Virus" && ctx.tracks("TECHS")
+              ? open({ kind: "research", faction: seat!, follow: true })
+              : w.write(followEvents(selected, seat!), `${short(seat)} followed the secondary`)}>{selected === "Technology" && seat !== "Nekro Virus" && ctx.tracks("TECHS") ? "Follow and research" : "Follow"}</Button>
+            <Button disabled={w.pending} onClick={() => w.write([Events.MarkSecondaryEvent(seat!, "SKIPPED")], `${short(seat)} skipped the secondary`)}>Skip</Button>
+          </div>
+        </section>
+      ) : null}
       {mine ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(f?.color) }} aria-label="Your turn">
           {helping && helping !== seat ? <HelpBanner who={active} short={short} stop={() => setHelping(undefined)} /> : null}
@@ -182,20 +197,6 @@ export default function NowAction(ctx: Ctx) {
           <Button forOther block onClick={() => setHelping(active)}>Do it for {short(active)}</Button>
         </section>
       )}
-      {myPrompt ? (
-        <section className={kit.card} aria-label="Secondary">
-          <p className={kit.eyebrow}><span>{(isCard as StrategyCard).name} was played</span></p>
-          <h2 className={kit.title}>Follow the secondary?</h2>
-          <p className={kit.sub}>{(isCard as StrategyCard).secondary}</p>
-          <div className={kit.buttons}>
-            {/* Nekro Virus can't research on the Technology secondary (ActionPhase.tsx). */}
-            <Button kind="primary" disabled={w.pending} onClick={() => selected === "Technology" && seat !== "Nekro Virus" && ctx.tracks("TECHS")
-              ? open({ kind: "research", faction: seat!, follow: true })
-              : w.write(followEvents(selected, seat!), `${short(seat)} followed the secondary`)}>{selected === "Technology" && seat !== "Nekro Virus" && ctx.tracks("TECHS") ? "Follow and research" : "Follow"}</Button>
-            <Button disabled={w.pending} onClick={() => w.write([Events.MarkSecondaryEvent(seat!, "SKIPPED")], `${short(seat)} skipped the secondary`)}>Skip</Button>
-          </div>
-        </section>
-      ) : null}
       {actor ? <MartyrCard actor={actor} active={active} ctx={ctx} /> : null}
       {isCard ? <SpliceStatus card={selected} active={active} ctx={ctx} /> : null}
       {isCard ? <SecondariesCard card={isCard as StrategyCard} active={active} ctx={ctx} /> : null}
