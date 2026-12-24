@@ -54,7 +54,7 @@ import { RaceTeams, raceTeams } from "./RaceTeams";
 import NowStatus, { StatusSheet } from "./NowStatus";
 import NowStrategy from "./NowStrategy";
 import NowSetup, { RapidSheet, SetupChoiceSheet, StartingSheet } from "./NowSetup";
-import { PHASES, useMounted, useRace, type Sheet, type Ctx } from "./ui";
+import { askedKey, PHASES, useMounted, useRace, type Sheet, type Ctx } from "./ui";
 import { PlayPopouts } from "./things";
 import { LockedBanner, UnlockSheet } from "./NowLocked";
 import { BaalSheet, SingularitySheet } from "./TacticalExtras";
@@ -127,6 +127,14 @@ export default function PlayApp() {
   };
   const { prefs, setPrefs } = useDevicePrefs();
   const table = prefs.always;
+  // Someone who joins by code has no seat yet: ask whose phone this is, once.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(`play-seat-${gameId}`) || localStorage.getItem(askedKey(gameId)) || localStorage.getItem("play-always-actions") === "1") return;
+      localStorage.setItem(askedKey(gameId), "1");
+    } catch { return; }
+    if (state.phase !== "END") setOpened((o) => o ?? { sheet: { kind: "seat" } });
+  }, [gameId]);
   const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }));
   // A sheet that acts in one phase (reveal, vote, pass…) closes when the phase or round ends,
   // so it can't act on a phase that's over; sheets that only show or edit the game stay.
