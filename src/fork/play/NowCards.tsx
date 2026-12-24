@@ -196,7 +196,7 @@ const BRILLIANT = "Universities of Jol-Nar" as FactionId;
 export function SecondariesCard({ card, active, ctx }: { card: StrategyCard; active: FactionId; ctx: Ctx }) {
   const { factions, short, w, open, seat } = ctx;
   const currentTurn = useCurrentTurn();
-  const order = useOrderedFactionIds("SPEAKER").filter((id) => id !== active);
+  const order = useOrderedFactionIds("SPEAKER", undefined, active).filter((id) => id !== active); // from the active player's left (rule 82.1)
   // Following a Twilight's Fall splice card also joins the splice (followEvents).
   const mark = (id: FactionId, state: "DONE" | "SKIPPED" | "PENDING") => w.write(state === "DONE" ? followEvents(card.id, id) : state === "PENDING" ? reopenEvents(card.id, id, getSpliceParticipants(currentTurn).includes(id)) : [Events.MarkSecondaryEvent(id, state)],
     state === "PENDING" ? `${short(id)}'s secondary is open again` : `${short(id)} ${state === "DONE" ? "followed" : "skipped"} ${card.name}`, id);
