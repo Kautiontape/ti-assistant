@@ -19,6 +19,7 @@ export type Expect = {
   active?: string; // whose turn the phone showed
   turn?: TurnShown; // the turn this write belongs to, from a sheet or button of that turn
   noAction?: boolean; // the phone showed no action chosen this turn
+  noComponent?: boolean; // PLAY_COMPONENT: the phone showed no component used this turn
   noCombat?: boolean; // START_COMBAT: the phone showed no combat open (one left open from an earlier turn counts)
   openCombat?: boolean; // END_COMBAT: the phone showed a combat still open (maybe left open from an earlier turn)
   newest?: number; // UNDO (and /play's own undos of a resolve): the server time of the entry the phone means to undo
@@ -95,6 +96,8 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   const moved = Object.entries(ex.holders ?? {}).find(([id, who]) => (gameData.strategycards?.[id as StrategyCardId]?.faction ?? "None") !== who)?.[0];
   if (moved) throw new ForkConflict(`${moved} has already changed hands`);
   if (ex.noAction && turn.some((e) => e.data.action === "SELECT_ACTION")) throw new ForkConflict("this turn's action is already chosen");
+  const used = ex.noComponent && (turn.find((e) => e.data.action === "PLAY_COMPONENT")?.data as { event?: { name?: string } } | undefined)?.event?.name;
+  if (used) throw new ForkConflict(`${used} was already used this turn`);
   if (ex.noCombat && (await combatOpen(t, gameRef, turn))) throw new ForkConflict("a combat is already open");
   if (ex.openCombat && !(await combatOpen(t, gameRef, turn))) throw new ForkConflict("no combat is open");
   if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`agenda ${s.agendaNum} is on now`);

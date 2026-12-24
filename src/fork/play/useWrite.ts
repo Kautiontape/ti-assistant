@@ -89,6 +89,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "REVEAL_OBJECTIVE":
       // A reveal tapped in one phase that arrives after the game moved on is refused.
       return { phase: state.phase, round: state.round };
+    case "PLAY_COMPONENT":
+      return { noComponent: true };
     case "START_COMBAT":
       return { noCombat: true };
     case "END_COMBAT":

@@ -98,7 +98,7 @@ function usePlayedInfo(played: Optional<string>): Optional<{ id: string; name: s
 export function usePlayedComponent() {
   const currentTurn = useCurrentTurn();
   return getLogEntries<{ action: "PLAY_COMPONENT"; event: { name: string; factionId: FactionId } }>(currentTurn, "PLAY_COMPONENT")
-    .map((e) => e.data.event.name).reverse()[0];
+    .map((e) => e.data.event.name)[0];
 }
 
 export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx }) {
@@ -175,11 +175,14 @@ function SsruuAgent({ active, copied, ctx }: { active: FactionId; copied: Option
 export function ComponentSheet({ faction, close, ctx }: { faction: FactionId; close: () => void; ctx: Ctx }) {
   const { short, w, factions } = ctx;
   const usable = useUsableComponents(faction, factions);
+  const info = usePlayedInfo(usePlayedComponent());
   const [q, setQ] = useState("");
   const shown = usable.filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
   const play = async (u: Usable) => {
     if (await w.write([{ action: "PLAY_COMPONENT", event: { name: normalise(u.id), factionId: faction } } as unknown as GameUpdateData], `${short(faction)} used ${u.name}`, faction)) close();
   };
+  // Another phone recorded one while this list was open: a turn has one, and a second would use up both.
+  if (info && !w.pending) return <KitSheet title={`${short(faction)}'s component action`} close={close}><p className={kit.sub}>{info.name} was just recorded for this turn. If that's wrong, take it back on Now first.</p></KitSheet>;
   return (
     <KitSheet title={`${short(faction)}'s component action`} close={close}>
       <input className={kit.search} type="search" placeholder="Find a component" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a component" />
