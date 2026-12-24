@@ -35,12 +35,28 @@ const running: Set<string> = ((globalThis as { __forkRestores?: Set<string> })._
 
 export const cleanBy = (by: unknown) => (typeof by === "string" ? by.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60) : "") || "someone";
 
+// A write that isn't in a transaction isn't tried again by the client when a save's
+// transaction holds the document ("ABORTED: Transaction lock timeout"), and saves do
+// arrive during a restore. Every write here can be repeated, so it is.
+const BUSY = new Set([4, 10, 14]); // deadline exceeded, aborted, unavailable
+async function hard<T>(write: () => Promise<T>): Promise<T> {
+  for (let n = 1; ; n++) {
+    try {
+      return await write();
+    } catch (e) {
+      if (n >= 6 || !BUSY.has(Number((e as { code?: unknown }).code))) throw e;
+      await new Promise((r) => setTimeout(r, 150 * n));
+    }
+  }
+}
+
 export async function restoreGame(gameId: string, to: string, by: string): Promise<RestoreResult> {
   if (!storageReady()) return { ok: false, status: 503, error: "This server keeps no copies (no bucket is set)." };
   if (!validMoment(to)) return { ok: false, status: 400, error: "Which moment? Send its name from the list." };
   if (running.has(gameId)) return { ok: false, status: 409, error: "A restore of this game is already running. Wait for it." };
   running.add(gameId);
   const t0 = Date.now();
+  let step = "reading the copy";
   try {
     const copy = await readMoment(gameId, to);
     if (!copy) return { ok: false, status: 404, error: "There is no copy of this game from that moment." };
@@ -48,6 +64,7 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     const gameRef = db.collection("games").doc(gameId);
     const id = Date.now();
 
+    step = "the mark";
     // 1. The mark. If the game isn't there, this is a rebuild and there is nothing to mark.
     const marked = await db.runTransaction(async (tx) => {
       const g = await tx.get(gameRef);
@@ -59,30 +76,35 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     });
     const kind = marked ? "rewind" : "rebuild";
 
+    step = "the copy of the game as it is";
     // 2. The game as it is now, unless a restore cut short already kept it.
     let before = marked?.before;
     if (marked && !before) {
       try {
         before = await copyBefore(gameId, by);
       } catch (e) {
-        await gameRef.update({ "state.forkRestore": FieldValue.delete() });
+        await hard(() => gameRef.update({ "state.forkRestore": FieldValue.delete() }));
         console.log(`restore: ${gameId}: no copy of the game as it is`, e);
         return { ok: false, status: 503, error: "The game as it is now couldn't be copied first, so nothing was changed. Try again." };
       }
-      await gameRef.update({ "state.forkRestore.before": before });
+      await hard(() => gameRef.update({ "state.forkRestore.before": before }));
     }
 
+    step = "the log";
     // 3. The log.
     const log = await writeLog(db, gameRef, copy);
 
+    step = "the timers";
     // 4. The timers.
     const timersRef = db.collection("timers").doc(gameId);
-    if (copy.timers) await timersRef.set(fromCopy(restoredTimers(copy.timers, id)));
-    else await timersRef.delete();
+    const timers = copy.timers;
+    if (timers) await hard(() => timersRef.set(fromCopy(restoredTimers(timers, id))));
+    else await hard(() => timersRef.delete());
 
     // A rebuild's private things, each only where the database has none.
     const privateThings = marked ? undefined : await writePrivateThings(db, gameId);
 
+    step = "the game document";
     // 5. The game document, last.
     const restored: Restored = { id, to, by, at: Date.now(), kind, ...(before ? { before } : {}) };
     await db.runTransaction(async (tx) => {
@@ -96,7 +118,7 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     void copyGame(gameId);
     return { ok: true, kind, to, before, ...log, tookMs: Date.now() - t0, restored, ...(privateThings === undefined ? {} : { privateThings }) };
   } catch (e) {
-    console.log(`restore: ${gameId} to ${to} failed`, e);
+    console.log(`restore: ${gameId} to ${to} failed at ${step}`, e);
     return { ok: false, status: 500, error: "The restore didn't finish. Run it again: it picks up where it stopped." };
   } finally {
     running.delete(gameId);
@@ -110,12 +132,14 @@ async function writeLog(db: Firestore, gameRef: DocumentReference, copy: SaveCop
   const ops: ({ del: string } | { id: string; data: Record<string, unknown> })[] = [...plan.del.map((del) => ({ del })), ...plan.set];
   const parts = batches(ops, BATCH);
   for (const part of parts) {
-    const b = db.batch();
-    for (const op of part) {
-      if ("del" in op) b.delete(col.doc(op.del));
-      else b.set(col.doc(op.id), fromCopy(op.data) as DocumentData);
-    }
-    await b.commit();
+    await hard(() => {
+      const b = db.batch();
+      for (const op of part) {
+        if ("del" in op) b.delete(col.doc(op.del));
+        else b.set(col.doc(op.id), fromCopy(op.data) as DocumentData);
+      }
+      return b.commit();
+    });
   }
   return { deleted: plan.del.length, written: plan.set.length, batches: parts.length };
 }
