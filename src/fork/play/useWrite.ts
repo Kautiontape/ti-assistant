@@ -119,6 +119,9 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
 
 // How long the same tap counts as a retry of the one that got no answer, not as a new one.
 const RETRY_MS = 60_000;
+// A connection that is up but dead never answers: give up on a save, or on a look at the server's log, after this
+// long (a save gets the time the server needs to retry a busy game). "Saving" shows once a save is slow.
+const SAVE_MS = 20_000, LOOK_MS = 5_000, SLOW_MS = 2_500;
 const NEWEST = 10; // how many of the server's newest entries a save or an undo looks at
 
 // Upstream's useDataUpdate (src/util/api/dataUpdate.ts), but a refused write
@@ -131,7 +134,7 @@ function useCheckedUpdate() {
     const gameTime: number = databaseFns.getValue("timers.game") ?? 0;
     const gameId = databaseFns.getValue("gameId");
     if (!gameId || databaseFns.getValue("viewOnly")) return { ok: false };
-    const sent = fetch(`/api/${gameId}/dataUpdate`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ ...data, timestamp: now, gameTime }) });
+    const sent = fetch(`/api/${gameId}/dataUpdate`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ ...data, timestamp: now, gameTime }), signal: AbortSignal.timeout(SAVE_MS) });
     try {
       databaseFns.update((stored) => {
         const handler = getHandler(stored, data);
@@ -243,12 +246,14 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     busy.current = true;
     saving.current = key;
     setPending(true);
+    const slow = setTimeout(() => show({ text: `Saving: ${label}…`, waiting: true }), SLOW_MS);
     try {
       return await save(events, label, key, as, opened, inTurn);
     } catch {
       show({ text: `Not saved: ${label}. Something went wrong on this phone; check the screen and try again.`, tone: "error" });
       return false;
     } finally {
+      clearTimeout(slow);
       finish();
     }
   }
@@ -264,7 +269,12 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       try {
         const there = (await serverNewest()).filter((e) => actorOf(e)?.id === half.id).length;
         if (there) { from = Math.min(events.length, Math.max(half.done, there)); id = half.id; }
-      } catch { /* can't check: start again; expect still guards the turn-flow steps */ }
+      } catch {
+        // Can't check, so it isn't sent: it might be saved twice.
+        partial.current = half;
+        show({ text: `Not saved: ${label}. This phone can't reach the game; check the connection and tap it again.`, tone: "error" });
+        return false;
+      }
     }
     const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
     let ok = true;
@@ -322,7 +332,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     return (await serverNewestWithTimes()).entries;
   }
   async function serverNewestWithTimes() {
-    const snap = await getDocsFromServer(query(collection(DBConnection.get(), "games", gameId, "actionLog"), orderBy("timestampMillis", "desc"), limit(NEWEST)));
+    const look = getDocsFromServer(query(collection(DBConnection.get(), "games", gameId, "actionLog"), orderBy("timestampMillis", "desc"), limit(NEWEST)));
+    const snap = await Promise.race([look, new Promise<never>((_, no) => setTimeout(() => no(new Error("no answer")), LOOK_MS))]);
     const fresh = snap.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>);
     // Prefer the store's copies, which other helpers (whose turn it was) know;
     // `times` keeps the server's own times, which a store copy may not have.

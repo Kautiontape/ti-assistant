@@ -149,7 +149,7 @@ export default function PlayApp() {
   const [mapBig, setMapBig] = useState(false);
 
   useEffect(() => {
-    if (!w.toast || w.toast.tone === "error") return; // an error stays until it's tapped
+    if (!w.toast || w.toast.tone === "error" || w.toast.waiting) return; // an error stays until it's tapped, "Saving" until it is saved
     const t = setTimeout(() => w.setToast(undefined), 6000);
     return () => clearTimeout(t);
   }, [w.toast?.id]);
