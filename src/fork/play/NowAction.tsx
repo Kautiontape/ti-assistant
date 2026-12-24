@@ -142,7 +142,7 @@ export default function NowAction(ctx: Ctx) {
               <Rows label="Record">
                 {tactical && ctx.tracks("PLANETS") ? <RowLink onClick={() => open({ kind: "claim", faction: active })} title="Take a planet" detail="Took control of one this turn" /> : null}
                 {tactical ? <AttachButton active={active} currentTurn={currentTurn} planets={planets} ctx={ctx} /> : null}
-                {tactical ? <StartCombatButton attacker={active} ctx={ctx} /> : null}
+                {actor ? <StartCombatButton attacker={actor} ctx={ctx} /> : null}
                 {tactical ? <FrontierRow active={active} ctx={ctx} /> : null}
                 {actor ? <SingularityRow active={actor} ctx={ctx} /> : null}
                 {actor ? <BaalRow active={actor} ctx={ctx} /> : null}
