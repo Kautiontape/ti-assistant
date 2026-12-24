@@ -236,28 +236,30 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactica
   );
 }
 
+// What the giver's note changing hands says and saves, whichever side records it.
 // The user's wording: "{X} gives {Y} Support for the Throne, granting {Y} +1 Victory Point?"
+function throneMove(giver: FactionId, to: FactionId, holder: Optional<FactionId>, short: Ctx["short"]) {
+  const g = short(giver), t = short(to), h = holder ? short(holder) : "";
+  // Unscore first, with the exact holder and giver: upstream's unscore of a
+  // repeatable objective removes the wrong scorer if the holder doesn't match.
+  const events: GameUpdateData[] = [];
+  if (holder) events.push(Events.UnscoreObjectiveEvent(holder, SFTT, giver));
+  if (to !== giver) events.push(Events.ScoreObjectiveEvent(to, SFTT, giver));
+  const sentence = to === giver ? `${h} returns Support for the Throne to ${g}, losing 1 victory point?`
+    : holder ? `${g} moves Support for the Throne from ${h} to ${t}: ${h} loses 1 victory point and ${t} gains 1?`
+    : `${g} gives ${t} Support for the Throne, granting ${t} +1 victory point?`;
+  const label = to === giver ? `${h} returned Support for the Throne to ${g}` : holder ? `${g} moved Support for the Throne from ${h} to ${t}` : `${g} gave Support for the Throne to ${t}`;
+  return { events, sentence, label };
+}
+
 function GiveSheet({ giver, close, ctx }: { giver: FactionId; close: () => void; ctx: Ctx }) {
   const { factions, short, w } = ctx;
   const objectives = useObjectives();
   const order = useOrderedFactionIds("SPEAKER");
   const holder = throneHolder(objectives, giver);
   const [to, setTo] = useState<Optional<FactionId>>();
-  const g = short(giver), t = to ? short(to) : "", h = holder ? short(holder) : "";
-  const sentence = !to ? null
-    : to === giver ? `${h} returns Support for the Throne to ${g}, losing 1 victory point?`
-    : holder ? `${g} moves Support for the Throne from ${h} to ${t}: ${h} loses 1 victory point and ${t} gains 1?`
-    : `${g} gives ${t} Support for the Throne, granting ${t} +1 victory point?`;
-  const confirm = async () => {
-    if (!to) return;
-    // Unscore first, with the exact holder and giver: upstream's unscore of a
-    // repeatable objective removes the wrong scorer if the holder doesn't match.
-    const events: GameUpdateData[] = [];
-    if (holder) events.push(Events.UnscoreObjectiveEvent(holder, SFTT, giver));
-    if (to !== giver) events.push(Events.ScoreObjectiveEvent(to, SFTT, giver));
-    const label = to === giver ? `${h} returned Support for the Throne to ${g}` : holder ? `${g} moved Support for the Throne from ${h} to ${t}` : `${g} gave Support for the Throne to ${t}`;
-    if (await w.write(events, label, giver)) close();
-  };
+  const g = short(giver), h = holder ? short(holder) : "";
+  const move = to ? throneMove(giver, to, holder, short) : undefined;
   return (
     <KitSheet title={`${g}'s Support for the Throne`} close={close}>
       <Choices label={holder ? `It's in ${h}'s play area. Who should hold it instead?` : "Who receives it?"} value={to} onChange={(v) => setTo(v as FactionId)}
@@ -265,10 +267,36 @@ function GiveSheet({ giver, close, ctx }: { giver: FactionId; close: () => void;
           ...order.filter((id) => id !== giver).map((id) => ({ value: id as string, disabled: id === holder, note: id === holder ? "holds it" : undefined, label: <Chip faction={id} factions={factions} short={short} small player={false} /> })),
           ...(holder ? [{ value: giver as string, label: `Back to ${g}` }] : []),
         ]} />
-      {sentence ? (
+      {move ? (
         <>
-          <p className={kit.confirm}>{sentence}</p>
-          <Button kind="primary" size="tall" block disabled={w.pending} onClick={confirm}>Confirm</Button>
+          <p className={kit.confirm}>{move.sentence}</p>
+          <Button kind="primary" size="tall" block disabled={w.pending}
+            onClick={async () => { if (await w.write(move.events, move.label, giver)) close(); }}>Confirm</Button>
+        </>
+      ) : null}
+    </KitSheet>
+  );
+}
+
+// The same move from the receiver's side ("Points changed?"): pick who gave it.
+export function ReceiveSheet({ to, close, ctx }: { to: FactionId; close: () => void; ctx: Ctx }) {
+  const [giver, setGiver] = useState<Optional<FactionId>>();
+  const { factions, short, w } = ctx;
+  const objectives = useObjectives();
+  const order = useOrderedFactionIds("SPEAKER");
+  const move = giver ? throneMove(giver, to, throneHolder(objectives, giver), short) : undefined;
+  return (
+    <KitSheet title={`${short(to)} received Support for the Throne`} close={close}>
+      <Choices label={`Whose Support for the Throne did ${short(to)} receive?`} value={giver} onChange={(v) => setGiver(v as FactionId)}
+        options={order.filter((id) => id !== to).map((id) => {
+          const holder = throneHolder(objectives, id);
+          return { value: id as string, disabled: holder === to, note: holder ? `${short(holder)} has it` : undefined, label: <Chip faction={id} factions={factions} short={short} small player={false} /> };
+        })} />
+      {move && giver ? (
+        <>
+          <p className={kit.confirm}>{move.sentence}</p>
+          <Button kind="primary" size="tall" block disabled={w.pending}
+            onClick={async () => { if (await w.write(move.events, move.label, giver)) close(); }}>Confirm</Button>
         </>
       ) : null}
     </KitSheet>
