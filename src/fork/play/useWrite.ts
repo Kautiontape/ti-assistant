@@ -114,9 +114,12 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "HIDE_AGENDA":
     case "SELECT_ELIGIBLE_OUTCOMES":
     case "PLAY_ACTION_CARD":
-    case "PLAY_PROMISSORY_NOTE":
-      // With an agenda on the table these belong to it; with none (a card in the action phase) only the rule below.
-      return { ...agenda(), ...same() };
+    case "PLAY_PROMISSORY_NOTE": {
+      // With an agenda on the table these belong to it; with none only the rule below. A card in the action phase
+      // never does: an Executive Order's agenda may be on the table and the card be about something else.
+      const card = e.action === "PLAY_ACTION_CARD" || e.action === "PLAY_PROMISSORY_NOTE";
+      return { ...(card && state.phase !== "AGENDA" ? {} : agenda()), ...same() };
+    }
     case "REVEAL_OBJECTIVE":
       // A reveal tapped in one phase that arrives after the game moved on is refused.
       return { phase: state.phase, round: state.round };
