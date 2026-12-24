@@ -36,7 +36,6 @@ export type Expect = {
   holders?: Record<string, string>; // SWAP_STRATEGY_CARDS: who the phone showed holding each of the two cards
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
   answer?: { faction: string; state: Answer; card: string }; // a write that answers a secondary, or a technology that comes with a follow: the player's answer the phone showed
-  restored?: number; // every /play write: the restore the phone's screen (or the sheet, when it opened) showed; 0 for none (savesModel.ts)
 };
 
 export class ForkConflict extends Error {}
@@ -80,7 +79,7 @@ function scoredAlready(gameData: StoredGameData, data: ScoreObjectiveData | Unsc
 
 export async function forkGuard(t: Transaction, gameRef: DocumentReference<DocumentData>, gameData: StoredGameData, data: GameUpdateData) {
   // While the game is being put back to an earlier moment, and from a screen that was opened before it was (restore.ts).
-  const restoring = restoreRefusal(gameData, data as { expect?: Expect });
+  const restoring = restoreRefusal(gameData, data as { restored?: unknown });
   if (restoring) throw new ForkConflict(restoring);
   if (nothingLeft(gameData, data)) throw new ForkConflict("there's nothing left to take back");
   // A save for a faction that isn't in the game (the Firmament once it is the Obsidian, from a phone that

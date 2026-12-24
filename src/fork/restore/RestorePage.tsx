@@ -1,0 +1,150 @@
+"use client";
+// The restore screen: put a game back to how it was after any earlier change
+// (docs/ktn/recovery.md). It asks the server only for the game's moments
+// (/api/fork/restore/<game>), never for the game itself, so it opens when the
+// game is missing from the database or when /play is broken. One confirm, in
+// plain words: which moment, what is lost, who is doing it.
+import { useCallback, useEffect, useState } from "react";
+import styles from "../play/play.module.scss";
+import type { RestoreInfo } from "../server/restore";
+import type { Moment } from "../server/saves";
+import { momentAt } from "../server/savesModel";
+import { Button, cx, kit, RowAction, RowLink, Rows, rootAttrs, Sheet, Tag, useDevicePrefs } from "../ui/kit";
+
+const PHASES: Record<string, string> = { SETUP: "setup", STRATEGY: "strategy phase", ACTION: "action phase", STATUS: "status phase", AGENDA: "agenda phase", EDICT: "edict phase", END: "game over" };
+const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const day = (ms: number) => (new Date(ms).toDateString() === new Date().toDateString() ? "" : `${new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, `);
+const when = (ms: number) => `${day(ms)}${time(ms)}`;
+const ago = (ms: number) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 90 ? `${s} seconds ago` : s < 5400 ? `${Math.round(s / 60)} minutes ago` : `${Math.round(s / 3600)} hours ago`; };
+const place = (m: { round?: number; phase?: string }) => (m.round !== undefined ? `Round ${m.round}, ${PHASES[m.phase ?? ""] ?? m.phase ?? "?"}` : "");
+
+type Done = { to: Moment; kind: "rewind" | "rebuild"; tookMs: number };
+
+export default function RestorePage({ gameId }: { gameId: string }) {
+  const { prefs } = useDevicePrefs();
+  const [info, setInfo] = useState<RestoreInfo>();
+  const [failed, setFailed] = useState<string>();
+  const [asking, setAsking] = useState<Moment>();
+  const [by, setBy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [done, setDone] = useState<Done>();
+  const [shown, setShown] = useState(40);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/fork/restore/${gameId}`, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+      if (!r.ok) throw new Error(String(r.status));
+      setInfo(await r.json());
+      setFailed(undefined);
+    } catch {
+      setFailed("The server isn't answering. This page needs it: check the connection, or see the emergency guide.");
+    }
+  }, [gameId]);
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => { if (!document.hidden) void load(); }, 10_000);
+    return () => clearInterval(t);
+  }, [load]);
+  useEffect(() => {
+    // Who is doing this: the seat this device plays, until they type a name.
+    try { setBy((localStorage.getItem(`play-seat-${gameId}`) ?? "").slice(0, 60)); } catch { /* private mode */ }
+  }, [gameId]);
+
+  const restore = async (m: Moment) => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await fetch(`/api/fork/restore/${gameId}`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ to: m.name, by: by.trim() || "someone" }), signal: AbortSignal.timeout(120_000) });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) { setError(typeof body.error === "string" ? body.error : "The restore didn't finish. Tap it again: it picks up where it stopped."); return; }
+      setDone({ to: m, kind: body.kind, tookMs: body.tookMs });
+      setAsking(undefined);
+      await load();
+    } catch {
+      setError("No answer from the server. Tap it again: a restore that was cut short picks up where it stopped.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const moments = info?.moments ?? [];
+  const game = info?.game;
+  const missing = game?.exists === false;
+  const cut = game?.restoring;
+  const newer = (m: Moment) => moments.filter((x) => x.kind === "save" && x.name > m.name).length + (info?.behind ? 1 : 0);
+  const status = !info ? "Looking for this game's copies…"
+    : info.game === null ? "The database isn't answering, so the game can't be restored right now. The table sheet below still works."
+    : missing ? "This game isn't in the database. Restoring a moment rebuilds it, with its seats, notes and messages."
+    : `The game is in round ${game?.round}, ${PHASES[game?.phase ?? ""] ?? game?.phase}.`;
+  const copies = !info ? undefined
+    : !info.storage ? "This server keeps no copies, so there is nothing to restore from."
+    : !info.bucket ? `The copies can't be reached right now.${info.copies.lastOkAt ? ` The last copy was made at ${when(info.copies.lastOkAt)} (${ago(info.copies.lastOkAt)}).` : ""}`
+    : !moments.length ? "There are no copies of this game yet. One is made after every change."
+    : `The newest copy is from ${when(moments[0]!.at)} (${ago(moments[0]!.at)}).${info.behind ? " The newest change isn't copied yet: it will be in a few seconds." : ""}`;
+
+  return (
+    <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}><main className={styles.main}>
+      <section className={kit.card} aria-label="Restore">
+        <p className={kit.eyebrow}><span>Restore</span><span className={kit.num}>{gameId}</span></p>
+        <h2 className={kit.title}>Put game {gameId} back to an earlier moment</h2>
+        <p className={kit.sub}>{status}</p>
+        {copies ? <p className={kit.sub}>{copies}</p> : null}
+        {failed ? <p role="alert">{failed}</p> : null}
+        {cut ? (
+          <div className={kit.banner} role="alert">
+            <span className={kit.grow}>A restore to {when(momentAt(cut.to) ?? cut.at)} by {cut.by} didn't finish. Nothing can be saved until it does.</span>
+            <Button size="small" kind="primary" disabled={busy} onClick={() => { const m = moments.find((x) => x.name === cut.to); if (m) setAsking(m); }}>Finish it</Button>
+          </div>
+        ) : null}
+        {done ? (
+          <div className={kit.banner} role="status">
+            <span className={kit.grow}>The game is back to how it was at {when(done.to.at)}{done.kind === "rebuild" ? " (rebuilt in the database)" : ""}. Every open phone shows it now. To undo this, restore the moment marked “Before a restore” at the top of the list.</span>
+          </div>
+        ) : null}
+        <Rows>
+          <RowLink href={`/play/${gameId}`} title="Back to the game" />
+          <RowLink href={`/api/fork/restore/${gameId}/sheet`} external title="The table sheet" detail="One page to carry on on paper: points, objectives, laws, cards, technologies, planets" />
+        </Rows>
+      </section>
+
+      {moments.length ? (
+        <section className={kit.card} aria-label="Moments">
+          <p className={kit.eyebrow}><span>Moments, newest first</span><span className={kit.num}>{moments.length}</span></p>
+          <p className={kit.sub}>Each is the game as it was right after that change.</p>
+          <Rows flush>
+            {moments.slice(0, shown).map((m) => (
+              <div key={m.name} data-moment={m.name} data-kind={m.kind}>
+                <RowAction verb="Restore" disabled={busy || info?.game === null} onClick={() => { setError(undefined); setAsking(m); }}
+                  label={`Restore ${when(m.at)}: ${m.label}`}
+                  title={<span className={kit.line} style={{ flexWrap: "wrap", gap: 6 }}><span className={kit.num}>{when(m.at)}</span>{m.kind === "before" ? <Tag tone="now">Before a restore</Tag> : null}</span>}
+                  detail={`${m.label}${place(m) ? ` · ${place(m)}` : ""}`} />
+              </div>
+            ))}
+          </Rows>
+          {moments.length > shown ? <Button block onClick={() => setShown((n) => n + 200)}>Show older moments ({moments.length - shown} more)</Button> : null}
+        </section>
+      ) : null}
+
+      {asking ? (
+        <Sheet title="Put the game back?" close={() => { if (!busy) setAsking(undefined); }}>
+          <p>
+            {missing ? "This rebuilds the game in the database" : "This puts the game back to"} how it was at <b>{when(asking.at)}</b>
+            {place(asking) ? ` (${place(asking)})` : ""}, right after: <b>{asking.label}</b>.
+          </p>
+          {missing ? <p>Its seats, notes and messages come back too, as they were last copied.</p>
+            : <p>{newer(asking) === 0 ? "Nothing was entered after that moment." : `Everything entered after that moment (${newer(asking)} ${newer(asking) === 1 ? "change" : "changes"}) will be gone from the game.`} Seats, notes and messages stay as they are.</p>}
+          {missing ? null : <p className={kit.sub}>You can undo this: the game as it is now is kept, and shows at the top of the list as “Before a restore”.</p>}
+          <label style={{ display: "grid", gap: 4 }}>
+            <span className={kit.sub}>Who is doing this? (It is written in the game.)</span>
+            <input className={kit.search} value={by} maxLength={60} onChange={(e) => setBy(e.target.value)} placeholder="Your name" />
+          </label>
+          {error ? <p role="alert">{error}</p> : null}
+          <Button kind="primary" block disabled={busy} onClick={() => void restore(asking)}>{busy ? "Putting it back…" : "Put the game back"}</Button>
+          <Button block disabled={busy} onClick={() => setAsking(undefined)}>Cancel</Button>
+        </Sheet>
+      ) : null}
+    </main></div>
+  );
+}

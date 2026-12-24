@@ -62,7 +62,7 @@ export function batches<T>(items: T[], size: number): T[][] {
 // - state.forkRestore, while a restore runs (and after one that was cut short, until
 //   it is run again): saves are refused, and the phones say so.
 // - state.forkRestored, from the last restore that finished: its id is what a
-//   phone's save says it has seen (`expect.restored`), so a screen from before it
+//   phone's save says it has seen (`restored`, beside the action), so a screen from before it
 //   can't save onto the restored game.
 export type Restoring = { id: number; to: string; by: string; at: number; running: true; kind: "rewind" | "rebuild"; before?: string };
 export type Restored = { id: number; to: string; by: string; at: number; kind: "rewind" | "rebuild"; before?: string };
@@ -92,10 +92,10 @@ export const restoreSeen = (state: object | undefined) => Number((state as Marke
 // Why a save is refused because of a restore, or undefined. Called inside the
 // save's transaction (guard.ts), with the game document that transaction read.
 // A save that says nothing about restores (upstream's own screens) is taken, as before.
-export function restoreRefusal(game: { state?: object }, data: { expect?: { restored?: unknown } }): string | undefined {
+export function restoreRefusal(game: { state?: object }, data: { restored?: unknown }): string | undefined {
   const state = game.state as Marked | undefined;
   if (state?.forkRestore?.running) return "the game is being put back to an earlier moment. If this stays, open Restore and run it again";
-  const seen = data.expect?.restored;
+  const seen = data.restored;
   if (seen === undefined || seen === null) return;
   const last = state?.forkRestored;
   if (seen !== restoreSeen(state)) return `the game was put back to an earlier moment${last?.by ? ` by ${last.by}` : ""}, and this screen was from before that`;

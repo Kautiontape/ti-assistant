@@ -9,7 +9,8 @@ export default function NoGame({ gameId }: { gameId: string }) {
   return (
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)}><main className={styles.main}>
       <section className={kit.card}><h2 className={kit.title}>No game with the code {gameId}</h2>
-        <Rows><RowLink href="/" title="Back to the start page" /></Rows></section>
+        <Rows><RowLink href="/" title="Back to the start page" />
+          <RowLink href={`/restore/${gameId}`} title="Was this game here before?" detail="If the database lost it, it can be rebuilt from its copies" /></Rows></section>
     </main></div>
   );
 }
