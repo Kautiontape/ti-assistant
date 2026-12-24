@@ -89,7 +89,8 @@ export default function NewGame() {
   }
   function assign(picks: Record<number, FactionId>) {
     setSeats((prev) => {
-      const used = new Set(prev.map((s, i) => (picks[i] ? undefined : s.color)).filter((c): c is FactionColor => !!c));
+      const moving = (s: Seat) => !!s.id && Object.values(picks).includes(s.id); // its seat is emptied, so its colour is free
+      const used = new Set(prev.map((s, i) => (picks[i] || moving(s) ? undefined : s.color)).filter((c): c is FactionColor => !!c));
       return prev.map((s, i) => {
         const id = picks[i];
         if (!id) return Object.values(picks).includes(s.id as FactionId) ? { ...s, id: undefined, color: undefined } : s;
