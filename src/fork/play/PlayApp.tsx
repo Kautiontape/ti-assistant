@@ -218,7 +218,9 @@ export default function PlayApp() {
         </div>
         <div className={styles.turn}>
           {active && (phase === "ACTION" || phase === "STRATEGY") ? (
-            <Tag tone="now">{phase === "STRATEGY" ? "Picking" : "Up"}: {short(active)}</Tag>
+            // Your own turn says so; a phone shows only the name otherwise. The words left out can still be read out.
+            <Tag tone="now"><span className={styles.up}>{active === seat && !table ? <>Your turn<span className={styles.unseen}> ({phase === "STRATEGY" ? "Picking" : "Up"}: {short(active)})</span></>
+              : <><span className={styles.upWord}>{phase === "STRATEGY" ? "Picking" : "Up"}: </span>{short(active)}</>}</span></Tag>
           ) : null}
         </div>
         <button className={styles.seatBtn} onClick={() => setSheet({ kind: "seat" })} aria-label="Change seat" aria-haspopup="dialog">

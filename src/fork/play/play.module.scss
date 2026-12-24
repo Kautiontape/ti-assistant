@@ -13,16 +13,28 @@
     min-height: 56px; padding: 6px var(--gutter); padding-top: calc(6px + env(safe-area-inset-top, 0px));
     background: var(--bg); border-bottom: 1px solid var(--line);
   }
-  .phase { display: grid; line-height: 1.15; }
+  .phase { flex: none; display: grid; line-height: 1.15; }
   .phaseName { font-family: var(--display); font-size: calc(var(--fs) * 0.74); letter-spacing: 0.08em; text-transform: uppercase; }
   .round { font-size: calc(var(--fs) * 0.74); color: var(--muted); }
-  .turn { flex: 1; min-width: 0; display: flex; justify-content: center; }
+  // Short of room, the seat button gives way first (its own name ends in "…"), then the name of who's up.
+  .turn { flex: 1 1 auto; min-width: 0; display: flex; justify-content: center; > * { min-width: 0; } }
+  .up { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   // Opens "This device": a rectangle with a chevron, the kit's look for opening something (a pill would mean "choose").
   .seatBtn {
+    flex: 0 10000 auto; min-width: 84px;
     min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 8px;
     border-radius: 12px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; text-align: left; line-height: 1.1;
     small { display: block; font-size: calc(var(--fs) * 0.68); color: var(--muted); }
+    > span { min-width: 0; }
+    b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.25; }
     &:hover { background: var(--raise); }
+  }
+  // Every phone held upright (the widest are 430px): two long names and STRATEGY don't fit with "Picking:" too.
+  @media (max-width: 440px) {
+    .top { gap: 6px; }
+    .turn > span { padding: 2px 6px; }
+    .upWord { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } // as .unseen
   }
 
   .main {
