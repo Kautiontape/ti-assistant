@@ -10,6 +10,7 @@ import { markSeen, unreadTotal, type Line, type Seen } from "./model";
 
 export const POLL_OPEN_MS = 6000;
 export const POLL_IDLE_MS = 30000;
+const SEND_WAIT_MS = 15000; // a send with no answer by then has failed, so the box doesn't stay locked
 
 const seenKey = (gameId: string, seat: string) => `play-dm-seen-${gameId}-${seat}`;
 const SEEN_EVENT = "play-dm-seen";
@@ -76,10 +77,10 @@ export function useMessages(gameId: string, seat: string | undefined, open: bool
   // Sends, then adds the line at once; the next poll confirms it.
   const send = useCallback(async (to: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> => {
     try {
-      const r = await fetch(url(gameId), { method: "POST", headers: { "Content-Type": "application/json", ...seatHeaders(gameId) }, body: JSON.stringify({ to, text }) });
+      const r = await fetch(url(gameId), { method: "POST", headers: { "Content-Type": "application/json", ...seatHeaders(gameId) }, body: JSON.stringify({ to, text }), signal: AbortSignal.timeout?.(SEND_WAIT_MS) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return { ok: false, error: j.error ?? "That didn't send." };
-      if (alive.current) setSt((s) => ({ ...s, lines: [...s.lines, j.line] }));
+      if (j.line && alive.current) setSt((s) => ({ ...s, lines: [...s.lines, j.line] }));
       return { ok: true };
     } catch { return { ok: false, error: "Couldn't reach the server. Your message is still in the box." }; }
   }, [gameId]);

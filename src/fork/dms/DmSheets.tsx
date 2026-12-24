@@ -121,7 +121,8 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
     });
     return () => { left = true; };
   }, [out]);
-  // The kept draft goes only once the server has the message, and only if nothing else was typed meanwhile.
+  // The kept draft goes only once the server has the message. Until then the box can't be changed, so what
+  // comes back after a failure is what was sent.
   const send = () => {
     const t = text.trim();
     if (!t || busy) return;
@@ -146,15 +147,15 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
         )) : <p className={kit.sub}>{dm.loaded ? "No messages yet." : "Loading…"}</p>}
         <div ref={end} />
       </div>
+      {error ? <p className={styles.bad} role="alert">{error}</p> : null}
       {dm.over || ended ? null : notSetUp(dm, other) ? (
         <p className={kit.confirm} role="status">{short(other)} hasn&apos;t set up their seat yet, so you can&apos;t write to them: whoever sets it up first could read it. Ask them to open this game on their phone, pick their seat and tap &ldquo;Set up {short(other)} on this phone&rdquo;.</p>
       ) : (
         <>
           <label className={kit.label} htmlFor="dm-text">Message {short(other)}</label>
-          <textarea id="dm-text" className={styles.text} value={text} maxLength={DM_LIMITS.text} placeholder="A deal, a warning, a secret…"
+          <textarea id="dm-text" className={styles.text} value={text} readOnly={busy} maxLength={DM_LIMITS.text} placeholder="A deal, a warning, a secret…"
             onChange={(e) => setText(e.target.value)} />
           <p className={styles.count}>{text.length}/{DM_LIMITS.text}</p>
-          {error ? <p className={styles.bad} role="alert">{error}</p> : null}
           <Button kind="primary" block disabled={busy || !text.trim()} onClick={send}>{busy ? "Sending…" : "Send"}</Button>
         </>
       )}
