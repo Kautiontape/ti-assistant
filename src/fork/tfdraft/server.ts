@@ -251,20 +251,24 @@ const CLAIM_MS = 60_000;
 // draft made and couldn't finish setting up, or a new one. Remembered on the
 // draft (made) as soon as it exists, so a retry doesn't leave another half-made
 // game, and another Discord thread, behind. Picks changed since (an undo) make
-// a different body, so a new game. The setup saves can all be sent again: each
-// replaces its own earlier one.
-async function madeGame(ref: FirebaseFirestore.DocumentReference, d: TfDraft, body: string) {
+// a new game. `left`: the setup choices the game doesn't have yet; one it has
+// isn't sent again, because upstream answers a repeat by taking its log line out.
+type Choice = ReturnType<typeof tfGamePayload>["choices"][number];
+async function madeGame(ref: FirebaseFirestore.DocumentReference, d: TfDraft, body: string, choices: Choice[]): Promise<{ gameid: string; left: Choice[] }> {
   const hash = createHash("sha256").update(body).digest("hex");
   if (d.made?.hash === hash) {
     const db = await getFirestoreAdmin();
-    if ((await db.collection("games").doc(d.made.gameId).get()).get("state.phase") === "SETUP") return d.made.gameId;
+    const game = await db.collection("games").doc(d.made.gameId).get();
+    const factions = (game.get("factions") ?? {}) as Record<string, { startswith?: { planetFaction?: string; unitFaction?: string } } | undefined>;
+    const has = (c: Choice) => factions[c.factionId]?.startswith?.[c.type === "Planet" ? "planetFaction" : "unitFaction"];
+    if (game.get("state.phase") === "SETUP" && choices.every((c) => !has(c) || has(c) === c.subFaction)) return { gameid: d.made.gameId, left: choices.filter((c) => !has(c)) };
   }
   // Upstream's own create-game handler, called in-process.
   const res = await createGame(new Request("http://localhost/api/create-game", { method: "POST", headers: { "Content-Type": "application/json" }, body }));
   const { gameid } = (await res.json()) as { gameid?: string };
   if (!res.ok || !gameid) throw new Error(`create-game answered ${res.status}`);
   await ref.update({ made: { gameId: gameid, hash } });
-  return gameid;
+  return { gameid, left: choices };
 }
 
 // discordSaved is false only when the draft's Discord choice didn't reach the game.
@@ -283,11 +287,11 @@ export async function startTfGame(id: string): Promise<{ gameId: string; discord
   try {
     const intl = await getIntl("en");
     const { factions, speaker, options, choices } = tfGamePayload(claimed.draft, getFactions(intl) as Record<string, { color?: string }>);
-    const gameid = await madeGame(ref, claimed.draft, JSON.stringify({ factions, speaker, options }));
+    const { gameid, left } = await madeGame(ref, claimed.draft, JSON.stringify({ factions, speaker, options }), choices);
     // Before the first dataUpdate: each save posts to Discord by the settings it finds.
     const discordSaved = await applyDiscord(ref, gameid);
     // Upstream's dataUpdate handler, called in-process.
-    for (const event of choices) {
+    for (const event of left) {
       const r = await dataUpdate(new Request(`http://localhost/api/${gameid}/dataUpdate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "CHOOSE_TF_FACTION", event, timestamp: Date.now(), gameTime: 0 }),

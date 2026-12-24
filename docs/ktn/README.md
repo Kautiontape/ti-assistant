@@ -163,8 +163,9 @@ breaks it, look at:
   the King's P# spot. If one of these saves fails, the draft remembers the game it
   made (`made`: its id and a hash of what it was made from) and the next "Create
   the game" finishes that one, so a retry doesn't leave another game and Discord
-  thread behind. This relies on a repeated `CHOOSE_TF_FACTION` replacing its own
-  earlier log entry. Picks changed in between make a new game.
+  thread behind. It sends only the choices the game doesn't have yet: upstream
+  answers a repeated `CHOOSE_TF_FACTION` by taking its log entry out. Picks changed
+  in between make a new game.
 - `getDefaultMapString` for each player count (standard at 3 and 6, warp at
   4, 5, 7 and 8), through the Milty draft's `miltyLayout` in
   `src/fork/draft/milty.ts`, which throws if upstream's template stops matching
