@@ -10,6 +10,8 @@ import "server-only";
 // and PIN hashes, the notes, the direct messages, the game's password and its
 // Discord settings. It goes under its own prefix, which no route reads or lists;
 // only restore.ts's rebuild loads it, and only to write it back to the database.
+// The newest one of each game stays for good, so the notes and messages in it outlive
+// the game, whose own documents the database deletes after 30 days.
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { FieldPath, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
@@ -22,7 +24,7 @@ export const savePath = (gameId: string, name: string) => `saves/${gameId}/${nam
 const privatePath = (gameId: string, name: string) => `saves-private/${gameId}/${name}.json.gz`;
 
 const BUCKET_MS = 20_000; // a bucket that doesn't answer in this long counts as down
-const KEEP_DAYS = 14; // copies older than this are deleted (the permanent export stays)
+const KEEP_DAYS = 14; // copies older than this are deleted, except each game's newest copy and newest private copy (pruneOldCopies)
 const DAY = 24 * 60 * 60 * 1000;
 
 export const within = <T,>(ms: number, what: string, p: Promise<T>) =>

@@ -121,7 +121,8 @@ name. A game from before this rule, where both names were set up, keeps them as 
   `deploy/ktn/firebase/firestore.rules` has no rule for `forkNotes` or `forkPrivate`, so a
   browser can't read either. `deleteAt` is copied from the game, and
   `deploy/ktn/firebase/setup-ttl.sh` turns on the TTL policy for `forkNotes`
-  (**run it once**; it's idempotent).
+  (**run it once**; it's idempotent). The game's newest private copy in the bucket holds
+  its notes and messages too and doesn't expire ([recovery.md](recovery.md)).
 - `GET`/`PUT /api/fork/notes/<gameId>` read and write the caller's own notes only, found
   from the key. No key, or a key that opens no seat, is a 403. A save names the seat its notes
   are for (`?seat=`) and gets a 409 if the key is for another one.
