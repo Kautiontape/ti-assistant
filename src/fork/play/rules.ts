@@ -134,11 +134,12 @@ export function gameResult<T extends string>({ variant, points, partners, target
 // Whether `order` settles who wins between several sides at the target: only when
 // they all got there in this status phase, where players score one at a time in
 // initiative order. If the table played on after someone reached it, or a point
-// has its own moment (Imperial, Support for the Throne, one added by hand), the
-// app can't tell who was first and has to ask. `log` is newest first.
-const SCORED_IN_ORDER = new Set(["STAGE ONE", "STAGE TWO", "SECRET"]);
+// has its own moment (Imperial, Support for the Throne, a secret of another phase
+// entered late, one added by hand), the app can't tell who was first and has to
+// ask. So too for alliances, where it takes both partners. `log` is newest first.
+const scoredInOrder = (o: Objective) => o.type === "STAGE ONE" || o.type === "STAGE TWO" || (o.type === "SECRET" && (o.phase ?? "STATUS") === "STATUS");
 export function settledByOrder({ variant, points, partners, target, secondary }: Omit<EndRules<string>, "order" | "said">, phase: string, log: readonly { data: GameUpdateData }[], objectives: Partial<Record<ObjectiveId, Objective>>): boolean {
-  if (phase !== "STATUS") return false;
+  if (phase !== "STATUS" || variant === "alliance-combined" || variant === "alliance-separate") return false;
   // The points each player had when the phase began.
   const before = { ...points };
   const add = (id: string, n: number) => { before[id] = (before[id] ?? 0) + n; };
@@ -148,7 +149,7 @@ export function settledByOrder({ variant, points, partners, target, secondary }:
     if (d.action !== "SCORE_OBJECTIVE" && d.action !== "UNSCORE_OBJECTIVE") continue;
     const o = objectives[d.event.objective];
     if (d.action === "UNSCORE_OBJECTIVE") add(d.event.faction, o?.points ?? 0);
-    else if (o && SCORED_IN_ORDER.has(o.type)) add(d.event.faction, -o.points);
+    else if (o && scoredInOrder(o)) add(d.event.faction, -o.points);
   }
   return reachedGroups(variant, before, partners, target, secondary).length === 0;
 }
