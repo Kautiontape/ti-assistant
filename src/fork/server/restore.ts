@@ -21,6 +21,7 @@ import "server-only";
 import { FieldValue, type DocumentData, type DocumentReference, type Firestore } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
+import { saveLine } from "./saveLine";
 import { restoredTimers, batches, enc, logPlan, restoredGame, validMoment, type Restored, type Restoring } from "./savesModel";
 import { storageReady } from "./storage";
 
@@ -66,14 +67,15 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
 
     step = "the mark";
     // 1. The mark. If the game isn't there, this is a rebuild and there is nothing to mark.
-    const marked = await db.runTransaction(async (tx) => {
+    // In the game's line of saves (saveLine.ts), so that it doesn't fight a save for the game document.
+    const marked = await hard(() => saveLine(gameId)(() => db.runTransaction(async (tx) => {
       const g = await tx.get(gameRef);
       if (!g.exists) return undefined;
       const prev = g.get("state.forkRestore") as Restoring | undefined;
       const mark: Restoring = { id, to, by, at: id, running: true, kind: "rewind", ...(prev?.running && prev.before ? { before: prev.before } : {}) };
       tx.update(gameRef, { "state.forkRestore": mark });
       return mark;
-    });
+    })));
     const kind = marked ? "rewind" : "rebuild";
 
     step = "the copy of the game as it is";
@@ -107,12 +109,12 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
     step = "the game document";
     // 5. The game document, last.
     const restored: Restored = { id, to, by, at: Date.now(), kind, ...(before ? { before } : {}) };
-    await db.runTransaction(async (tx) => {
+    await hard(() => saveLine(gameId)(() => db.runTransaction(async (tx) => {
       const g = await tx.get(gameRef);
       const mine = g.get("state.forkRestore") as Restoring | undefined;
       if (marked && mine?.id !== id) throw new Error("another restore took over");
       tx.set(gameRef, fromCopy(restoredGame(copy.game, g.exists ? Number(g.get("sequenceNum")) || 0 : 0, restored)) as DocumentData);
-    });
+    })));
     console.log(`restore: ${gameId} ${kind} to ${to} by ${by}: ${log.deleted} deleted, ${log.written} written, ${Date.now() - t0} ms`);
     // The restored game is the newest moment, like any save's.
     void copyGame(gameId);
