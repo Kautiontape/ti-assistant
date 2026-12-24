@@ -111,9 +111,13 @@ function Thread({ ctx, seat, other, dm, back }: { ctx: Ctx; seat: FactionId; oth
     const t = text.trim();
     if (!t || busy) return;
     setBusy(true); setError(undefined);
+    // Out of the kept draft while it's on its way, so coming back to a slow send doesn't offer it again;
+    // back in if it didn't go. Whatever was typed meanwhile stays.
+    writeDraft(draft, "");
     const r = await dm.send(other, t);
     setBusy(false);
-    if (r.ok) setText(""); else setError(r.error);
+    if (r.ok) setTextState((now) => (now === text ? "" : now));
+    else { if (!readDraft(draft)) writeDraft(draft, text); setError(r.error); }
   };
   return (
     <>
