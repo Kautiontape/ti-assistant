@@ -50,13 +50,16 @@ export default function StartPage() {
   // empty "Set up the game" screen and take over "Back to game".
   const join = async () => {
     if (!code || checking) return;
-    const id = code.match(/\/(?:play|game)\/([^/?#\s]+)/)?.[1] ?? code; // a pasted link to a game works too
+    const id = code.match(/\/(?:play|game|draft\/tf|draft)\/([^/?#\s]+)/)?.[1] ?? code; // a pasted link works too
     setChecking(true);
     setJoinMsg(undefined);
     try {
       const found = !id.includes("/") && (await getDoc(doc(DBConnection.get(), "games", id))).exists();
       if (found) { router.push(`/play/${id}`); return; }
-      setJoinMsg(`No game with the code ${id}. Capital and small letters count: jw isn't JW. The code is on the Table tab of a phone in the game.`);
+      // A table shares one code, and before the game exists it's the draft's.
+      const draft = id.includes("/") ? undefined : (await getDoc(doc(DBConnection.get(), "forkDrafts", id))).data();
+      if (draft) { router.push(draft.format === "twilightsFall" ? `/draft/tf/${id}` : `/draft/${id}`); return; }
+      setJoinMsg(`No game with the code ${id}, and no draft. Capital and small letters count: jw isn't JW. The code is on the Table tab of a phone in the game.`);
     } catch {
       setJoinMsg("Couldn't check that code. Check the connection and try again.");
     }
@@ -72,7 +75,7 @@ export default function StartPage() {
           <p className={kit.eyebrow}><span>Play</span></p>
           {last ? <Button kind="primary" size="tall" block href={`/play/${last}`} detail={games.find((g) => g.gameId === last)?.seat}>Back to game {last}</Button> : null}
           <form className={kit.line} onSubmit={(e) => { e.preventDefault(); void join(); }}>
-            <input className={kit.search} id="start-game-code" placeholder="Game code" value={code} onChange={(e) => { setCode(e.target.value.trim()); setJoinMsg(undefined); }}
+            <input className={kit.search} id="start-game-code" placeholder="Game or draft code" value={code} onChange={(e) => { setCode(e.target.value.trim()); setJoinMsg(undefined); }}
               aria-label="Game code" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
             <Button size="small" type="submit" disabled={!code || checking}>Join</Button>
           </form>
