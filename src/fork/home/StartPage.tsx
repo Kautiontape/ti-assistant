@@ -50,12 +50,13 @@ export default function StartPage() {
   // empty "Set up the game" screen and take over "Back to game".
   const join = async () => {
     if (!code || checking) return;
+    const id = code.match(/\/(?:play|game)\/([^/?#\s]+)/)?.[1] ?? code; // a pasted link to a game works too
     setChecking(true);
     setJoinMsg(undefined);
     try {
-      const found = !code.includes("/") && (await getDoc(doc(DBConnection.get(), "games", code))).exists();
-      if (found) { router.push(`/play/${code}`); return; }
-      setJoinMsg(`No game with the code ${code}`);
+      const found = !id.includes("/") && (await getDoc(doc(DBConnection.get(), "games", id))).exists();
+      if (found) { router.push(`/play/${id}`); return; }
+      setJoinMsg(`No game with the code ${id}. Capital and small letters count: jw isn't JW. The code is on the Table tab of a phone in the game.`);
     } catch {
       setJoinMsg("Couldn't check that code. Check the connection and try again.");
     }
