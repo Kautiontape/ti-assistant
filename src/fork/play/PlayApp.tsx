@@ -63,7 +63,11 @@ import { Button, CardTag, Chevron, Chip, Choices, cx, DockContext, kit, pcolor, 
 
 type Tab = "now" | "table" | "map" | "log";
 
-function useSeat(gameId: string) {
+// Puppets of the Blade turns the Firmament into the Obsidian mid-game (Undo turns it back), so a phone
+// follows whichever of the two is in the game. The choice kept on the phone doesn't change.
+const OTHER_SIDE: Partial<Record<FactionId, FactionId>> = { Firmament: "Obsidian", Obsidian: "Firmament" };
+
+function useSeat(gameId: string, factions: Partial<Record<FactionId, Faction>>) {
   const key = `play-seat-${gameId}`;
   const [seat, setSeatState] = useState<Optional<FactionId>>();
   useEffect(() => {
@@ -82,7 +86,8 @@ function useSeat(gameId: string) {
     setSeatState(id);
     try { id ? localStorage.setItem(key, id) : localStorage.removeItem(key); } catch {}
   };
-  return [seat, setSeat] as const;
+  const other = seat && !factions[seat] ? OTHER_SIDE[seat] : undefined;
+  return [other && factions[other] ? other : seat, setSeat] as const;
 }
 
 export default function PlayApp() {
@@ -90,7 +95,7 @@ export default function PlayApp() {
   const factions = useFactions();
   const state = useGameState();
   const log = useActionLog();
-  const [seat, setSeat] = useSeat(gameId);
+  const [seat, setSeat] = useSeat(gameId, factions);
   const [tab, setTab] = useState<Tab>("now");
   // `turn`: the sheet was opened from a turn's own controls (Now) and belongs to that turn only.
   const [opened, setOpened] = useState<Optional<{ sheet: Sheet; turn?: TurnShown }>>();

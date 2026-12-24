@@ -53,6 +53,10 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     const handler = getForkHandler(gameData, data);
     if (handler && !hasTarget(handler)) throw new ForkConflict("there's nothing left to undo");
   }
+  // A save for a faction that isn't in the game (the Firmament once it is the Obsidian, from a phone that
+  // hasn't followed) would create it: a player with points and no technologies breaks every phone.
+  const who = (data as { event?: { faction?: unknown } }).event?.faction;
+  if (typeof who === "string" && who !== "None" && data.action !== "SELECT_FACTION" && !gameData.factions[who as FactionId]) throw new ForkConflict(`the ${who} isn't in this game any more`);
   const ex = (data as { expect?: Expect }).expect;
   if (!ex) return;
   const s = gameData.state;
