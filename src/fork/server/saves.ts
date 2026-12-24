@@ -200,7 +200,7 @@ export const fromCopy = <T,>(v: T): T => dec(v, stamp) as T;
 
 // ---- the private copy ----
 
-async function readPrivateThings(gameId: string) {
+export async function readPrivateThings(gameId: string) {
   const db = await getFirestoreAdmin();
   const mine = (c: string) => db.collection(c).where(FieldPath.documentId(), ">=", `${gameId}__`).where(FieldPath.documentId(), "<", `${gameId}__\uf8ff`).get();
   const [priv, password, notes, messages] = await Promise.all([

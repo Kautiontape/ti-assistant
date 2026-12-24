@@ -101,6 +101,19 @@ export function restoreRefusal(game: { state?: object }, data: { restored?: unkn
   if (seen !== restoreSeen(state)) return `the game was put back to an earlier moment${last?.by ? ` by ${last.by}` : ""}, and this screen was from before that`;
 }
 
+// When the database deletes a document by itself (its `deleteAt`, set when the game was made). A copy
+// keeps the game's own, which has passed when an expired game is rebuilt: written back as it is, the
+// game would be gone again within a day. So what a restore writes expires no sooner than `until`.
+// `data` and `until` are in the copy's form (enc). A document without a deleteAt never expires.
+export const KEEP_MS = 30 * 24 * 60 * 60 * 1000; // as long as a new game (create-game)
+export type EncStamp = { __ts: [number, number] };
+export function expiresNoSooner<T extends Record<string, unknown>>(data: T, until: EncStamp | undefined): T {
+  const own = (data.deleteAt as EncStamp | undefined)?.__ts;
+  if (!own || !until) return data;
+  const sooner = own[0] !== until.__ts[0] ? own[0] < until.__ts[0] : own[1] < until.__ts[1];
+  return sooner ? { ...data, deleteAt: until } : data;
+}
+
 // Which copies to delete: those older than `keepMs`, by the time in their name, except
 // the newest copy in each folder (a game idle for longer must still be restorable, and
 // rebuildable from its newest private copy). A file whose name isn't a moment is left alone.

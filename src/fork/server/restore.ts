@@ -4,7 +4,8 @@ import "server-only";
 //   its timers become the chosen moment's. Seats, notes and messages are not touched.
 // - Rebuild (the game is missing from the database): the same, and the seats,
 //   notes, messages, password and Discord settings come back from the newest
-//   private copy, each only where the database has none.
+//   private copy, each only where the database has none. Everything about the
+//   game then stays 30 days from now, whatever its expiry was.
 // The log is hundreds of documents, more than one batch of writes, so a restore
 // is not one transaction. It is made safe to cut short instead:
 //   1. state.forkRestore is set on the game (a transaction): from here every
@@ -20,9 +21,9 @@ import "server-only";
 // repeated, so the "before" moment is always the game before the first try.
 import { FieldValue, type DocumentData, type DocumentReference, type Firestore } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
-import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
+import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, readPrivateThings, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
 import { saveLine } from "./saveLine";
-import { REBUILD_AHEAD, restoredTimers, batches, enc, logPlan, restoredGame, validMoment, type Restored, type Restoring } from "./savesModel";
+import { KEEP_MS, REBUILD_AHEAD, restoredTimers, batches, enc, expiresNoSooner, logPlan, restoredGame, validMoment, type EncStamp, type Restored, type Restoring } from "./savesModel";
 import { storageReady } from "./storage";
 
 const BATCH = 400;
@@ -102,9 +103,12 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
       const prev = g.get("state.forkRestore") as Restoring | undefined;
       const mark: Restoring = { id, to, by, at: id, running: true, kind: "rewind", ...(prev?.running && prev.before ? { before: prev.before } : {}) };
       tx.update(gameRef, { "state.forkRestore": mark });
-      return mark;
+      return { ...mark, expires: enc(g.get("deleteAt")) as EncStamp | undefined };
     })));
     const kind = marked ? "rewind" : "rebuild";
+    // What is written expires no sooner than this: a rebuilt game gets a new game's 30 days, and
+    // going back to an older moment of it later keeps them.
+    const until = marked ? marked.expires : { __ts: [Math.floor((id + KEEP_MS) / 1000), 0] } satisfies EncStamp;
 
     step = "the copy of the game as it is";
     // 2. The game as it is now, unless a restore cut short already kept it.
@@ -127,17 +131,17 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
 
     step = "the log";
     // 3. The log.
-    const log = await writeLog(db, gameRef, copy);
+    const log = await writeLog(db, gameRef, copy.actionLog.map((e) => expiresNoSooner(e, until)));
 
     step = "the timers";
     // 4. The timers.
     const timersRef = db.collection("timers").doc(gameId);
     const timers = copy.timers;
-    if (timers) await hard(() => timersRef.set(fromCopy(restoredTimers(timers, id))));
+    if (timers) await hard(() => timersRef.set(fromCopy(expiresNoSooner(restoredTimers(timers, id), until))));
     else await hard(() => timersRef.delete());
 
     // A rebuild's private things, each only where the database has none.
-    const privateThings = marked ? undefined : await writePrivateThings(db, gameId);
+    const privateThings = marked ? undefined : await writePrivateThings(db, gameId, until!);
 
     step = "the game document";
     // A rebuild has no live game to read the number from: above the newest copy's, with room for a phone's taps since.
@@ -154,7 +158,7 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
       const g = await tx.get(gameRef);
       const mine = g.get("state.forkRestore") as Restoring | undefined;
       if (marked && mine?.id !== id) throw new Error("another restore took over");
-      tx.set(gameRef, fromCopy(restoredGame(copy.game, g.exists ? Number(g.get("sequenceNum")) || 0 : rebuildFrom, restored)) as DocumentData);
+      tx.set(gameRef, fromCopy(expiresNoSooner(restoredGame(copy.game, g.exists ? Number(g.get("sequenceNum")) || 0 : rebuildFrom, restored), until)) as DocumentData);
     })));
     console.log(`restore: ${gameId} ${kind} to ${to} by ${by}: ${log.deleted} deleted, ${log.written} written, ${Date.now() - t0} ms`);
     // The restored game is the newest moment, like any save's.
@@ -168,10 +172,10 @@ export async function restoreGame(gameId: string, to: string, by: string): Promi
   }
 }
 
-async function writeLog(db: Firestore, gameRef: DocumentReference, copy: SaveCopy) {
+async function writeLog(db: Firestore, gameRef: DocumentReference, then: SaveCopy["actionLog"]) {
   const col = gameRef.collection("actionLog");
   const live = await col.get();
-  const plan = logPlan(new Map(live.docs.map((d) => [d.id, enc(d.data())])), copy.actionLog);
+  const plan = logPlan(new Map(live.docs.map((d) => [d.id, enc(d.data())])), then);
   const ops: ({ del: string } | { id: string; data: Record<string, unknown> })[] = [...plan.del.map((del) => ({ del })), ...plan.set];
   const parts = batches(ops, BATCH);
   for (const part of parts) {
@@ -187,19 +191,26 @@ async function writeLog(db: Firestore, gameRef: DocumentReference, copy: SaveCop
   return { deleted: plan.del.length, written: plan.set.length, batches: parts.length };
 }
 
-// create(): a document that is there (a seat claimed since, a note written since) is left as it is.
-async function writePrivateThings(db: Firestore, gameId: string): Promise<boolean> {
+// A document that is there (a seat claimed since, a note written since, one the expiry hasn't reached
+// yet) is left as it is, except that it stays as long as the rebuilt game.
+async function writePrivateThings(db: Firestore, gameId: string, until: EncStamp): Promise<boolean> {
   const p = await readNewestPrivate(gameId);
-  if (!p) return false;
-  const put = async (ref: DocumentReference, data: unknown) => {
-    if (!data) return;
-    try { await ref.create(fromCopy(data) as DocumentData); } catch (e) { if ((e as { code?: number }).code !== 6) throw e; } // 6: already there
+  const live = await readPrivateThings(gameId);
+  const put = async (ref: DocumentReference, copied: unknown) => {
+    await db.runTransaction(async (tx) => {
+      const d = await tx.get(ref);
+      const now = enc(d.data()) as Record<string, unknown> | undefined;
+      const then = expiresNoSooner((now ?? copied) as Record<string, unknown>, until);
+      if (!now) tx.set(ref, fromCopy(then) as DocumentData);
+      else if (then !== now) tx.update(ref, { deleteAt: fromCopy(until) });
+    });
   };
-  await put(db.collection("forkPrivate").doc(gameId), p.priv);
-  await put(db.collection("passwords").doc(gameId), p.password);
-  for (const [docId, data] of Object.entries(p.notes ?? {})) if (docId.startsWith(`${gameId}__`)) await put(db.collection("forkNotes").doc(docId), data);
-  for (const [docId, data] of Object.entries(p.messages ?? {})) if (docId.startsWith(`${gameId}__`)) await put(db.collection("forkMessages").doc(docId), data);
-  return true;
+  const mine = (docs: Record<string, unknown> | undefined) => Object.entries(docs ?? {}).filter(([docId, data]) => docId.startsWith(`${gameId}__`) && data);
+  if (p?.priv ?? live.priv) await put(db.collection("forkPrivate").doc(gameId), p?.priv ?? live.priv);
+  if (p?.password ?? live.password) await put(db.collection("passwords").doc(gameId), p?.password ?? live.password);
+  for (const [docId, data] of mine({ ...live.notes, ...p?.notes })) await put(db.collection("forkNotes").doc(docId), data);
+  for (const [docId, data] of mine({ ...live.messages, ...p?.messages })) await put(db.collection("forkMessages").doc(docId), data);
+  return !!p;
 }
 
 // ---- what the restore screen (and the command) is shown ----
