@@ -67,6 +67,12 @@ screen 1180px or wider, a sheet about a thing (`dock`: a player, their technolog
 opens as a column beside the screen, unless the device setting says "Over the
 screen". Escape closes it; focus returns to what opened it.
 
+Back (the phone's button or swipe, the browser's arrow) closes the newest open sheet or popout and stays on the page;
+with none open it leaves the page. The kit does this for every `Sheet` and every popout that was tapped open, on any
+screen and any page (`src/fork/ui/back.ts`): a window adds a step to the browser's history while it is open. So a new
+kind of window is a `Sheet`, or calls `useBackCloses`. What is worth keeping when its sheet closes is kept outside the sheet
+(notes and half-written messages are), since Back does exactly what ✕ does.
+
 With details beside the screen, the Map tab has "Expand the map" (Shawn's ask,
 2026-10-24): the map spans both columns, and a system's sheet opens over its
 right edge. The map's Zoom and Expand buttons sit above it, at the left on a
