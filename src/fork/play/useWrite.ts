@@ -15,6 +15,7 @@ import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
 import { onTable } from "../actions/onTable";
+import { SAVED_ALREADY } from "../actions/repeat";
 import type { Expect } from "../server/guard";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf } from "../actions/secondary";
@@ -33,7 +34,8 @@ import { Actor, actorOf, groupKey, newestGroup } from "./logic";
 const EVENT_ONLY = new Set(["REVEAL_OBJECTIVE", "HIDE_OBJECTIVE", "REMOVE_TECH"]);
 function withActor(e: GameUpdateData, actor: Actor) {
   const d = e as unknown as { action: string; event?: Record<string, unknown> };
-  return (EVENT_ONLY.has(d.action) ? { ...d, actor, event: { ...d.event, actor } } : { ...d, actor }) as unknown as GameUpdateData;
+  const own = { ...actor }; // a copy: `step` moves on with each save of the tap
+  return (EVENT_ONLY.has(d.action) ? { ...d, actor: own, event: { ...d.event, actor: own } } : { ...d, actor: own }) as unknown as GameUpdateData;
 }
 
 // Where /play undoes an entry with something other than upstream's UNDO
@@ -192,6 +194,8 @@ function useCheckedUpdate() {
       if (res.status === 200) return { ok: true };
       const body = await res.json().catch(() => ({}));
       databaseFns.reset();
+      // This very save is on the server already (it was sent before, and only its answer was slow or lost).
+      if (res.status === 409 && body?.message === SAVED_ALREADY) return { ok: true };
       return { ok: false, conflict: res.status === 409 && typeof body?.message === "string" ? body.message : undefined };
     } catch {
       databaseFns.reset();
@@ -316,13 +320,16 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     // The same tap again after a lost connection sends only the steps the server doesn't have, with the
     // same actor: a step whose answer was lost may have saved anyway. Steps someone undid since go again.
     let from = 0;
-    let id = `${seat ?? "nobody"}:${Date.now()}`;
+    // Unlike any other tap's, also another phone's in the same millisecond: the server takes a save with an id and step it has for a repeat.
+    let id = `${seat ?? "nobody"}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
     const half = partial.current;
     partial.current = undefined;
     if (half && half.key === key && Date.now() - half.at < RETRY_MS) {
       try {
         const there = (await serverNewest()).filter((e) => actorOf(e)?.id === half.id).length;
-        if (there) { from = Math.min(events.length, Math.max(half.done, there)); id = half.id; }
+        // The same id either way: a save of the first try that is only slow is then the same save to the server, not a second one.
+        id = half.id;
+        if (there) from = Math.min(events.length, Math.max(half.done, there));
       } catch {
         // Can't check, so it isn't sent: it might be saved twice.
         partial.current = half;
@@ -331,7 +338,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       }
     }
     ids.current.add(id);
-    const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
+    const actor: Actor & { step?: number } = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
     let ok = true;
     let conflict: Optional<string>;
     let done = from;
@@ -340,7 +347,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     const resolve = events.find((e) => e.action === "RESOLVE_AGENDA");
     // Joining or leaving a splice belongs to the answer it is sent with, and is refused with it too.
     const answer = events.find((e) => e.action === "MARK_SECONDARY");
-    for (const event of events.slice(from)) {
+    for (const [step, event] of [...events.entries()].slice(from)) {
+      actor.step = step; // which of the tap's saves this is (src/fork/actions/repeat.ts)
       const lead = event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA" ? resolve : event.action === "JOIN_SPLICE" || event.action === "LEAVE_SPLICE" ? answer : undefined;
       const own = expectFor(lead ?? event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, tfCards, events.slice(from, done), opened?.follow);
       replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;

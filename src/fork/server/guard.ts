@@ -12,6 +12,7 @@ import { ORPHANS } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
 import { onTable } from "../actions/onTable";
+import { isRepeat, SAVED_ALREADY, tapOf } from "../actions/repeat";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf, type Answer } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
@@ -65,6 +66,14 @@ async function combatOpen(t: Transaction, gameRef: DocumentReference<DocumentDat
   return last?.data.action === "START_COMBAT";
 }
 
+// The newest entries of the whole log, for a save that may have been made already: a slow save can land after the
+// turn it was tapped in has ended. Ordered by time only, like the newest-entry read for Undo below: no new index.
+const LATE = 25;
+async function newestEntries(t: Transaction, gameRef: DocumentReference<DocumentData>) {
+  const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(LATE));
+  return newest.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>);
+}
+
 // The same point scored, or taken back, from two phones. Upstream logs both, so one Undo removes the point and
 // leaves it logged; a second "take back" removes the last scorer's point, whoever that is; and a giver's one
 // Support for the Throne (`key`) counts twice. A phone says how often it showed the point scored; upstream's
@@ -82,6 +91,8 @@ function scoredAlready(gameData: StoredGameData, data: ScoreObjectiveData | Unsc
 
 export async function forkGuard(t: Transaction, gameRef: DocumentReference<DocumentData>, gameData: StoredGameData, data: GameUpdateData) {
   if (nothingLeft(gameData, data)) throw new ForkConflict("there's nothing left to take back");
+  // The same save again (same tap, same step), in this turn or among the newest entries: it is saved, once.
+  if (typeof tapOf(data)?.step === "number" && (isRepeat(data, gameData.actionLog ?? []) || isRepeat(data, await newestEntries(t, gameRef)))) throw new ForkConflict(SAVED_ALREADY);
   // A save for a faction that isn't in the game (the Firmament once it is the Obsidian, from a phone that
   // hasn't followed) would create it: a player with points and no technologies breaks every phone.
   // Ending a combat only logs it, and one the Firmament started must still end.
