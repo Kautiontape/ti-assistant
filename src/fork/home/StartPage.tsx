@@ -59,7 +59,7 @@ export default function StartPage() {
       // A table shares one code, and before the game exists it's the draft's.
       const draft = id.includes("/") ? undefined : (await getDoc(doc(DBConnection.get(), "forkDrafts", id))).data();
       if (draft) { router.push(draft.format === "twilightsFall" ? `/draft/tf/${id}` : `/draft/${id}`); return; }
-      setJoinMsg(`No game with the code ${id}, and no draft. Capital and small letters count: jw isn't JW. A game's code is on its Table tab, a draft's at the bottom of its page.`);
+      setJoinMsg(`No game with the code ${id}, and no draft. Capital and small letters count: jw isn't JW. A game's code is on its Table tab, a draft's near the bottom of its page.`);
     } catch {
       setJoinMsg("Couldn't check that code. Check the connection and try again.");
     }

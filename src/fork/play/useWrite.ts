@@ -321,7 +321,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
       show({ text: label, as: table ? undefined : actor.as, undo: undoable });
-      setSavedFor({ as: actor.as, more: events.every((e) => OPENS_NEXT_STEP.has(e.action)) });
+      setSavedFor({ as: actor.as, more: events.every((e) => OPENS_NEXT_STEP.has(e.action)
+        && (e.action !== "LOSE_TF_CARD" || e.event.faction === actor.as)) }); // Genophage discards another player's card, and is done
       return true;
     }
     // After a lost connection the same tap finishes it; after a refusal (the game moved on) it
