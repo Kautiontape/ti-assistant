@@ -3,7 +3,8 @@
 // (gain a relic, research a tech); everything else happens on the board.
 // Upstream's picker and follow-ups are in main/phase/action/ComponentAction.tsx.
 import { useEffect, useState } from "react";
-import { useActionCards, useComponents, useCurrentTurn, useLeaders, usePlanets, useRelics, useTechs } from "../../context/dataHooks";
+import { reaches } from "../actions/target";
+import { useActionCards, useActionLog, useComponents, useCurrentTurn, useLeaders, usePlanets, useRelics, useTechs } from "../../context/dataHooks";
 import { getGainedRelic, getLogEntries, getResearchedTechs, getSelectedSubComponent } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { hasTech } from "../../util/api/techs";
@@ -105,6 +106,7 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
   const played = usePlayedComponent();
   const info = usePlayedInfo(played);
   const currentTurn = useCurrentTurn();
+  const reachable = reaches(useActionLog(), "PLAY_COMPONENT");
   if (!played) {
     return (
       <Button kind="primary" block disabled={w.pending} onClick={() => open({ kind: "component", faction: active })} detail="Ability, tech, leader, relic, promissory note or card">
@@ -121,9 +123,10 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
     <div style={{ display: "grid", gap: 8 }}>
       <div className={kit.line}>
         <span className={kit.grow}><b>{info?.name ?? played}</b></span>
-        <Button size="small" disabled={w.pending}
-          onClick={() => w.write([{ action: "UNPLAY_COMPONENT", event: { name: played, factionId: active } } as unknown as GameUpdateData], `${short(active)} took back ${info?.name ?? played}`, active)}>Take it back</Button>
+        {reachable ? <Button size="small" disabled={w.pending}
+          onClick={() => w.write([{ action: "UNPLAY_COMPONENT", event: { name: played, factionId: active } } as unknown as GameUpdateData], `${short(active)} took back ${info?.name ?? played}`, active)}>Take it back</Button> : null}
       </div>
+      {!reachable ? <p className={kit.sub} style={{ margin: 0 }}>To take it back now, use Undo in the Log: an agenda was resolved after it.</p> : null}
       {info?.description ? <p className={kit.sub} style={{ whiteSpace: "pre-line", margin: 0 }}>{info.description}</p> : null}
       {id === "Ssruu" ? <SsruuAgent active={active} copied={copied} ctx={ctx} /> : null}
       {effective && RESEARCH.has(effective) && ctx.tracks("TECHS") ? <>

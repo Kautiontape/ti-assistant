@@ -7,7 +7,8 @@ import "server-only";
 import type { DocumentData, DocumentReference, Transaction } from "firebase-admin/firestore";
 import { createIntl } from "react-intl";
 import { buildObjectives } from "../../data/GameData";
-import { getForkHandler } from "../actions/registry";
+import { getHandler } from "../../util/api/gameLog";
+import { ORPHANS } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
 import { turnMoved, type TurnShown } from "../actions/turnStart";
@@ -30,12 +31,13 @@ export type Expect = {
 
 export class ForkConflict extends Error {}
 
-// The fork's undo-style actions delete the entry they take back. With that
-// entry already gone (a second phone sent the same undo), the handler's
-// validate() is false, which upstream's route retries and then answers with a
-// bare 500, like a busy save. Refusing here gives the phone a 409 that says
-// why. validate() stays as the backstop.
-const UNDOES = new Set<string>(["UNRESOLVE_AGENDA", "UNREVEAL_SUB_AGENDA", "UNSTART_COMBAT", "UNEND_COMBAT"]);
+// An undo-style action deletes the entry it takes back (ORPHANS in registry.ts). With that entry gone, the save
+// would log the undo itself, and Undo couldn't get past that. Not "Back to the game": a game must always reopen.
+const nothingLeft = (gameData: StoredGameData, data: GameUpdateData) => {
+  if (!ORPHANS.has(data.action) || data.action === "CONTINUE_GAME") return false;
+  const handler = getHandler(gameData, data);
+  return !!handler && !hasTarget(handler);
+};
 
 // Open means the newest START_COMBAT/END_COMBAT is a start: the screen's rule (combats()/openCombat() in
 // src/fork/play/logic.ts), so an extra END or a combat left open across End turn reads the same here.
@@ -65,10 +67,7 @@ function scoredAlready(gameData: StoredGameData, data: ScoreObjectiveData | Unsc
 }
 
 export async function forkGuard(t: Transaction, gameRef: DocumentReference<DocumentData>, gameData: StoredGameData, data: GameUpdateData) {
-  if (UNDOES.has(data.action)) {
-    const handler = getForkHandler(gameData, data);
-    if (handler && !hasTarget(handler)) throw new ForkConflict("there's nothing left to undo");
-  }
+  if (nothingLeft(gameData, data)) throw new ForkConflict("there's nothing left to take back");
   // A save for a faction that isn't in the game (the Firmament once it is the Obsidian, from a phone that
   // hasn't followed) would create it: a player with points and no technologies breaks every phone.
   const who = (data as { event?: { faction?: unknown } }).event?.faction;
