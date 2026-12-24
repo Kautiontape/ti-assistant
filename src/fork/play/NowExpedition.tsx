@@ -89,7 +89,7 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
         })}
       </Rows>
       {complete && tied.length > 1 && (!thundersEdge?.owner || newOwner) ? (
-        <TieBreak tied={tied} current={newOwner} give={give} ctx={ctx} />
+        <TieBreak tied={tied} current={thundersEdge?.owner} give={give} ctx={ctx} />
       ) : complete && thundersEdge?.owner ? <p className={kit.sub}>{short(thundersEdge.owner)} controls Thunder's Edge.</p> : null}
     </KitSheet>
   );
@@ -97,11 +97,13 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
 
 function TieBreak({ tied, current, give, ctx }: { tied: FactionId[]; current: Optional<FactionId>; give: (id: FactionId) => void; ctx: Ctx }) {
   const { factions, short, w } = ctx;
-  const [to, setTo] = useState<Optional<FactionId>>(current);
+  // The holder is the planet's owner now, not this turn's first claim: the tie can be settled again.
+  const [picked, setPicked] = useState<Optional<FactionId>>();
+  const to = picked ?? current;
   return (
     <div className={kit.section}>
       <p className={kit.eyebrow}><span>Tied for the most</span></p>
-      <Choices label="Who gets Thunder's Edge?" value={to} onChange={(v) => setTo(v as FactionId)}
+      <Choices label="Who gets Thunder's Edge?" value={to} onChange={(v) => setPicked(v as FactionId)}
         options={tied.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small player={false} /> }))} />
       {to && to !== current ? (
         <>
