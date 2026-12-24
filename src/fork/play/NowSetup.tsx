@@ -99,6 +99,7 @@ export default function NowSetup(ctx: Ctx) {
   const startNotes = [
     !ready && choicesLeft.length ? `Waiting on starting choices: ${choicesLeft.map(short).join(", ")}.` : null,
     !ready && !hideObjectives && revealed.length < 2 ? `Reveal ${2 - revealed.length} more stage I objective${revealed.length === 1 ? "" : "s"}.` : null,
+    !ready && !hideObjectives && revealed.length > 2 ? `${revealed.length} stage I objectives are revealed; setup has 2, so take one back.` : null,
     rapidLeft.length ? `Rapid Mobilization not recorded yet for ${rapidLeft.map(short).join(", ")}.` : null,
   ].filter(Boolean);
 
