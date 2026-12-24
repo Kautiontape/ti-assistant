@@ -9,10 +9,12 @@ import DBConnection from "../../data/DBConnection";
 import { use, useRef, useState } from "react";
 import { DatabaseFnsContext } from "../../context/contexts";
 import { useActionLog, useAgendas, useGameId, useStrategyCards, useViewOnly } from "../../context/dataHooks";
+import { useObjectives } from "../../context/objectiveDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
+import { timesScored } from "../actions/scored";
 import { splicePicks } from "../actions/splicePicks";
 import { turnShown } from "../actions/turnStart";
 import { updateGameData } from "../../util/api/handler";
@@ -58,7 +60,7 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 
 // What the phone saw when it was tapped, for the writes two phones tend to make
 // together (the server refuses a write whose game has moved on).
-function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>) {
+function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>) {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
   // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
@@ -106,6 +108,9 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       return { noCombat: true };
     case "END_COMBAT":
       return { openCombat: true };
+    case "SCORE_OBJECTIVE":
+    case "UNSCORE_OBJECTIVE":
+      return { scored: timesScored(objectives[e.event.objective], e.event) };
     case "SWAP_STRATEGY_CARDS":
       // The same swap from two phones would swap the cards back.
       return { holders: Object.fromEntries([e.event.cardOne, e.event.cardTwo].map((id) => [id, cards[id]?.faction ?? "None"])) };
@@ -122,6 +127,7 @@ const RETRY_MS = 60_000;
 // A connection that is up but dead never answers: give up on a save, or on a look at the server's log, after this
 // long (a save gets the time the server needs to retry a busy game). "Saving" shows once a save is slow.
 const SAVE_MS = 20_000, LOOK_MS = 5_000, SLOW_MS = 2_500;
+const within = <T,>(ms: number, answer: Promise<T>) => Promise.race([answer, new Promise<never>((_, no) => setTimeout(() => no(new Error("no answer")), ms))]);
 const NEWEST = 10; // how many of the server's newest entries a save or an undo looks at
 
 // Upstream's useDataUpdate (src/util/api/dataUpdate.ts), but a refused write
@@ -176,7 +182,7 @@ function useCheckedUndo() {
       return stored;
     }, "CLIENT");
     try {
-      return await updatePromise;
+      return await within(SAVE_MS, updatePromise);
     } catch {
       databaseFns.reset();
     }
@@ -200,6 +206,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const log = useActionLog();
   const agendas = useAgendas();
   const cards = useStrategyCards();
+  const objectives = useObjectives();
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
@@ -280,12 +287,12 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     let ok = true;
     let conflict: Optional<string>;
     let done = from;
-    let replaced = false; // a vote that stood before this one
+    let replaced = false; // a vote or rider that stood before this one
     // A tie-break or hidden agenda sent with a resolve belongs to that agenda, and is refused with it.
     const resolve = events.find((e) => e.action === "RESOLVE_AGENDA");
     for (const event of events.slice(from)) {
-      const own = expectFor(resolve && (event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA") ? resolve : event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards);
-      replaced ||= event.action === "CAST_VOTES" && !!own?.prior;
+      const own = expectFor(resolve && (event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA") ? resolve : event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives);
+      replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
       if (!res.ok) { ok = false; conflict = res.conflict; break; }
@@ -333,7 +340,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   }
   async function serverNewestWithTimes() {
     const look = getDocsFromServer(query(collection(DBConnection.get(), "games", gameId, "actionLog"), orderBy("timestampMillis", "desc"), limit(NEWEST)));
-    const snap = await Promise.race([look, new Promise<never>((_, no) => setTimeout(() => no(new Error("no answer")), LOOK_MS))]);
+    const snap = await within(LOOK_MS, look);
     const fresh = snap.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>);
     // Prefer the store's copies, which other helpers (whose turn it was) know;
     // `times` keeps the server's own times, which a store copy may not have.
@@ -370,7 +377,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       for (const [i, e] of group.entries()) {
         const instead = undoInstead(e, group, log);
         // times[i] is the server time of e, the server's newest entry by now (the ones before it are undone).
-        const res = instead ? await dataUpdate({ ...instead, expect: { newest: times[i]! } } as unknown as GameUpdateData) : await undo(gameId, times[i]!);
+        const res = instead ? await within(SAVE_MS, dataUpdate({ ...instead, expect: { newest: times[i]! } } as unknown as GameUpdateData)) : await undo(gameId, times[i]!);
         if (res === undefined) {
           show({ text: "Not undone: someone may have just undone it, or the connection dropped. Check the log.", tone: "error" });
           return;
@@ -379,6 +386,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       if (target === lastId.current) lastId.current = undefined;
       const rest = !!actorOf(group[0]!)?.id && newest.entries.slice(group.length).some((e) => actorOf(e)?.id === target);
       show({ text: `Undid: ${describe(group)}${rest ? ". The rest of that tap is still saved, under someone else's change; it's in the Log" : ""}` });
+    } catch {
+      show({ text: "Not undone: something went wrong, or the connection dropped. Check the log.", tone: "error" });
     } finally {
       finish();
     }

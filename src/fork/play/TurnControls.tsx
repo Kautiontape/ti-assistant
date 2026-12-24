@@ -39,7 +39,7 @@ export function useTurnEnd(active: Optional<FactionId>, ctx: Ctx): TurnEnd {
   const spliceGuard = useSpliceGuard(active, selected, ctx);
   const log = useActionLog();
   const order = useOrderedFactionIds("SPEAKER");
-  const [ask, setAsk] = useState<{ verb: string; go: () => void; turn: string }>();
+  const [ask, setAsk] = useState<{ verb: string; before: string; go: () => void; turn: string }>();
   const turn = `${active}:${log.find((e) => e.data.action === "END_TURN" || e.data.action === "ADVANCE_PHASE")?.timestampMillis ?? ""}`; // this turn, not a later one
   // Who hasn't answered this turn's strategy card secondary (row 45).
   const unanswered = active && card ? order.filter((id) => id !== active && (factions[id]?.secondary ?? "PENDING") === "PENDING") : [];
@@ -51,7 +51,7 @@ export function useTurnEnd(active: Optional<FactionId>, ctx: Ctx): TurnEnd {
   };
   const check = (verb: string, before: string, go: () => void) => {
     // Soft: say who hasn't answered the secondary while it can still be marked for this card.
-    if (!combat && unanswered.length) setAsk({ verb, go: () => last(verb, before, go), turn });
+    if (!combat && unanswered.length) setAsk({ verb, before, go, turn });
     else last(verb, before, go);
   };
   const node = (
@@ -60,7 +60,7 @@ export function useTurnEnd(active: Optional<FactionId>, ctx: Ctx): TurnEnd {
         <KitSheet title={unanswered.length ? "Not everyone has answered" : "Everyone has answered"} close={() => setAsk(undefined)}>
           <p className={kit.confirm}>{unanswered.length ? `${line}. Mark them now, or carry on: an answer for ${card.name} can't be marked once the turn ends (only Undo brings it back).` : "Everyone has answered."}</p>
           <SecondariesCard card={card} active={active} ctx={ctx} />
-          <Button kind="primary" size="tall" block disabled={w.pending || !!block} onClick={() => { setAsk(undefined); ask.go(); }}>{ask.verb}{unanswered.length ? " anyway" : ""}</Button>
+          <Button kind="primary" size="tall" block disabled={w.pending || !!block} onClick={() => { setAsk(undefined); last(ask.verb, ask.before, ask.go); }}>{ask.verb}{unanswered.length ? " anyway" : ""}</Button>
           <Button block disabled={w.pending} onClick={() => setAsk(undefined)}>Cancel</Button>
         </KitSheet>
       ) : null}
