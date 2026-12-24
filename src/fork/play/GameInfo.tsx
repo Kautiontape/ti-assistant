@@ -18,6 +18,7 @@ import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, pcolor, RowLink, Rows, Sheet as KitSheet, Stepper } from "../ui/kit";
 import { DiscordSection } from "./DiscordSettings";
 import { forkJoinUrl } from "./joinUrl";
+import { saved } from "./saved";
 
 // The address to join this game's /play screen. NEXT_PUBLIC_BASE_URL (seam S3)
 // wins over the page's own origin, as for upstream's QR codes.
@@ -92,7 +93,9 @@ export function GameSettingsSheet({ close, ctx }: { close: () => void; ctx: Ctx 
   const updateFaction = useUpdateFaction();
   const db = use(DatabaseFnsContext);
   const colours: FactionColor[] = db.getBaseValue("colors") ?? [];
-  const [vp, setVp] = useState(options["victory-points"] ?? 10);
+  const target = options["victory-points"] ?? 10;
+  const [vpPick, setVpPick] = useState<number>(); // until it's touched, the game's own number, whichever phone set it
+  const vp = vpPick ?? target;
   const [who, setWho] = useState<FactionId>();
   const [name, setName] = useState("");
   const [colour, setColour] = useState<FactionColor>();
@@ -104,7 +107,7 @@ export function GameSettingsSheet({ close, ctx }: { close: () => void; ctx: Ctx 
   const run = async (job: () => Promise<unknown>, done: string) => {
     if (!guard()) return;
     setBusy(true);
-    try { await job(); ctx.w.setToast({ id: Date.now(), text: done }); }
+    try { await saved(job()); ctx.w.setToast({ id: Date.now(), text: done }); }
     catch { ctx.w.setToast({ id: Date.now(), text: "Not saved. Check the connection and try again.", tone: "error" }); }
     setBusy(false);
   };
@@ -112,8 +115,8 @@ export function GameSettingsSheet({ close, ctx }: { close: () => void; ctx: Ctx 
     <KitSheet title="Game settings" close={close}>
       <div className={kit.section}>
         <p className={kit.label}>Points to win</p>
-        <Stepper value={vp} min={1} max={20} less="One point fewer" more="One point more" onChange={setVp} />
-        {vp !== (options["victory-points"] ?? 10) ? (
+        <Stepper value={vp} min={1} max={40} less="One point fewer" more="One point more" onChange={setVpPick} />
+        {vp !== target ? (
           <Button kind="primary" block disabled={busy} onClick={() => run(() => changeOption(gameId, "victory-points", vp), `The game is now to ${vp} points.`)}>Play to {vp} points</Button>
         ) : null}
       </div>
@@ -123,8 +126,9 @@ export function GameSettingsSheet({ close, ctx }: { close: () => void; ctx: Ctx 
         {who && f ? (
           <>
             <input className={kit.search} type="text" placeholder="Player's name" aria-label={`${short(who)}'s player`} value={name} onChange={(e) => setName(e.target.value)} />
-            {name.trim() !== (f.playerName ?? "") ? (
-              <Button block disabled={busy} onClick={() => run(() => updateFaction(gameId, who, { playerName: name.trim() }), `${short(who)} is played by ${name.trim() || "nobody named"}.`)}>Save the name</Button>
+            {/* Upstream's route can't clear a name, so an empty box offers nothing. */}
+            {name.trim() && name.trim() !== (f.playerName ?? "") ? (
+              <Button block disabled={busy} onClick={() => run(() => updateFaction(gameId, who, { playerName: name.trim() }), `${short(who)} is played by ${name.trim()}.`)}>Save the name</Button>
             ) : null}
             <Choices label="Colour" value={colour ?? f.color} onChange={(c) => setColour(c as FactionColor)}
               options={colours.map((c) => ({ value: c as string, name: c, note: taken.has(c) && f.color !== c ? "in use" : undefined,
