@@ -226,7 +226,8 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     // The game was saved since this phone's screen, and one of those saves says exactly what this one says.
     if (unseenSame(turn, data, ex.same)) throw new ForkConflict("that was just saved from another phone");
     // Or it was done another way (taken back twice): this save would change nothing and only log that it did.
-    if (changesNothing(gameData, data)) throw new ForkConflict("that is already done");
+    // Asked of a tap's first save only: after it, the tap's own saves are what the phone hasn't shown.
+    if (!((tapOf(data)?.step ?? 0) > 0) && changesNothing(gameData, data)) throw new ForkConflict("that is already done");
   }
   if (ex.takesBack) {
     const handler = getHandler(gameData, data);
