@@ -52,7 +52,8 @@ export function computeVPs(
     return 0;
   }
   const factionVPs = faction.vps ?? 0;
-  return factionVPs + computeScoredVPs(factionId, objectives);
+  // ktn seam S12: what a player scored (Mutiny can count -1) never takes them below 0.
+  return Math.max(Math.min(0, factionVPs), factionVPs + computeScoredVPs(factionId, objectives));
 }
 
 export function computeScoredVPs(

@@ -214,7 +214,8 @@ export function pointsBySource(objectives: Partial<Record<ObjectiveId, Objective
     else g.items.push(`${signed(manual)} by hand`);
     total += manual;
   }
-  return { total, groups: GROUP_ORDER.filter((k) => groups[k]).map((k) => groups[k]!) };
+  // As computeVPs: Mutiny's -1 never takes a player below 0, points by hand can.
+  return { total: Math.max(Math.min(0, manual), total), groups: GROUP_ORDER.filter((k) => groups[k]).map((k) => groups[k]!) };
 }
 
 // Upstream's claim rule (main/phase/action/ActionPhase.tsx, AdditionalActions):
