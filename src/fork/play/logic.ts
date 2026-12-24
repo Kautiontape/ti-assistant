@@ -184,8 +184,8 @@ export function groupKey(group: Entry[]): Optional<string> {
 
 export interface PointGroup { label: string; points: number; items: string[] }
 
-const OTHER_GROUPS: Record<string, string> = { "Imperial Point": "Imperial", "Custodians Token": "Custodians", "Support for the Throne": "Support for the Throne" };
-const GROUP_ORDER = ["Stage I", "Stage II", "Secret", "Imperial", "Custodians", "Support for the Throne", "Other", "Adjustments"];
+const OTHER_GROUPS: Record<string, string> = { "Imperial Point": "Imperial", "Custodians Token": "Custodians", "Support for the Throne": "Support for the Throne", "Imperial Rider": "Imperial Rider" };
+const GROUP_ORDER = ["Stage I", "Stage II", "Secret", "Imperial", "Custodians", "Support for the Throne", "Imperial Rider", "Other", "Adjustments"];
 
 // Points by source; the same sums as upstream's computeVPs. With `rounds`
 // (logText.ts's pointRounds) each item says the round it came, and points by hand their reasons.
