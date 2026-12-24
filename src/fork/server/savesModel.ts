@@ -178,6 +178,25 @@ export const restoredTimers = (timers: Record<string, unknown>, id: number) => (
 export const timersFromBefore = (ours: object | undefined, theirs: object | undefined) =>
   ((ours as { restored?: unknown } | undefined)?.restored ?? 0) !== ((theirs as { restored?: unknown } | undefined)?.restored ?? 0);
 
+// One answer per key for everybody who asks while it is being made and for `ms` after. `drop` when it is out
+// of date: the next one to ask gets a new run, never one that started before. A failure isn't kept.
+export function sharedFor<T>(ms: number, run: (key: string) => Promise<T>, now: () => number = Date.now) {
+  const kept = new Map<string, { done?: number; answer: Promise<T> }>();
+  return {
+    get(key: string): Promise<T> {
+      for (const [k, e] of kept) if (e.done !== undefined && now() - e.done > ms) kept.delete(k);
+      const hit = kept.get(key);
+      if (hit) return hit.answer;
+      const e: { done?: number; answer: Promise<T> } = { answer: run(key) };
+      kept.set(key, e);
+      e.answer.then(() => { e.done = now(); }, () => { if (kept.get(key) === e) kept.delete(key); });
+      return e.answer;
+    },
+    drop: (key: string) => void kept.delete(key),
+    size: () => kept.size,
+  };
+}
+
 // One run at a time per key. A request that arrives during a run asks for one more
 // run after it and gets that run's result, so the last run always starts after the
 // last request: runs can't finish out of order (as exportGame.ts does for exports).

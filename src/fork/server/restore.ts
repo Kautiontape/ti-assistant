@@ -23,7 +23,7 @@ import "server-only";
 // the restore can be cancelled (cancelRestore), which doesn't need the bucket.
 import { FieldValue, type DocumentData, type DocumentReference, type Firestore } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
-import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, readPrivateThings, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
+import { copyBefore, copyGame, copyStatus, fromCopy, listMoments, nameOf, readMoment, readNewestPrivate, readPrivateThings, recentMoments, within, type CopyStatus, type Moment, type SaveCopy } from "./saves";
 import { saveLine } from "./saveLine";
 import { KEEP_MS, REBUILD_AHEAD, restoredTimers, batches, canCancel, enc, expiresNoSooner, lastWrite, logPlan, restoredGame, restoringMark, validMoment, type EncStamp, type Restored, type Restoring } from "./savesModel";
 import { storageReady } from "./storage";
@@ -273,7 +273,7 @@ export async function restoreInfo(gameId: string): Promise<RestoreInfo> {
     const [g, log] = await within(DB_MS, "the database", Promise.all([ref.get(), ref.collection("actionLog").count().get()]));
     return { g, entries: log.data().count };
   })().catch((e) => { console.log(`restore: ${gameId}: the database didn't answer`, String(e?.message ?? e)); return undefined; });
-  const list = storageReady() ? listMoments(gameId).catch((e) => { console.log(`restore: ${gameId}: the bucket didn't answer`, String(e?.message ?? e)); return undefined; }) : Promise.resolve(undefined);
+  const list = storageReady() ? recentMoments(gameId).catch((e) => { console.log(`restore: ${gameId}: the bucket didn't answer`, String(e?.message ?? e)); return undefined; }) : Promise.resolve(undefined);
   const [live, moments] = await Promise.all([game, list]);
   const g = live?.g;
   const state = (g?.get("state") ?? {}) as { round?: number; phase?: string; forkRestore?: Restoring; forkRestored?: Restored };

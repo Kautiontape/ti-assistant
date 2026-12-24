@@ -15,7 +15,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { FieldPath, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { sentence, subjectOf } from "../play/logic";
-import { pruneList, dec, enc, markDamaged, momentAt, momentName, oneAtATime, stripMarks, validMoment, type CopiedEntry, type Restored } from "./savesModel";
+import { pruneList, dec, enc, markDamaged, momentAt, momentName, oneAtATime, sharedFor, stripMarks, validMoment, type CopiedEntry, type Restored } from "./savesModel";
 import { getBucket, storageReady } from "./storage";
 
 export const savePath = (gameId: string, name: string) => `saves/${gameId}/${name}.json.gz`;
@@ -114,6 +114,7 @@ async function writeCopy(gameId: string, opts: CopyOpts = {}): Promise<string | 
   } catch (e) {
     if ((e as { code?: number }).code !== 412) throw e;
   }
+  sharedMoments.drop(gameId);
   mem.status.set(gameId, { lastOkAt: Date.now(), lastName: name });
   // If this fails the whole copy counts as failed and is tried again (copyGame); the game's part is then already there.
   await writePrivateCopy(gameId, name);
@@ -181,6 +182,12 @@ export async function listMoments(gameId: string): Promise<Moment[]> {
   }
   return markDamaged(out.sort((a, b) => (a.name < b.name ? 1 : -1))); // newest first
 }
+
+// The same list for everybody who looks within a few seconds: a listing is the game's whole two weeks of names,
+// and every open restore screen asks every 10 s. A copy made since drops it (writeCopy). On globalThis: each
+// route's bundle has its own copy of this module, and the copies are made in another one's.
+const sharedMoments = ((globalThis as { __forkMoments?: ReturnType<typeof sharedFor<Moment[]>> }).__forkMoments ??= sharedFor(5_000, listMoments));
+export const recentMoments = (gameId: string) => sharedMoments.get(gameId);
 
 export async function readMoment(gameId: string, name: string): Promise<SaveCopy | undefined> {
   if (!validMoment(name)) return;
