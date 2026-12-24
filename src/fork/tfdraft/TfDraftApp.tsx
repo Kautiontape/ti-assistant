@@ -519,7 +519,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   function myCardsCard(className?: string) {
     return me !== undefined && myCards.length ? (
       <section className={cx(kit.card, className)} aria-label="Your cards">
-        <p className={kit.eyebrow}><span>Your cards</span><span>{d.gameId ? "Everyone can see them now" : wide ? (step ? "Secret until shown" : "Shown to everyone") : "Only on your phone until shown"}</span></p>
+        <p className={kit.eyebrow}><span>Your cards</span><span>{d.gameId ? "Everyone can see them now" : wide ? (step ? "Secret for now" : "Now public") : "Only on your phone until shown"}</span></p>
         <ul className={styles.list}>{myCards.map((c) => <li key={c}><RefCard f={c} name={fname(c)} /><span className={kit.grow} />{roleOf(me, c)}</li>)}</ul>
       </section>
     ) : null;
