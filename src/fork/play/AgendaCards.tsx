@@ -147,9 +147,9 @@ function PlayerCardSheet({ d, card, close, ctx }: { d: AgendaData; card: keyof t
 // upstream does (no target), with the player as the entry's actor (hackedElection).
 function HackElectionSheet({ d, close, ctx }: { d: AgendaData; close: () => void; ctx: Ctx }) {
   const { w, short, factions } = ctx;
-  const target = getActionCardTargets(d.currentTurn, "Hack Election")[0];
   const by = hackedElection(d.currentTurn, d.options);
-  const takeBack = () => Events.UnplayActionCardEvent("Hack Election", target!);
+  // Every record of it, so none is left behind to decide the order.
+  const takeBack = () => getActionCardTargets(d.currentTurn, "Hack Election").map((t) => Events.UnplayActionCardEvent("Hack Election", t));
   return (
     <KitSheet title="Hack Election" close={close}>
       <p className={kit.sub}>Who played it? They vote last on this agenda.</p>
@@ -159,8 +159,8 @@ function HackElectionSheet({ d, close, ctx }: { d: AgendaData; close: () => void
           return (
             <RowAction key={id} verb={played ? "Take back" : "Record"} disabled={w.pending || (!played && !!by)}
               title={<Chip faction={id} factions={factions} short={short} small />} label={`${short(id)}: ${played ? "take back" : "record"} Hack Election`}
-              onClick={() => played ? w.write([takeBack()], "Took back Hack Election", id)
-                : w.write([...(target ? [takeBack()] : []), Events.PlayActionCardEvent("Hack Election", "None")], `${short(id)} played Hack Election and votes last`, id)} />
+              onClick={() => played ? w.write(takeBack(), "Took back Hack Election", id)
+                : w.write([...takeBack(), Events.PlayActionCardEvent("Hack Election", "None")], `${short(id)} played Hack Election and votes last`, id)} />
           );
         })}
       </Rows>

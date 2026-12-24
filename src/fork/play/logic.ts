@@ -367,9 +367,10 @@ export function votingOrder(factions: Partial<Record<FactionId, Faction>>, speak
 // the order (Codex I), the player who votes last with Thunder's Edge. The card's
 // target says nothing about who played it (upstream records "None"), so that comes
 // from the entry's actor; recorded on upstream's screens it has none, and the
-// order stays as it was.
+// order stays as it was. Recorded twice (a wrong player corrected from the action
+// card sheet), the newest counts; currentTurn is oldest first.
 export function hackedElection(currentTurn: ActionLog, options: Options): boolean | FactionId {
-  const e = currentTurn.find((x) => x.data.action === "PLAY_ACTION_CARD" && x.data.event.card === "Hack Election");
+  const e = currentTurn.findLast((x) => x.data.action === "PLAY_ACTION_CARD" && x.data.event.card === "Hack Election");
   if (!e) return false;
   if (!options.expansions.includes("THUNDERS EDGE")) return true;
   const actor = actorOf(e);
