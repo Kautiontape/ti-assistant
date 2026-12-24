@@ -117,10 +117,10 @@ export function useMounted() {
   return mounted;
 }
 
-// After "Do it for X", the way back without saving anything. A save goes back by itself (PlayApp).
+// After "Do it for X", the way back at any time, next to X's name. The save goes back by itself (PlayApp).
 export function HelpBack({ ctx }: { ctx: Ctx }) {
   if (!ctx.helping || ctx.helping === ctx.seat || ctx.table) return null;
-  return <Button kind="quiet" block onClick={() => ctx.setHelping(undefined)}>{ctx.seat ? "Back to your own seat" : "Back to watching"}</Button>;
+  return <Button size="small" onClick={() => ctx.setHelping(undefined)}>{ctx.seat ? "Back to your own seat" : "Back to watching"}</Button>;
 }
 
 // Players by points, with points by source (the same sums as upstream's computeVPs).

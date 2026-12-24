@@ -2,7 +2,7 @@
 // The fork's phone-first player screen (/[locale]/play/[gameId]). See the
 // "Interface design" note in Trilium and prototype/play for the design.
 // Strings are English and live in fork code, so upstream's message files stay untouched.
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useActionLog, useAgenda, useCurrentTurn, useGameId, useOptions, usePlanets, useRelics, useStrategyCards } from "../../context/dataHooks";
 import { useFactions, usePassedFactionIds } from "../../context/factionDataHooks";
 import { useActiveFactionId, useOrderedFactionIds } from "../../context/gameDataHooks";
@@ -175,10 +175,18 @@ export default function PlayApp() {
   useEffect(() => {
     if ((phase === "ACTION" || phase === "STRATEGY") && helping && helping !== active) setHelping(undefined);
   }, [phase, active, helping]);
-  // One save for them and the phone is its own seat's again. A sheet with more steps (a splice, a component)
-  // finishes first: some live inside the helped player's card and would go with it.
+  // Whose turn it is doesn't change when the helped player goes again or is the last one left.
+  const helpTurn = useRef<Optional<{ who: FactionId; turn: TurnShown }>>(undefined);
+  useEffect(() => {
+    if (!helping) helpTurn.current = undefined;
+    else if (helpTurn.current?.who !== helping) helpTurn.current = { who: helping, turn: turnShown(state, log) };
+    else if (phase === "ACTION" && turnMoved(helpTurn.current.turn, state, log)) setHelping(undefined);
+  }, [helping, phase, active, log]);
+  // One save for them and the phone is its own seat's again, unless that save only opened the next step (the
+  // action chosen, a component played). A sheet with more steps (a splice) finishes first: some live inside
+  // the helped player's card and would go with it.
   const [helped, setHelped] = useState<Optional<FactionId>>();
-  useEffect(() => { if (w.savedFor?.as && w.savedFor.as === helping) setHelped(helping); }, [w.savedFor]);
+  useEffect(() => { if (w.savedFor?.as && !w.savedFor.more && w.savedFor.as === helping) setHelped(helping); }, [w.savedFor]);
   useEffect(() => {
     if (!helped) return;
     const t = setInterval(() => {

@@ -117,6 +117,9 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
   return undefined;
 }
 
+// Saves that only open the next step of an action: a phone helping with it stays until that step is saved.
+const OPENS_NEXT_STEP = new Set(["SELECT_ACTION", "UNSELECT_ACTION", "PLAY_COMPONENT", "UNPLAY_COMPONENT", "SELECT_FACTION", "SELECT_SUB_COMPONENT"]);
+
 // How long the same tap counts as a retry of the one that got no answer, not as a new one.
 const RETRY_MS = 60_000;
 // A connection that is up but dead never answers: give up on a save, or on a look at the server's log, after this
@@ -204,7 +207,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
   // Who the last good save was for, apart from the toast: a tap that came too early rewrites that one.
-  const [savedFor, setSavedFor] = useState<{ as?: FactionId }>();
+  const [savedFor, setSavedFor] = useState<{ as?: FactionId; more?: boolean }>();
   const lastId = useRef<Optional<string>>(undefined);
   const partial = useRef<Optional<{ key: string; done: number; id: string; at: number }>>(undefined);
   const saving = useRef<Optional<string>>(undefined); // the save under way
@@ -305,7 +308,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
       show({ text: label, as: table ? undefined : actor.as, undo: undoable });
-      setSavedFor({ as: actor.as });
+      setSavedFor({ as: actor.as, more: events.every((e) => OPENS_NEXT_STEP.has(e.action)) });
       return true;
     }
     // After a lost connection the same tap finishes it; after a refusal (the game moved on) it

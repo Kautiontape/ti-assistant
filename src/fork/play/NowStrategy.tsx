@@ -30,7 +30,7 @@ export default function NowStrategy(ctx: Ctx) {
         <section className={kit.card} aria-label="Pick a card">
           <p className={kit.eyebrow}><span>{active === seat ? "Your pick" : `${short(active)}'s pick`}</span><TurnClock /></p>
           {next ? <p className={kit.sub}>Next: {short(next)}</p> : null}
-          {active !== seat ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div> : null}
+          {active !== seat ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /><span className={kit.grow} /><HelpBack ctx={ctx} /></div> : null}
           <Rows>
             {cards.map((c) => (
               <RowLink key={c.id} disabled={!!c.faction || !!c.invalid} onClick={() => open({ kind: "card", card: c.id, pickFor: active })}
@@ -39,7 +39,6 @@ export default function NowStrategy(ctx: Ctx) {
                 detail={c.faction ? `${short(c.faction)} has it` : c.tradeGoods ? `${c.tradeGoods} trade good${c.tradeGoods > 1 ? "s" : ""} on it` : undefined} />
             ))}
           </Rows>
-          <HelpBack ctx={ctx} />
         </section>
       ) : null}
 

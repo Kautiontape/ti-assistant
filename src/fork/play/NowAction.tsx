@@ -115,7 +115,7 @@ export default function NowAction(ctx: Ctx) {
       {mine ? (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(f?.color) }} aria-label="Your turn">
           <p className={kit.eyebrow}><span>{whose}</span><span className={kit.num}>{elapsed !== undefined ? fmtDuration(elapsed) : ""}</span></p>
-          {active !== seat ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /></div> : null}
+          {active !== seat ? <div className={kit.line}><Chip faction={active} factions={factions} short={short} large /><span className={kit.grow} /><HelpBack ctx={ctx} /></div> : null}
           {ctx.table ? upNext : null}
           {!selected ? (
             <>
@@ -158,7 +158,6 @@ export default function NowAction(ctx: Ctx) {
               <OtherEndings active={active} selected={selected} end={end} ctx={ctx} />
             </>
           )}
-          <HelpBack ctx={ctx} />
         </section>
       ) : (
         <section className={cx(kit.card, styles.hero)} style={{ ["--c" as string]: pcolor(f?.color) }} aria-label="Now playing">
