@@ -20,12 +20,13 @@ import { layoutFor } from "./layout";
 import { buildMapString, drawFactions, holdings, newSeed, pickerAt, sliceStats, type Draft, type Layout, type PickKind, type TileInfo } from "./milty";
 import { draftableFactions, makeSlices } from "./NewDraft";
 import { SliceArt } from "./SliceArt";
+import { goneLine, startsTurn, turnGone, type Turn } from "./turn";
 import { useBase, useDraft, useDraftApi } from "./useDraft";
 
 const POSITIONS = ["Speaker", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
 type View = "slice" | "faction" | "position" | "map";
 const VIEWS: { value: View; label: string }[] = [{ value: "slice", label: "Slices" }, { value: "faction", label: "Factions" }, { value: "position", label: "Positions" }, { value: "map", label: "Map" }];
-type Sheet = { kind: "me" } | { kind: PickKind; value: number | string };
+type Sheet = { kind: "me" } | { kind: PickKind; value: number | string; turn?: Turn };
 
 function useMe(id: string) {
   const key = `draft-me-${id}`;
@@ -99,6 +100,10 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
   const w = layoutFor(n, d.expansions);
   const took = (kind: PickKind, value: number | string) => d.picks.find((p) => p.kind === kind && p.value === value)?.player;
 
+  // An open panel belongs to the pick it was opened for (turn.ts), or to the first one made from it if it was opened between turns.
+  const seen = d.picks.length;
+  useEffect(() => { if (acting !== undefined) setSheet((s) => (s && s.kind !== "me" && startsTurn(s.turn, seen, acting) ? { ...s, turn: { player: acting, seen } } : s)); }, [sheet, acting, seen]);
+
   // Helping is for one pick: it ends when the pick count moves.
   useEffect(() => setHelping(undefined), [d.picks.length]);
 
@@ -117,9 +122,9 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
   const last = d.picks.at(-1);
   const describe = (kind: PickKind, value: number | string) => kind === "slice" ? `Slice ${Number(value) + 1}` : kind === "faction" ? fname(String(value)) : `${POSITIONS[Number(value)]} position`;
 
-  async function pick(kind: PickKind, value: number | string) {
-    if (acting === undefined) return;
-    const ok = await api.act({ action: "pick", seen: d.picks.length, player: acting, kind, value, ...(me !== undefined ? { by: me } : {}) },
+  async function pick(kind: PickKind, value: number | string, turn: Optional<Turn>) {
+    if (acting === undefined || turnGone(turn, seen, acting)) return;
+    const ok = await api.act({ action: "pick", seen, player: acting, kind, value, ...(me !== undefined ? { by: me } : {}) },
       `${nameOf(acting)} took ${describe(kind, value)}${me !== undefined && me !== acting ? " (you picked for them)" : ""}`);
     if (ok) setSheet(undefined);
   }
@@ -181,7 +186,7 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
   ) : null;
   const pickSheet = sheet && sheet.kind !== "me" ? (
     <PickSheet d={d} sheet={sheet} w={w} acting={acting} owner={took(sheet.kind, sheet.value)} nameOf={nameOf} fname={fname} pending={api.pending}
-      close={() => setSheet(undefined)} pick={() => pick(sheet.kind, sheet.value)} art={!wide ? 40 : huge ? 56 : 36} docked={wide} />
+      close={() => setSheet(undefined)} pick={() => pick(sheet.kind, sheet.value, sheet.turn)} gone={sheet.turn && turnGone(sheet.turn, seen, acting) ? goneLine(sheet.turn, seen, me, nameOf) : undefined} art={!wide ? 40 : huge ? 56 : 36} docked={wide} />
   ) : null;
   const toast = api.toast ? (
     <div className={cx(kit.toast, api.toast.error && kit.toastError)} role="status"><span>{api.toast.text}</span></div>
@@ -423,9 +428,10 @@ function Live({ draft: d, wide }: { draft: Draft; wide: boolean }) {
 // "slice, a faction or a position"
 const oneOf = (kinds: PickKind[]) => kinds.join(", a ").replace(/, a ([^,]*)$/, " or a $1");
 
-function PickSheet({ d, sheet, w, acting, owner, nameOf, fname, pending, close, pick, art, docked }: {
+function PickSheet({ d, sheet, w, acting, owner, nameOf, fname, pending, close, pick, gone, art, docked }: {
   d: Draft; sheet: { kind: PickKind; value: number | string }; w: Layout; acting: Optional<number>; owner: Optional<number>;
   nameOf: (p: Optional<number>) => string; fname: (f: string) => string; pending: boolean; close: () => void; pick: () => void;
+  gone: Optional<string>; // why it can't pick any more: the pick it was opened for has been made
   art: number; docked: boolean; // docked: in a desktop's rail, with the button always in view at its bottom
 }) {
   const base = useBase();
@@ -435,6 +441,7 @@ function PickSheet({ d, sheet, w, acting, owner, nameOf, fname, pending, close, 
   const sentence = acting === undefined ? "" : kind === "slice" ? `${nameOf(acting)} takes Slice ${Number(value) + 1}?` : kind === "faction" ? `${nameOf(acting)} plays ${fname(String(value))}?` : Number(value) === 0 ? `${nameOf(acting)} takes the speaker position?` : `${nameOf(acting)} sits ${POSITIONS[Number(value)]}, clockwise from the speaker?`;
   const tiles = kind === "slice" ? d.slices[Number(value)]! : [];
   const ask = owner !== undefined ? <p className={kit.sub}>{nameOf(owner)} has this.</p>
+    : gone ? <p className={kit.sub}>{gone}</p>
     : can ? (
       <>
         <p className={kit.confirm}>{sentence}</p>
