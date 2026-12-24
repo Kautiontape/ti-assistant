@@ -1,0 +1,110 @@
+// The parts of the per-save copies and of a restore that touch neither the
+// database nor the bucket (saves.ts and restore.ts do that), so a node test can
+// load them. docs/ktn/recovery.md has the whole design.
+
+// A copy is named for the moment the game document was last written: Firestore's
+// own time for it, in microseconds, as 17 digits. Names sort as the game moved on,
+// whichever server wrote them and in whatever order the writes finished.
+export const momentName = (micros: bigint) => micros.toString().padStart(17, "0");
+export const validMoment = (name: unknown): name is string => typeof name === "string" && /^[0-9]{17}$/.test(name);
+export const momentAt = (name: string) => (validMoment(name) ? Number(BigInt(name) / BigInt(1000)) : undefined);
+
+type Stamp = { seconds: number; nanoseconds: number; toMillis: () => number };
+const isStamp = (v: unknown): v is Stamp => !!v && typeof v === "object" && typeof (v as Stamp).toMillis === "function" && typeof (v as Stamp).seconds === "number";
+
+// JSON has no timestamp, and the game and every log entry carry one (deleteAt).
+export function enc(v: unknown): unknown {
+  if (isStamp(v)) return { __ts: [v.seconds, v.nanoseconds] };
+  if (Array.isArray(v)) return v.map(enc);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)]));
+  return v;
+}
+export function dec(v: unknown, stamp: (seconds: number, nanoseconds: number) => unknown): unknown {
+  if (Array.isArray(v)) return v.map((x) => dec(x, stamp));
+  if (v && typeof v === "object") {
+    const ts = (v as { __ts?: unknown }).__ts;
+    if (Array.isArray(ts) && ts.length === 2 && Object.keys(v).length === 1) return stamp(Number(ts[0]), Number(ts[1]));
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dec(x, stamp)]));
+  }
+  return v;
+}
+
+// The same value whatever order its keys were stored in.
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+export const sameValue = (a: unknown, b: unknown) => stable(a) === stable(b);
+
+export type CopiedEntry = { id: string } & Record<string, unknown>;
+
+// What a restore does to the log: delete the entries the copy doesn't have, write
+// the ones that are missing or differ, and leave the rest. `now` and `then` are
+// both in the copy's form (enc), so a timestamp compares as its numbers.
+export function logPlan(now: Map<string, unknown>, then: CopiedEntry[]) {
+  const kept = new Set(then.map((e) => e.id));
+  const del = [...now.keys()].filter((id) => !kept.has(id));
+  const set: { id: string; data: Record<string, unknown> }[] = [];
+  for (const { id, ...data } of then) if (!now.has(id) || !sameValue(now.get(id), data)) set.push({ id, data });
+  return { del, set };
+}
+
+export function batches<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+// Two fields on the game document, both the fork's own:
+// - forkRestore, while a restore runs (and after one that was cut short, until it
+//   is run again): saves are refused, and the phones say so.
+// - forkRestored, from the last restore that finished: its id is what a phone's
+//   save says it has seen (`expect.restored`), so a screen from before it can't
+//   save onto the restored game.
+export type Restoring = { id: number; to: string; by: string; at: number; running: true; kind: "rewind" | "rebuild"; before?: string };
+export type Restored = { id: number; to: string; by: string; at: number; kind: "rewind" | "rebuild"; before?: string };
+
+// A copy never says "being restored": that is about the database, not the game.
+export function stripMarks<T extends Record<string, unknown>>(game: T): T {
+  const { forkRestore: _running, ...rest } = game;
+  return rest as T;
+}
+
+// The game document a restore writes last: the copy's, except that its sequence
+// number is past the live game's. A phone that tapped since the copy holds the
+// server's updates back until the server's number reaches its own
+// (src/context/DataStore.tsx), so a lower one would never show on that phone.
+export function restoredGame<T extends Record<string, unknown>>(copy: T, liveSequenceNum: number, restored: Restored) {
+  const seq = Math.max(Number(copy.sequenceNum) || 0, Number(liveSequenceNum) || 0) + 1;
+  return { ...stripMarks(copy), sequenceNum: seq, forkRestored: restored };
+}
+
+// Why a save is refused because of a restore, or undefined. Called inside the
+// save's transaction (guard.ts), with the game document that transaction read.
+// A save that says nothing about restores (upstream's own screens) is taken, as before.
+export function restoreRefusal(game: { forkRestore?: Partial<Restoring>; forkRestored?: Partial<Restored> }, data: { expect?: { restored?: unknown } }): string | undefined {
+  if (game.forkRestore?.running) return "the game is being put back to an earlier moment. If this stays, open Restore and run it again";
+  const seen = data.expect?.restored;
+  if (seen === undefined || seen === null) return;
+  const now = game.forkRestored?.id ?? 0;
+  if (seen !== now) return `the game was put back to an earlier moment${game.forkRestored?.by ? ` by ${game.forkRestored.by}` : ""}, and this screen was from before that`;
+}
+
+// One run at a time per key. A request that arrives during a run asks for one more
+// run after it and gets that run's result, so the last run always starts after the
+// last request: runs can't finish out of order (as exportGame.ts does for exports).
+export function oneAtATime<T>(run: (key: string) => Promise<T>, flights = new Map<string, { again: boolean; next?: Promise<T>; done: Promise<T> }>()) {
+  const start = (key: string): Promise<T> => {
+    const cur = flights.get(key);
+    if (cur) {
+      cur.again = true;
+      return (cur.next ??= cur.done.then(() => undefined, () => undefined).then(() => start(key)));
+    }
+    const f: { again: boolean; next?: Promise<T>; done: Promise<T> } = { again: false, done: undefined as unknown as Promise<T> };
+    flights.set(key, f);
+    f.done = run(key).finally(() => { if (flights.get(key) === f) flights.delete(key); });
+    return f.done;
+  };
+  return start;
+}
