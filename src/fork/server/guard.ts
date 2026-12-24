@@ -8,11 +8,13 @@ import type { DocumentData, DocumentReference, Transaction } from "firebase-admi
 import { getForkHandler } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
+import { turnMoved, type TurnShown } from "../actions/turnStart";
 
 export type Expect = {
   phase?: Phase; // the phase this write ends or acts in
   round?: number;
   active?: string; // whose turn the phone showed
+  turn?: TurnShown; // the turn this write belongs to, from a sheet or button of that turn
   noAction?: boolean; // the phone showed no action chosen this turn
   noCombat?: boolean; // START_COMBAT: the phone showed no combat open (one left open from an earlier turn counts)
   openCombat?: boolean; // END_COMBAT: the phone showed a combat still open (maybe left open from an earlier turn)
@@ -55,6 +57,7 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   if (!ex) return;
   const s = gameData.state;
   const turn: ActionLogEntry<GameUpdateData>[] = gameData.actionLog ?? []; // this turn's entries, newest first
+  if (ex.turn && turnMoved(ex.turn, s, turn)) throw new ForkConflict("that turn is over");
   if (ex.phase && s.phase !== ex.phase) throw new ForkConflict(`the game is in ${s.phase}, not ${ex.phase}`);
   if (ex.round !== undefined && s.round !== ex.round) throw new ForkConflict(`the game is in round ${s.round}, not ${ex.round}`);
   if (ex.active && s.activeplayer !== ex.active) throw new ForkConflict(ex.card ? `the turn has moved on: ${s.activeplayer} is up, not ${ex.active} with ${ex.card}` : `${s.activeplayer} is up, not ${ex.active}`);

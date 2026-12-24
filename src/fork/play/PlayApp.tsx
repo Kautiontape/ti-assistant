@@ -15,6 +15,7 @@ import { ActionLog, Optional } from "../../util/types/types";
 import styles from "./play.module.scss";
 import { useWrite } from "./useWrite";
 import { useUndoKey } from "./undoKey";
+import { turnMoved, turnShown, type TurnShown } from "../actions/turnStart";
 import NowEdict from "../tfplay/NowEdict"; // Twilight's Fall (tfall)
 import { TfSetupCard, TyrantCard } from "../tfplay/TfTable";
 import { useRegisterTfNames } from "../tfplay/TfThings";
@@ -91,7 +92,10 @@ export default function PlayApp() {
   const log = useActionLog();
   const [seat, setSeat] = useSeat(gameId);
   const [tab, setTab] = useState<Tab>("now");
-  const [sheet, setSheet] = useState<Optional<Sheet>>();
+  // `turn`: the sheet was opened from a turn's own controls (Now) and belongs to that turn only.
+  const [opened, setOpened] = useState<Optional<{ sheet: Sheet; turn?: TurnShown }>>();
+  const sheet = opened?.sheet;
+  const setSheet = (s: Optional<Sheet>) => setOpened(s && { sheet: s });
   const [helping, setHelping] = useState<Optional<FactionId>>();
 
   const short = (id: Optional<string>) => (id ? factions[id as FactionId]?.shortname ?? id : "Someone");
@@ -131,6 +135,12 @@ export default function PlayApp() {
       w.setToast({ id: Date.now(), text: "The game moved on to a new phase, so the open sheet was closed." });
     }
   }
+  // A sheet of one turn closes when that turn ends, from whichever phone: Pass, Skip or a component
+  // left open would otherwise act on the next player.
+  else if (opened?.turn && !w.pending && turnMoved(opened.turn, state, log)) {
+    setSheet(undefined);
+    w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text: "That turn is over, so the open sheet was closed." }));
+  }
   useUndoKey(() => void w.undoNewest(groupKey(newestGroup(log))), log.length > 0); // Ctrl/Cmd+Z, same server check as the Log tab's Undo
   const wide = useMedia(WIDE);
   const dockInfo = wide && prefs.dock === "beside";
@@ -157,7 +167,13 @@ export default function PlayApp() {
   const controls = (id: Optional<FactionId>) => !!id && (id === seat || id === helping || table);
   const hide = useOptions().hide;
   const tracks = (s: AppSection) => !hide?.includes(s);
-  const ctx = { factions, short, isFaction, subject, imperial, places, line, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks };
+  const ctx = { factions, short, isFaction, subject, imperial, places, line, describe, seat, helping, setHelping, table, controls, w, open: setSheet, gameId, tracks } satisfies Ctx;
+  // The turn's own controls: what they open and save belongs to the turn on screen. A system's sheet
+  // (attachments) is about the board, so it stays.
+  const inTurn = (turn: TurnShown): Ctx => ({ ...ctx, open: (s) => setOpened({ sheet: s, turn: s.kind === "system" ? undefined : turn }),
+    w: { ...w, write: (events, label, as, seen) => w.write(events, label, as, seen, true) } });
+  const turnCtx = inTurn(turnShown(state, log));
+  const sheetCtx = opened?.turn ? inTurn(opened.turn) : ctx;
   const docked = !!sheet && dockInfo && INFO_SHEETS.has(sheet.kind);
 
   return (
@@ -190,7 +206,7 @@ export default function PlayApp() {
             {phase !== "END" ? <GameEndBanner {...ctx} /> : null}
             {phase === "SETUP" ? <TfSetupCard ctx={ctx} /> : null}
             <CombatBanner ctx={ctx} />
-            {phase === "END" ? <NowEnd {...ctx} /> : phase === "ACTION" ? <NowAction {...ctx} /> : phase === "STRATEGY" ? <NowStrategy {...ctx} /> : phase === "STATUS" ? <NowStatus {...ctx} /> : phase === "AGENDA" ? <NowAgenda {...ctx} /> : phase === "SETUP" ? <NowSetup {...ctx} /> : phase === "EDICT" ? <NowEdict {...ctx} /> : <NotNativeYet phase={phase} gameId={gameId} seat={seat} />}
+            {phase === "END" ? <NowEnd {...ctx} /> : phase === "ACTION" ? <NowAction {...turnCtx} /> : phase === "STRATEGY" ? <NowStrategy {...turnCtx} /> : phase === "STATUS" ? <NowStatus {...ctx} /> : phase === "AGENDA" ? <NowAgenda {...ctx} /> : phase === "SETUP" ? <NowSetup {...ctx} /> : phase === "EDICT" ? <NowEdict {...ctx} /> : <NotNativeYet phase={phase} gameId={gameId} seat={seat} />}
             {phase === "STATUS" ? <PhotoReminder ctx={ctx} /> : null}
             {phase === "ACTION" || phase === "STATUS" || phase === "AGENDA" || phase === "STRATEGY" ? (
               <section className={kit.card} aria-label="Anything else">
@@ -227,7 +243,7 @@ export default function PlayApp() {
         ))}
       </nav>
 
-      {sheet ? <Sheets sheet={sheet} close={() => setSheet(undefined)} {...ctx} setSeat={setSeat} prefs={prefs} setPrefs={setPrefs} wide={wide} /> : null}
+      {sheet ? <Sheets sheet={sheet} close={() => setSheet(undefined)} {...sheetCtx} setSeat={setSeat} prefs={prefs} setPrefs={setPrefs} wide={wide} /> : null}
     </PlayPopouts>
     </div>
     </DockContext.Provider>

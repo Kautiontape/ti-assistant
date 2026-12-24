@@ -13,6 +13,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
+import { turnShown } from "../actions/turnStart";
 import { updateGameData } from "../../util/api/handler";
 import { getOppositeHandler } from "../../util/api/opposite";
 import { getHandler } from "../../util/api/gameLog";
@@ -185,7 +186,9 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   // writes then say what the phone showed when the sheet opened, not when it was tapped.
   const seen = (): Seen => ({ state, log, agendas });
 
-  async function write(events: GameUpdateData[], label: string, as?: FactionId, opened?: Seen) {
+  // `inTurn`: these events belong to the turn on screen, so each also says which turn that was and
+  // the server refuses it in any other. (ADVANCE_PHASE has its own: phase and round.)
+  async function write(events: GameUpdateData[], label: string, as?: FactionId, opened?: Seen, inTurn?: boolean) {
     if (viewOnly) {
       refuse();
       return false;
@@ -212,7 +215,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     let conflict: Optional<string>;
     let done = from;
     for (const event of events.slice(from)) {
-      const expect = expectFor(event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas);
+      const own = expectFor(event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas);
+      const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));
       if (!res.ok) { ok = false; conflict = res.conflict; break; }
       done++;
