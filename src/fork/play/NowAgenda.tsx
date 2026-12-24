@@ -5,13 +5,13 @@
 import { useEffect, useRef, useState } from "react";
 import { computeVotes } from "../../../app/[locale]/game/[gameId]/main/phase/agenda/AgendaPhase";
 import { getTargets } from "../../components/VoteBlock/VoteBlock";
-import { getActionCardTargets, getPlayedRiders } from "../../util/actionLog";
+import { getPlayedRiders } from "../../util/actionLog";
 import { hasTech } from "../../util/api/techs";
 import { Events } from "../../util/api/events";
 import { outcomeString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
 import type { Seen } from "./useWrite";
-import { bonusOffered, fmtDuration, riderPayoutText, ridersPaid, VOTE_BONUSES, votingOrder } from "./logic";
+import { bonusOffered, fmtDuration, hackedElection, riderPayoutText, ridersPaid, VOTE_BONUSES, votingOrder } from "./logic";
 import { useAgendaTimes } from "./Clock";
 import { BeforeVotingRows, DictatePolicyRows, ResolveFollowUps, StartOfAgendaRows } from "./AgendaCards";
 import { available, canVote, outcomeLabel, playedBonuses, remainingVotes, useAgendaData, voteTotal, whyNoVote, type AgendaData } from "./agendaData";
@@ -71,7 +71,7 @@ export default function NowAgenda(ctx: Ctx) {
     );
   }
 
-  const order = votingOrder(factions, speaker, getActionCardTargets(d.currentTurn, "Hack Election").length > 0);
+  const order = votingOrder(factions, speaker, hackedElection(d.currentTurn, d.options));
   // A shared screen ("Always show actions") leads with whoever votes next, as strategy and action lead with whoever is up.
   const upNext = ctx.table && !helping ? order.find((id) => !d.votes.has(id) && canVote(d, ctx, id)) : undefined;
   const who = helping ?? upNext ?? seat;

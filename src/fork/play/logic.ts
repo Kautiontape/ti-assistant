@@ -338,15 +338,30 @@ export function throneHolder(objectives: Objectives, giver: FactionId): Optional
 // round to the speaker. Hack Election reverses the others, still with the Argent
 // Flight first and the speaker last unless the speaker is the Argent Flight
 // (AgendaPhase.tsx sorts Argent Flight first, order 1 last, then
-// `electionHacked ? b.order - a.order : ...`).
-export function votingOrder(factions: Partial<Record<FactionId, Faction>>, speaker: FactionId, hacked = false): FactionId[] {
+// `electionHacked ? b.order - a.order : ...`). With Thunder's Edge the card reads
+// "you vote last": `hacked` is then the player who played it (hackedElection).
+export function votingOrder(factions: Partial<Record<FactionId, Faction>>, speaker: FactionId, hacked: boolean | FactionId = false): FactionId[] {
   const speakerOrder = factions[speaker]?.order ?? 1;
   const rank = (f: Faction) => (f.id === "Argent Flight" ? -1 : f.order === speakerOrder ? 1000 : f.order > speakerOrder ? f.order : f.order + 100);
   const order = Object.values(factions).filter((f): f is Faction => !!f).sort((a, b) => rank(a) - rank(b)).map((f) => f.id);
+  if (typeof hacked === "string") return order.includes(hacked) ? [...order.filter((id) => id !== hacked), hacked] : order;
   if (!hacked) return order;
   const first = order.filter((id) => id === "Argent Flight");
   const middle = order.filter((id) => id !== "Argent Flight" && id !== speaker).reverse();
   return [...first, ...middle, ...order.filter((id) => id === speaker && id !== "Argent Flight")];
+}
+
+// Hack Election played this agenda, as votingOrder takes it: true when it reverses
+// the order (Codex I), the player who votes last with Thunder's Edge. The card's
+// target says nothing about who played it (upstream records "None"), so that comes
+// from the entry's actor; recorded on upstream's screens it has none, and the
+// order stays as it was.
+export function hackedElection(currentTurn: ActionLog, options: Options): boolean | FactionId {
+  const e = currentTurn.find((x) => x.data.action === "PLAY_ACTION_CARD" && x.data.event.card === "Hack Election");
+  if (!e) return false;
+  if (!options.expansions.includes("THUNDERS EDGE")) return true;
+  const actor = actorOf(e);
+  return actor?.as ?? actor?.seat ?? false;
 }
 
 // ---------- agenda phase: riders (copied from VoteBlock.tsx's PredictionSection) ----------

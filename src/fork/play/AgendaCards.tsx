@@ -14,11 +14,11 @@ import { Events } from "../../util/api/events";
 import { riderString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
 import { burialSitesTarget, outcomeLabel, useAgendaData, type AgendaData } from "./agendaData";
-import { ridersFor } from "./logic";
+import { hackedElection, ridersFor } from "./logic";
 import type { Ctx } from "./ui";
 import { Button, Chip, Choices, kit, RowAction, RowLink, Rows, Sheet as KitSheet } from "../ui/kit";
 
-export type AgendaCardKind = "Veto" | "Political Secret" | "Assassinate Representative" | "Ancient Burial Sites" | "Maw of Worlds" | "Riders";
+export type AgendaCardKind = "Veto" | "Political Secret" | "Assassinate Representative" | "Hack Election" | "Ancient Burial Sites" | "Maw of Worlds" | "Riders";
 
 // Players in speaking order.
 const players = (ctx: Ctx) => Object.values(ctx.factions).filter((f): f is Faction => !!f).sort((a, b) => a.order - b.order).map((f) => f.id);
@@ -52,6 +52,9 @@ export function BeforeVotingRows({ ctx }: { ctx: Ctx }) {
   const secrets = getPromissoryTargets(d.currentTurn, "Political Secret") as FactionId[];
   const assassinated = (getActionCardTargets(d.currentTurn, "Assassinate Representative") as string[]).find((t) => t !== "None") as Optional<FactionId>;
   const hacked = getActionCardTargets(d.currentTurn, "Hack Election").length > 0;
+  // With Thunder's Edge the card puts whoever played it last, so it asks who that was.
+  const te = d.options.expansions.includes("THUNDERS EDGE");
+  const last = hackedElection(d.currentTurn, d.options);
   const riders = getPlayedRiders(d.currentTurn).filter((r) => r.faction && r.outcome);
   const xxcha = !!ctx.factions["Xxcha Kingdom"];
   return (
@@ -59,10 +62,15 @@ export function BeforeVotingRows({ ctx }: { ctx: Ctx }) {
       <RowLink onClick={() => open({ kind: "agendaCard", card: "Veto" })} title={xxcha ? "Veto, Quash or Political Favor" : "Veto"} detail="Discard this agenda and reveal another" />
       <RowLink onClick={() => open({ kind: "agendaCard", card: "Political Secret" })} title="Political Secret"
         detail={secrets.length ? `Played on ${secrets.map(short).join(", ")}: no votes or riders` : "A player can't vote or play riders"} />
-      <RowAction verb={hacked ? "Take back" : "Record"} disabled={w.pending} title="Hack Election"
-        detail={hacked ? "Played: voting goes the other way round" : "Voting goes the other way round"}
-        onClick={() => w.write([hacked ? Events.UnplayActionCardEvent("Hack Election", "None") : Events.PlayActionCardEvent("Hack Election", "None")],
-          hacked ? "Took back Hack Election" : "Hack Election played")} />
+      {te ? (
+        <RowLink onClick={() => open({ kind: "agendaCard", card: "Hack Election" })} title="Hack Election"
+          detail={!hacked ? "One player votes last" : typeof last === "string" ? `Played: ${short(last)} votes last` : "Played: choose who votes last"} />
+      ) : (
+        <RowAction verb={hacked ? "Take back" : "Record"} disabled={w.pending} title="Hack Election"
+          detail={hacked ? "Played: voting goes the other way round" : "Voting goes the other way round"}
+          onClick={() => w.write([hacked ? Events.UnplayActionCardEvent("Hack Election", "None") : Events.PlayActionCardEvent("Hack Election", "None")],
+            hacked ? "Took back Hack Election" : "Hack Election played")} />
+      )}
       <RowLink onClick={() => open({ kind: "agendaCard", card: "Assassinate Representative" })} title="Assassinate Representative"
         detail={assassinated ? `${short(assassinated)} can't vote` : "One player can't vote"} />
       <RowLink onClick={() => open({ kind: "agendaCard", card: "Riders" })} title="Riders"
@@ -78,6 +86,7 @@ export function AgendaCardSheet({ card, faction, rider, close, ctx }: { card: Ag
     case "Veto": return <VetoSheet d={d} faction={faction} close={close} ctx={ctx} />;
     case "Political Secret": return <PlayerCardSheet d={d} card={card} close={close} ctx={ctx} />;
     case "Assassinate Representative": return <PlayerCardSheet d={d} card={card} close={close} ctx={ctx} />;
+    case "Hack Election": return <HackElectionSheet d={d} close={close} ctx={ctx} />;
     case "Ancient Burial Sites": return <PlayerCardSheet d={d} card={card} close={close} ctx={ctx} />;
     case "Maw of Worlds": return <MawSheet d={d} close={close} ctx={ctx} />;
     case "Riders": return <RidersSheet d={d} faction={faction} rider={rider} close={close} ctx={ctx} />;
@@ -126,6 +135,32 @@ function PlayerCardSheet({ d, card, close, ctx }: { d: AgendaData; card: keyof t
             <RowAction key={id} verb={played ? "Take back" : "Record"} disabled={w.pending || (spec.one && !played && on.length > 0)}
               title={<Chip faction={id} factions={factions} short={short} small />} label={`${short(id)}: ${played ? "take back" : "record"} ${card}`}
               onClick={() => w.write(played ? [unplay(id)] : [play(id)], played ? `Took back ${card} on ${short(id)}` : `${card} played on ${short(id)}`, spec.promissory ? undefined : by)} />
+          );
+        })}
+      </Rows>
+      <Button kind="primary" block onClick={close}>Done</Button>
+    </KitSheet>
+  );
+}
+
+// Thunder's Edge's Hack Election: "During this agenda, you vote last." Recorded as
+// upstream does (no target), with the player as the entry's actor (hackedElection).
+function HackElectionSheet({ d, close, ctx }: { d: AgendaData; close: () => void; ctx: Ctx }) {
+  const { w, short, factions } = ctx;
+  const target = getActionCardTargets(d.currentTurn, "Hack Election")[0];
+  const by = hackedElection(d.currentTurn, d.options);
+  const takeBack = () => Events.UnplayActionCardEvent("Hack Election", target!);
+  return (
+    <KitSheet title="Hack Election" close={close}>
+      <p className={kit.sub}>Who played it? They vote last on this agenda.</p>
+      <Rows>
+        {players(ctx).map((id) => {
+          const played = by === id;
+          return (
+            <RowAction key={id} verb={played ? "Take back" : "Record"} disabled={w.pending || (!played && !!by)}
+              title={<Chip faction={id} factions={factions} short={short} small />} label={`${short(id)}: ${played ? "take back" : "record"} Hack Election`}
+              onClick={() => played ? w.write([takeBack()], "Took back Hack Election", id)
+                : w.write([...(target ? [takeBack()] : []), Events.PlayActionCardEvent("Hack Election", "None")], `${short(id)} played Hack Election and votes last`, id)} />
           );
         })}
       </Rows>
