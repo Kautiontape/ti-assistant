@@ -63,7 +63,8 @@ export function useAgendaMoved(d: AgendaData, w: Ctx["w"], close: () => void, ab
   useEffect(() => {
     if (!moved) return;
     const text = opened ? `${opened.name} isn't on the table any more, so the open sheet was closed.` : `${now?.name} is already revealed, so the open sheet was closed.`;
-    w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text }));
+    // An error stays, and so does this phone's own Undo, with the reason added.
+    w.setToast((t) => (t?.tone === "error" ? t : t?.undo ? { ...t, id: Date.now(), text: `${t.text}. ${text}` } : { id: Date.now(), text }));
     close();
     // Once: `close` and `w` are new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
