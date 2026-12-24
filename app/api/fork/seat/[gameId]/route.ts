@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { validKey, validNewKey, validPin } from "../../../../../src/fork/notes/model";
-import { claimSeat, releaseSeat, seatFromRequest, seatsForRequest } from "../../../../../src/fork/server/seats";
+import { claimSeat, releaseSeat, seatsForRequest } from "../../../../../src/fork/server/seats";
 import { clientOf } from "../../../../../src/fork/server/seatClaim";
 import { validGameId } from "../../../../../src/fork/server/storage";
 import { readJson } from "../../../../../src/fork/server/body";
@@ -42,13 +42,13 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ gameI
   const { gameId } = await params;
   if (!validGameId(gameId)) return err("There's no such game.", 404);
   const key = keyOf(req);
-  const faction = key && (await seatFromRequest(gameId, req));
-  if (!key || !faction) return err("This phone doesn't hold a seat.", 403);
+  const { kept, opens } = await seatsForRequest(gameId, req);
+  if (!key || !kept) return err("This phone doesn't hold a seat.", 403);
   // The phone says which seat it means to give up; a key for another seat (the
   // phone switched while asking) is refused rather than freeing the wrong seat.
   const meant = new URL(req.url).searchParams.get("faction");
-  if (meant && meant !== faction) return err("This phone's key is for another seat.", 409);
-  const r = await releaseSeat(gameId, faction, key);
+  if (meant && !opens(meant)) return err("This phone's key is for another seat.", 409);
+  const r = await releaseSeat(gameId, kept, key);
   if (!r.ok) return err(r.error, r.status);
   return NextResponse.json({ ok: true }, { headers: no });
 }

@@ -5,11 +5,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emptyNotes, type Notes } from "./model";
 import { seatHeaders } from "./seatClient";
+import { oneName } from "./sides";
 
 export type SaveState = "loading" | "saved" | "saving" | "unsaved" | "offline" | "refused";
 
 const draftKey = (gameId: string) => `play-notes-draft-${gameId}`;
-// One unsaved copy per seat, `{ <seat>: Draft }` (older apps kept one in all, `{ seat, notes }`).
+// One unsaved copy per seat, `{ <seat>: Draft }` (older apps kept one in all, `{ seat, notes }`). The Firmament's
+// and the Obsidian's is one (sides.ts).
 // base: when the server's copy that this one was made from was saved (null: there was none).
 // sent: tags of the copies this phone sent since and got no answer to; the server may have any of them.
 type Draft = { notes: Notes; base: number | null; sent?: string[] };
@@ -19,13 +21,13 @@ const readDrafts = (gameId: string): Record<string, Draft> => {
   try {
     const d = JSON.parse(localStorage.getItem(draftKey(gameId)) ?? "null");
     if (!d || typeof d !== "object") return {};
-    return typeof d.seat === "string" ? { [d.seat]: { notes: d.notes, base: d.base ?? null } } : d;
+    return typeof d.seat === "string" ? { [oneName(d.seat)]: { notes: d.notes, base: d.base ?? null } } : d;
   } catch { return {}; }
 };
-const readDraft = (gameId: string, seat: string): Draft | undefined => { const d = readDrafts(gameId)[seat]; return d?.notes ? d : undefined; };
+const readDraft = (gameId: string, seat: string): Draft | undefined => { const d = readDrafts(gameId)[oneName(seat)]; return d?.notes ? d : undefined; };
 const writeDraft = (gameId: string, seat: string, draft?: Draft) => {
   const all = readDrafts(gameId);
-  if (draft) all[seat] = draft; else delete all[seat];
+  if (draft) all[oneName(seat)] = draft; else delete all[oneName(seat)];
   try { Object.keys(all).length ? localStorage.setItem(draftKey(gameId), JSON.stringify(all)) : localStorage.removeItem(draftKey(gameId)); } catch { /* no storage: the server copy still works */ }
 };
 

@@ -1,6 +1,8 @@
 // Pure parts of direct messages, shared by the server and the phone (no
 // server-only imports, so node tests can load it). See docs/ktn/seats-and-notes.md.
 
+import { oneName, otherSide } from "../notes/sides";
+
 export const DM_LIMITS = {
   text: 1000, // characters per message
   messages: 300, // per conversation (Firestore documents are 1 MB)
@@ -56,19 +58,23 @@ export class SendLimiter {
 
 export const byTime = (a: Line, b: Line) => a.at - b.at || (a.from < b.from ? -1 : 1);
 
+// The Firmament and the Obsidian are one seat (sides.ts): a line, or what a phone has read, may still say the other.
+const is = (a: string, b: string) => oneName(a) === oneName(b);
+
 // The conversation with one other seat, oldest first.
 export const threadWith = (lines: Line[], me: string, other: string) =>
-  lines.filter((l) => (l.from === me && l.to === other) || (l.from === other && l.to === me)).sort(byTime);
+  lines.filter((l) => (is(l.from, me) && is(l.to, other)) || (is(l.from, other) && is(l.to, me))).sort(byTime);
 
 // What a phone has read: for each other seat, the time of the newest message seen.
 export type Seen = Record<string, number>;
+const seenOf = (seen: Seen, other: string) => Math.max(seen[other] ?? 0, seen[otherSide(other) ?? other] ?? 0);
 export const unreadFrom = (lines: Line[], me: string, other: string, seen: Seen) =>
-  lines.filter((l) => l.from === other && l.to === me && l.at > (seen[other] ?? 0)).length;
+  lines.filter((l) => is(l.from, other) && is(l.to, me) && l.at > seenOf(seen, other)).length;
 export const unreadTotal = (lines: Line[], me: string, seen: Seen) =>
-  lines.filter((l) => l.to === me && l.at > (seen[l.from] ?? 0)).length;
+  lines.filter((l) => is(l.to, me) && l.at > seenOf(seen, l.from)).length;
 export const markSeen = (lines: Line[], me: string, other: string, seen: Seen): Seen => {
-  const newest = Math.max(seen[other] ?? 0, ...threadWith(lines, me, other).map((l) => l.at));
-  return newest === (seen[other] ?? 0) ? seen : { ...seen, [other]: newest };
+  const newest = Math.max(seenOf(seen, other), ...threadWith(lines, me, other).map((l) => l.at));
+  return newest === seenOf(seen, other) ? seen : { ...seen, [other]: newest };
 };
 
 // After the game: everyone's messages in one list, oldest first.

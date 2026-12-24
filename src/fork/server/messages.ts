@@ -5,11 +5,17 @@ import "server-only";
 import { FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { DM_LIMITS, dmsOpen, nextAt, pairId, pairOf, roomFor, type Line, type Msg } from "../dms/model";
+import { keptAs, playedAs } from "../notes/sides";
 import type { GamePrivate } from "./private";
 
 type Stored = { gameId: string; a: string; b: string; msgs: Msg[] };
 
-const linesOf = (d: Stored): Line[] => (d.msgs ?? []).map((m) => ({ from: m.f, to: m.f === d.a ? d.b : d.a, text: m.t, at: m.at }));
+// Conversations are stored under the names their seats are stored under, and told in the names now in the game (sides.ts).
+type Names = Pick<GameInfo, "factions" | "seats">;
+const linesOf = (d: Stored, { seats, factions }: Names): Line[] => {
+  const name = (f: string) => playedAs(seats, factions, f);
+  return (d.msgs ?? []).map((m) => ({ from: name(m.f), to: name(m.f === d.a ? d.b : d.a), text: m.t, at: m.at }));
+};
 
 export type EndState = { game: DocumentSnapshot; priv: GamePrivate; ended: boolean; endedAt?: number; open: boolean };
 
@@ -43,44 +49,47 @@ export async function endState(gameId: string): Promise<EndState | undefined> {
   return { game, priv, ended, endedAt: priv.endedAt, open: dmsOpen(ended, priv.endedAt) };
 }
 
-export async function gameInfo(gameId: string) {
+export type GameInfo = { factions: string[]; seats: NonNullable<GamePrivate["seats"]>; claimed: string[]; over: boolean; open: boolean; deleteAt?: Timestamp };
+export async function gameInfo(gameId: string): Promise<GameInfo | undefined> {
   const s = await endState(gameId);
   if (!s) return;
-  return { factions: Object.keys(s.game.get("factions") ?? {}), claimed: Object.keys(s.priv.seats ?? {}), over: s.ended, open: s.open, deleteAt: s.game.get("deleteAt") as Timestamp | undefined };
+  const factions = Object.keys(s.game.get("factions") ?? {}), seats = s.priv.seats ?? {};
+  return { factions, seats, claimed: Object.keys(seats).map((f) => playedAs(seats, factions, f)), over: s.ended, open: s.open, deleteAt: s.game.get("deleteAt") as Timestamp | undefined };
 }
 
-// Everything this seat has sent or received (one read per other seat).
-export async function readSeat(gameId: string, me: string, factions: string[]): Promise<Line[]> {
+// Everything this seat (the name it is stored under) has sent or received (one read per other seat).
+export async function readSeat(gameId: string, me: string, game: Names): Promise<Line[]> {
   const db = await getFirestoreAdmin();
-  const refs = factions.filter((f) => f !== me).map((o) => db.collection("forkMessages").doc(pairId(gameId, me, o)));
+  const refs = game.factions.map((f) => keptAs(game.seats, f)).filter((f) => f !== me).map((o) => db.collection("forkMessages").doc(pairId(gameId, me, o)));
   if (!refs.length) return [];
-  return (await db.getAll(...refs)).flatMap((s) => (s.exists ? linesOf(s.data() as Stored) : []));
+  return (await db.getAll(...refs)).flatMap((s) => (s.exists ? linesOf(s.data() as Stored, game) : []));
 }
 
 // Every conversation in a game, oldest first. Callers only use it once the messages are open (endState).
 export async function readAll(gameId: string): Promise<Line[]> {
   const db = await getFirestoreAdmin();
-  const snap = await db.collection("forkMessages").where("gameId", "==", gameId).get();
-  return snap.docs.flatMap((s) => linesOf(s.data() as Stored)).sort((x, y) => x.at - y.at);
+  const [snap, game] = await Promise.all([db.collection("forkMessages").where("gameId", "==", gameId).get(), gameInfo(gameId)]);
+  return snap.docs.flatMap((s) => linesOf(s.data() as Stored, game ?? { factions: [], seats: {} })).sort((x, y) => x.at - y.at);
 }
 
-export type SendResult = { ok: true; line: Line } | { ok: false; status: number; error: string };
+export type SendResult = { ok: true; at: number } | { ok: false; status: number; error: string };
 
 // Sends to a seat only once a phone has set it up: whoever sets a free seat up
 // reads its messages, so one sent before that could be read by anyone. Checked in
 // the same transaction, so a seat given up meanwhile can't be left with a message.
+// `from` is the name the sender's seat is stored under, `to` the receiver's in the game.
 export async function sendMessage(gameId: string, from: string, to: string, text: string, deleteAt?: Timestamp): Promise<SendResult> {
   const db = await getFirestoreAdmin();
-  const ref = db.collection("forkMessages").doc(pairId(gameId, from, to)), priv = db.collection("forkPrivate").doc(gameId);
-  const [a, b] = pairOf(from, to);
+  const priv = db.collection("forkPrivate").doc(gameId);
   return db.runTransaction<SendResult>(async (tx) => {
-    const [convo, seats] = await Promise.all([tx.get(ref), tx.get(priv)]);
-    if (!((seats.data() ?? {}) as GamePrivate).seats?.[to]) return { ok: false, status: 409, error: `${to} hasn't set up their seat yet, so whoever sets it up first could read this. Ask them to open the game on their phone and set up their seat, then send it.` };
-    const cur = (convo.data() as Stored | undefined)?.msgs ?? [];
+    const seats = ((await tx.get(priv)).data() as GamePrivate | undefined)?.seats ?? {}, other = keptAs(seats, to);
+    if (!seats[other]) return { ok: false, status: 409, error: `${to} hasn't set up their seat yet, so whoever sets it up first could read this. Ask them to open the game on their phone and set up their seat, then send it.` };
+    const ref = db.collection("forkMessages").doc(pairId(gameId, from, other)), [a, b] = pairOf(from, other);
+    const cur = ((await tx.get(ref)).data() as Stored | undefined)?.msgs ?? [];
     if (!roomFor(cur, text)) return { ok: false, status: 413, error: `This conversation is full (${DM_LIMITS.messages} messages).` };
     const m: Msg = { f: from, t: text, at: nextAt(cur) };
     tx.set(ref, { gameId, a, b, msgs: [...cur, m], ...(deleteAt ? { deleteAt } : {}) });
-    return { ok: true, line: { from, to, text, at: m.at } };
+    return { ok: true, at: m.at };
   });
 }
 

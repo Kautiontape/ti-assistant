@@ -100,6 +100,17 @@ their cards or pick for them) sets that seat up, so it is the seat's owner, and 
 player's own phone joins with the PIN. The PIN sheet says so (assumed: acting for
 someone is allowed, and the owner is whoever set the seat up).
 
+### The Firmament and the Obsidian are one seat
+
+Puppets of the Blade turns the Firmament into the Obsidian mid-game, and Undo turns it back.
+It is the same player, so the same seat (`src/fork/notes/sides.ts`, used by the server and
+the phone): the key, PIN, notes and messages keep working, and nobody else can claim the
+"new" seat. Nothing is moved in the database. The seat, its notes and its messages stay
+stored under the name it was set up with, and the routes answer with the name that is in the
+game now and accept either. Wrong PINs count for both names together. On the phone, a key set
+aside, unsaved notes, a half-written message and what has been read are found under either
+name. A game from before this rule, where both names were set up, keeps them as two seats.
+
 ## Notes
 
 - Text up to 20,000 characters, plus up to 12 sketches. A sketch is a list of strokes

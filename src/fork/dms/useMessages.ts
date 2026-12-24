@@ -6,13 +6,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGameState } from "../../context/stateDataHooks";
 import { getSeatKey, seatHeaders } from "../notes/seatClient";
+import { oneName } from "../notes/sides";
 import { markSeen, unreadTotal, type Line, type Seen } from "./model";
 
 export const POLL_OPEN_MS = 6000;
 export const POLL_IDLE_MS = 30000;
 const SEND_WAIT_MS = 15000; // a send with no answer by then has failed, so the box doesn't stay locked
 
-const seenKey = (gameId: string, seat: string) => `play-dm-seen-${gameId}-${seat}`;
+const seenKey = (gameId: string, seat: string) => `play-dm-seen-${gameId}-${oneName(seat)}`;
 const SEEN_EVENT = "play-dm-seen";
 const readSeen = (gameId: string, seat: string): Seen => {
   try { const s = JSON.parse(localStorage.getItem(seenKey(gameId, seat)) ?? "{}"); return s && typeof s === "object" ? s : {}; } catch { return {}; }

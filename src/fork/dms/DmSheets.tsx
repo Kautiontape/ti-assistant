@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Ctx } from "../play/ui";
 import { SeatPanel } from "../notes/SeatPanel";
 import { useSeatKey } from "../notes/seatClient";
+import { inGame, oneName } from "../notes/sides";
 import { Button, Chip, kit, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
 import styles from "./dms.module.scss";
 import { DM_LIMITS, DM_OPEN_GRACE_MS, threadWith, timeline, unreadFrom, type Line } from "./model";
@@ -44,7 +45,7 @@ export function MessagesSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
   return <SeatMessages close={close} ctx={ctx} seat={seat} />;
 }
 
-const notSetUp = (dm: ReturnType<typeof useMessages>, other: string) => !!dm.claimed && !dm.claimed.includes(other);
+const notSetUp = (dm: ReturnType<typeof useMessages>, other: string) => !!dm.claimed && !dm.claimed.some((f) => oneName(f) === oneName(other));
 
 type View = { kind: "list" } | { kind: "thread"; other: FactionId } | { kind: "all" };
 
@@ -53,7 +54,9 @@ function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat:
   const key = useSeatKey(gameId, seat);
   const ready = key.status === "ready";
   const dm = useMessages(gameId, seat, true, ready);
-  const [view, setView] = useState<View>({ kind: "list" });
+  const [shown, setView] = useState<View>({ kind: "list" });
+  // A conversation open while the Firmament becomes the Obsidian (or back) goes on with whichever is in the game.
+  const view: View = shown.kind === "thread" ? { ...shown, other: inGame(Object.keys(factions), shown.other) as FactionId } : shown;
   const others = (Object.keys(factions) as FactionId[]).filter((f) => f !== seat);
   const title = view.kind === "thread" ? `${short(view.other)}` : view.kind === "all" ? "All messages" : "Messages";
   return (
@@ -90,7 +93,7 @@ function SeatMessages({ close, ctx, seat }: { close: () => void; ctx: Ctx; seat:
 
 // A half-written message, kept for this tab (sessionStorage) so closing the sheet, going back to the list or a
 // reload doesn't lose it; one per conversation, gone once it's sent.
-const draftKey = (gameId: string, seat: string, other: string) => `play-dm-draft-${gameId}-${seat}-${other}`;
+const draftKey = (gameId: string, seat: string, other: string) => `play-dm-draft-${gameId}-${oneName(seat)}-${oneName(other)}`;
 const readDraft = (key: string) => { try { return sessionStorage.getItem(key) ?? ""; } catch { return ""; } };
 const writeDraft = (key: string, text: string) => { try { text ? sessionStorage.setItem(key, text) : sessionStorage.removeItem(key); } catch { /* no storage: kept only while the sheet is open */ } };
 // The last message sent in each conversation, until it has gone: a thread that was left and opened again shows it's

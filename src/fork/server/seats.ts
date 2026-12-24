@@ -6,6 +6,7 @@ import "server-only";
 import { Timestamp } from "firebase-admin/firestore";
 import { getFirestoreAdmin } from "../../util/server";
 import { hasKey, hashKey, hashPin, type SeatRecord } from "../notes/keys";
+import { keptAs, oneName, otherSide, playedAs } from "../notes/sides";
 import { noteRef } from "./notes";
 import { privateRef, readPrivate } from "./private";
 import { claimWithPin, isOwner, solo, type ClaimOpts, type ClaimResult } from "./seatClaim";
@@ -15,20 +16,23 @@ const seatsOf = (data: FirebaseFirestore.DocumentData | undefined) => ((data?.se
 // Claims a free seat, joins a taken one with its PIN, or (the owner's key only)
 // shows a new PIN or signs the joined phones out: seatClaim.ts decides, with
 // its wrong-PIN limits keyed `<gameId>:<faction>`. This adds the game's checks
-// and keeps the seat in forkPrivate/<gameId>, with the game's deleteAt.
+// and keeps the seat in forkPrivate/<gameId>, with the game's deleteAt. The
+// Firmament and the Obsidian are one seat (sides.ts), with one set of limits.
 export async function claimSeat(gameId: string, faction: string, opts: ClaimOpts): Promise<ClaimResult> {
   const db = await getFirestoreAdmin();
   const gameRef = db.collection("games").doc(gameId);
   const ref = await privateRef(gameId);
-  return claimWithPin(`play:${gameId}:${faction}`, opts, (pin) => hashPin(gameId, faction, pin), (decide) => db.runTransaction<ClaimResult>(async (tx) => {
+  let id = faction; // the name it is stored under, which its PIN is hashed with
+  return claimWithPin(`play:${gameId}:${oneName(faction)}`, opts, (pin) => hashPin(gameId, id, pin), (decide) => db.runTransaction<ClaimResult>(async (tx) => {
     const game = await tx.get(gameRef);
     if (!game.exists || !Object.keys(game.get("factions") ?? {}).includes(faction)) return { ok: false, status: 404, error: "There's no such seat in this game." };
     const snap = await tx.get(ref);
     const seats = seatsOf(snap.data());
-    const { result, next } = decide(seats[faction]);
+    id = keptAs(seats, faction);
+    const { result, next } = decide(seats[id]);
     if (next) {
       const deleteAt = game.get("deleteAt") as Timestamp | undefined;
-      const fields = { seats: { ...seats, [faction]: next }, ...(deleteAt ? { deleteAt } : {}) };
+      const fields = { seats: { ...seats, [id]: next }, ...(deleteAt ? { deleteAt } : {}) };
       tx.set(ref, fields, { mergeFields: Object.keys(fields) });
     }
     return result;
@@ -38,14 +42,18 @@ export async function claimSeat(gameId: string, faction: string, opts: ClaimOpts
 // The faction whose seat this request's X-Seat-Key opens, if any, and which
 // seats have been set up at all (by any phone; nothing else about them). For
 // the caller's own seat only: whether it is the owner, and the owner is told
-// how many other phones joined.
-export async function seatsForRequest(gameId: string, req: Request): Promise<{ faction?: string; claimed: string[]; owner?: boolean; others?: number }> {
+// how many other phones joined. Factions are named as they are in the game now;
+// `kept` is the name the seat, its notes and its messages are stored under, and
+// `opens` says whether a faction's seat is this one (sides.ts).
+export async function seatsForRequest(gameId: string, req: Request): Promise<{ faction?: string; kept?: string; opens: (f: string) => boolean; claimed: string[]; owner?: boolean; others?: number }> {
   const seats = (await readPrivate(gameId)).seats ?? {};
   const key = req.headers.get("x-seat-key");
-  const faction = key && key.length <= 64 ? Object.keys(seats).find((f) => hasKey(seats[f]!, key)) : undefined;
-  if (!key || !faction) return { faction, claimed: Object.keys(seats) };
-  const seat = seats[faction]!, owner = isOwner(seat, key);
-  return { faction, claimed: Object.keys(seats), owner, ...(owner ? { others: seat.moreKeyHashes?.length ?? 0 } : {}) };
+  const kept = key && key.length <= 64 ? Object.keys(seats).find((f) => hasKey(seats[f]!, key)) : undefined;
+  const factions = Object.keys(seats).some(otherSide) ? Object.keys((await (await getFirestoreAdmin()).collection("games").doc(gameId).get()).get("factions") ?? {}) : [];
+  const claimed = Object.keys(seats).map((f) => playedAs(seats, factions, f));
+  if (!key || !kept) return { opens: () => false, claimed };
+  const seat = seats[kept]!, owner = isOwner(seat, key);
+  return { faction: playedAs(seats, factions, kept), kept, opens: (f) => keptAs(seats, f) === kept, claimed, owner, ...(owner ? { others: seat.moreKeyHashes?.length ?? 0 } : {}) };
 }
 
 // The faction whose seat this request's X-Seat-Key opens, if any.
@@ -61,7 +69,7 @@ export type ReleaseResult = { ok: true } | { ok: false; status: number; error: s
 // own key (it loses nothing, so notes and messages don't stop it). The owner
 // frees the whole seat, every joined key too, and is refused while the seat
 // has notes or messages, checked in the same transaction so a save landing
-// meanwhile can't be left on a freed seat.
+// meanwhile can't be left on a freed seat. `faction` is the name it is stored under.
 export async function releaseSeat(gameId: string, faction: string, key: string): Promise<ReleaseResult> {
   const ref = await privateRef(gameId);
   const notes = await noteRef(gameId, faction);

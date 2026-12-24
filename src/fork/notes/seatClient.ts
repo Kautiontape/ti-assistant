@@ -5,6 +5,7 @@
 // A key is the only way back into a seat, so it is dropped only when the
 // server has answered that it opens nothing (never on an error or offline).
 import { useCallback, useEffect, useRef, useState } from "react";
+import { otherSide } from "./sides";
 import type { Optional } from "../../util/types/types";
 
 const storeKey = (gameId: string) => `play-seat-key-${gameId}`;
@@ -84,7 +85,9 @@ async function deleteSeat(gameId: string, faction: string, key: string): Promise
 // so a mis-tap never costs the seat, its PIN or another phone's access. The same
 // slot holds the key made for a claim whose answer hasn't come (claimSeat).
 const asideKey = (gameId: string, faction: string) => `play-seat-key-${gameId}-${faction}`;
-const getAside = (gameId: string, faction: string) => { try { return localStorage.getItem(asideKey(gameId, faction)) || undefined; } catch { return undefined; } };
+const getSlot = (gameId: string, faction: string) => { try { return localStorage.getItem(asideKey(gameId, faction)) || undefined; } catch { return undefined; } };
+// The Firmament and the Obsidian are one seat (sides.ts), so a key set aside as one comes back as the other.
+const getAside = (gameId: string, faction: string) => { const o = otherSide(faction); return getSlot(gameId, faction) ?? (o && getSlot(gameId, o)); };
 const setAsideKey = (gameId: string, faction: string, key?: string) => {
   try { key ? localStorage.setItem(asideKey(gameId, faction), key) : localStorage.removeItem(asideKey(gameId, faction)); } catch { /* private mode */ }
 };
@@ -233,6 +236,8 @@ export function useSeatKey(gameId: string, seat: Optional<string>) {
       given = seatNow.current === f;
       if (getSeatKey(gameId) === k) setSeatKey(gameId);
       setAsideKey(gameId, f); // "not my seat": don't bring it back on a switch either
+      const o = otherSide(f);
+      if (o && getSlot(gameId, o) === k) setAsideKey(gameId, o);
       // Free now, unless this phone had joined and the owner still holds it.
       const info = await seatInfo(gameId);
       return { status: info?.claimed.includes(f) ? "taken" : "free", busy: false };
