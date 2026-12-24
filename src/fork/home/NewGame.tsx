@@ -123,7 +123,10 @@ export default function NewGame() {
   function changeCount(n: number) {
     setCount(n);
     setMapStyle("standard");
-    if (n % 2) setVariant("normal");
+    // An odd table is a normal game, to a normal game's points.
+    if (n % 2 && alliance) { setVariant("normal"); setVp(10); setVp2(10); }
+    // A partner in a seat that's gone would stop the game from being made.
+    setSeats((prev) => prev.map((s, i) => (i >= n || (s.alliancePartner ?? -1) >= n ? { ...s, alliancePartner: undefined } : s)));
     if (speaker >= n) setSpeaker(0);
   }
   function toggleExpansion(e: Expansion, on: boolean) {
