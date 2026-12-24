@@ -14,14 +14,15 @@
 //   app leaves out a turn of 0, which the mod's saved strings always have.
 
 // A player's home, in seat order (P1 first): its tile as upstream's
-// getFactionSystemNumber gives it, and whose it is.
-export type Home = { number?: string; who: string };
+// getFactionSystemNumber gives it, and whose it is. That function says 299 for
+// every home it doesn't know, so Keleres is told apart by a flag.
+export type Home = { number?: string; who: string; keleres?: boolean };
 export type Tile = { label: string; number: number; count: number; box: string; who?: string };
 
 type Place = { home: true; seat?: number; id?: string } | { home: false; number: number; side: string; turn: number };
 
 // Upstream's own ids for homes with no number of their own: Discordant Stars'
-// (1001 and on) and Keleres' before it chooses (299).
+// (1001 and on), and 299 for one that isn't chosen yet.
 const isHome = (n: number) => (n >= 1 && n <= 17) || (n >= 52 && n <= 58) || (n >= 92 && n <= 96) || (n >= 200 && n <= 202) || n === 299 || (n >= 1001 && n <= 1034);
 // The box's numbers, and Discordant Stars' printed ones.
 const isTile = (n: number) => (n >= 18 && n <= 124) || (n >= 4253 && n <= 4276);
@@ -37,7 +38,8 @@ function place(token: string): Place | undefined {
   return isTile(number) ? { home: false, number, side, turn: Number(m[3] || 0) } : undefined;
 }
 
-const places = (mapString: string) => mapString.trim().split(/\s+/).map(place);
+// One space between places, as the app reads it: a tile added on a new outer ring has blanks before it, which are places too.
+const places = (mapString: string) => mapString.trim().split(" ").map(place);
 
 export function ttsString(mapString: string) {
   const [middle, ...rest] = places(mapString).map((p) => (!p ? "-1" : p.home ? "0" : p.side ? `${p.number}${p.side}${p.turn}` : String(p.number)));
@@ -67,14 +69,14 @@ export function tilesToPull(mapString: string, homes: Home[], expansions: string
     const id = home?.number ?? p.id ?? "299";
     const label = KELERES[id] ?? id;
     const who = home?.who;
-    if (parseInt(label) > 124) { unnumbered.push(`${who ?? "A player"}: ${id === "299" ? "2, 14 or 58, whichever home they choose" : "a home with no number on it"}`); continue; }
+    if (parseInt(label) > 124) { unnumbered.push(`${who ?? "A player"}: ${id === "299" ? (home?.keleres ? "2, 14 or 58, whichever home they choose" : "home not chosen yet") : "a home with no number on it"}`); continue; }
     add(tiles, label, who);
     if (SECOND[label]) add(beside, SECOND[label]!, who);
   }
   if (expansions.includes("POK")) add(beside, "82");
   const inOrder = (m: Map<string, Tile>) => [...m.values()].sort((a, b) => a.number - b.number || a.label.localeCompare(b.label));
   const list = inOrder(tiles);
-  // A hyperlane's two sides are one piece, so its number counts, not its side.
-  const repeats = list.some((t, i) => t.count > 1 || t.number === list[i + 1]?.number);
-  return { tiles: list, total, repeats, beside: inOrder(beside), unnumbered };
+  // How many boxes it takes. A hyperlane's two sides are one piece, so its number counts, not its side.
+  const copies = Math.max(1, ...list.map((t) => list.reduce((sum, x) => sum + (x.number === t.number ? x.count : 0), 0)));
+  return { tiles: list, total, copies, beside: inOrder(beside), unnumbered };
 }

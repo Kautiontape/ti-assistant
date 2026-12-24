@@ -16,10 +16,10 @@ function Tiles({ tiles }: { tiles: Tile[] }) {
 }
 
 export function MapCodes({ mapString, homes, expansions }: { mapString: string; homes: Home[]; expansions: string[] }) {
-  const { tiles, total, repeats, beside, unnumbered } = tilesToPull(mapString, homes, expansions);
+  const { tiles, total, copies, beside, unnumbered } = tilesToPull(mapString, homes, expansions);
   const tts = ttsString(mapString);
   const text = useRef<HTMLTextAreaElement>(null);
-  const [said, setSaid] = useState("");
+  const [said, setSaid] = useState({ text: "", of: "" }); // about one string: gone once the map changes
   // Browsers only have a clipboard on https; elsewhere the old command copies what's selected.
   async function copy() {
     let ok = false;
@@ -27,7 +27,7 @@ export function MapCodes({ mapString, homes, expansions }: { mapString: string; 
       text.current?.select();
       try { ok = document.execCommand("copy"); } catch { /* the text stays selected */ }
     }
-    setSaid(ok ? "Copied. Paste it into the mod's TI4 Map Tool, then press Build." : "This browser wouldn't copy it. The text is selected: copy it by hand.");
+    setSaid({ of: tts, text: ok ? "Copied. Paste it into the mod's TI4 Map Tool, then press Build." : "This browser wouldn't copy it. The text is selected: copy it by hand." });
   }
   return (
     <More title="Tiles to pull and TTS string">
@@ -40,7 +40,7 @@ export function MapCodes({ mapString, homes, expansions }: { mapString: string; 
           </div>
         ))}
         {unnumbered.map((x) => <p key={x} className={kit.sub}>{x}</p>)}
-        {repeats ? <p className={kit.sub}>A box has one of each number, and a hyperlane&apos;s A and B are its two sides, so this map needs tiles from another copy.</p> : null}
+        {copies > 1 ? <p className={kit.sub}>A box has one of each number, and a hyperlane&apos;s A and B are its two sides, so this map takes tiles from {copies} boxes.</p> : null}
         {beside.length ? (
           <div style={{ display: "grid", gap: 4 }}>
             <p className={kit.eyebrow}><span>Beside the map</span></p>
@@ -52,7 +52,7 @@ export function MapCodes({ mapString, homes, expansions }: { mapString: string; 
         <p className={kit.label}>Tabletop Simulator string</p>
         <textarea ref={text} className={cx(kit.num, styles.string)} readOnly rows={4} value={tts} aria-label="Tabletop Simulator string" onFocus={(e) => e.currentTarget.select()} />
         <Button block onClick={copy}>Copy the TTS string</Button>
-        <p className={kit.sub} role="status">{said || "0 is a home system. The mod moves each player's home marker there."}</p>
+        <p className={kit.sub} role="status">{(said.of === tts && said.text) || "0 is a home system. The mod moves each player's home marker there."}</p>
       </div>
     </More>
   );

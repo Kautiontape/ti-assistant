@@ -90,7 +90,7 @@ export default function MapTab({ big, ...ctx }: Ctx & { big?: { on: boolean; set
             />
           </div>
         </div>
-        <MapCodes mapString={mapString} expansions={options.expansions} homes={ordered.map((f) => ({ number: getFactionSystemNumber(f), who: ctx.short(f.id) + (f.playerName ? ` (${f.playerName})` : "") }))} />
+        <MapCodes mapString={mapString} expansions={options.expansions} homes={ordered.map((f) => ({ number: getFactionSystemNumber(f), keleres: f.id === "Council Keleres", who: ctx.short(f.id) + (f.playerName ? ` (${f.playerName})` : "") }))} />
       </section>
       <section className={kit.card} aria-label="Find a planet">
         <input className={kit.search} type="search" placeholder="Find a planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a planet" />
