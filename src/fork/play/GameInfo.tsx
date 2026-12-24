@@ -107,9 +107,14 @@ export function GameSettingsSheet({ close, ctx }: { close: () => void; ctx: Ctx 
   const run = async (job: () => Promise<unknown>, done: string) => {
     if (!guard()) return;
     setBusy(true);
-    try { await saved(job()); setVpPick(undefined); ctx.w.setToast({ id: Date.now(), text: done }); }
+    try { await saved(job()); ctx.w.setToast({ id: Date.now(), text: done }); }
     catch { ctx.w.setToast({ id: Date.now(), text: "Not saved. Check the connection and try again.", tone: "error" }); }
     setBusy(false);
+  };
+  const savePoints = async () => {
+    const res = await changeOption(gameId, "victory-points", vp);
+    if (res !== undefined) setVpPick(undefined);
+    return res;
   };
   return (
     <KitSheet title="Game settings" close={close}>
@@ -117,7 +122,7 @@ export function GameSettingsSheet({ close, ctx }: { close: () => void; ctx: Ctx 
         <p className={kit.label}>Points to win</p>
         <Stepper value={vp} min={1} max={40} less="One point fewer" more="One point more" onChange={setVpPick} />
         {vp !== target ? (
-          <Button kind="primary" block disabled={busy} onClick={() => run(() => changeOption(gameId, "victory-points", vp), `The game is now to ${vp} points.`)}>Play to {vp} points</Button>
+          <Button kind="primary" block disabled={busy} onClick={() => run(savePoints, `The game is now to ${vp} points.`)}>Play to {vp} points</Button>
         ) : null}
       </div>
       <div className={kit.section}>
