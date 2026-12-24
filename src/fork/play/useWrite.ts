@@ -8,7 +8,7 @@ import { collection, getDocsFromServer, limit, orderBy, query } from "firebase/f
 import DBConnection from "../../data/DBConnection";
 import { use, useRef, useState } from "react";
 import { DatabaseFnsContext } from "../../context/contexts";
-import { useActionLog, useAgendas, useGameId, useStrategyCards, useViewOnly } from "../../context/dataHooks";
+import { useAbilities, useActionLog, useAgendas, useGameId, useGenomes, useParadigms, useStrategyCards, useUpgrades, useViewOnly } from "../../context/dataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
@@ -16,7 +16,7 @@ import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } fro
 import { eventKey } from "../actions/eventKey";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf } from "../actions/secondary";
-import { splicePicks } from "../actions/splicePicks";
+import { splicePicks, tfCard } from "../actions/splicePicks";
 import { turnShown } from "../actions/turnStart";
 import { updateGameData } from "../../util/api/handler";
 import { getOppositeHandler } from "../../util/api/opposite";
@@ -61,7 +61,7 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 
 // What the phone saw when it was tapped, for the writes two phones tend to make
 // together (the server refuses a write whose game has moved on).
-function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, sent: GameUpdateData[], follow?: FactionId) {
+function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, tfCards: StoredGameData, sent: GameUpdateData[], follow?: FactionId) {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
   // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
@@ -112,6 +112,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       const card = e.action === "ADD_TECH" && follow === e.event.faction ? cardOf(log) : undefined;
       if (card) return { answer: { faction: follow, state: "DONE", card } };
       const picks = splicePicks(since(), e);
+      // Who the phone showed holding the card: nobody, or the player it is taken from.
+      if (e.action === "GAIN_TF_CARD") return { picks, owner: tfCard(e.event, tfCards).owner ?? null };
       return picks === undefined ? undefined : { picks };
     }
     case "START_COMBAT":
@@ -229,6 +231,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const agendas = useAgendas();
   const cards = useStrategyCards();
   const objectives = useObjectives();
+  const tfCards = { abilities: useAbilities(), genomes: useGenomes(), paradigms: useParadigms(), upgrades: useUpgrades() } as unknown as StoredGameData; // all tfCard() reads
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
@@ -324,7 +327,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     const answer = events.find((e) => e.action === "MARK_SECONDARY");
     for (const event of events.slice(from)) {
       const lead = event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA" ? resolve : event.action === "JOIN_SPLICE" || event.action === "LEAVE_SPLICE" ? answer : undefined;
-      const own = expectFor(lead ?? event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, events.slice(from, done), opened?.follow);
+      const own = expectFor(lead ?? event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, tfCards, events.slice(from, done), opened?.follow);
       replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
       const res = await send(withActor((expect ? { ...event, expect } : event) as GameUpdateData, actor));

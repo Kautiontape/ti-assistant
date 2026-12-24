@@ -32,6 +32,7 @@ export type Expect = {
   noEdict?: boolean; // CHOOSE_EDICT: the phone showed no edict chosen yet for this slot (the tyrant's or Radiant Aur's)
   scored?: number; // SCORE_OBJECTIVE / UNSCORE_OBJECTIVE: how often the phone showed it scored (timesScored)
   picks?: number; // a splice pick: how many had been taken when the phone showed whose pick it is
+  owner?: string | null; // GAIN_TF_CARD: who the phone showed holding the card, null for nobody
   holders?: Record<string, string>; // SWAP_STRATEGY_CARDS: who the phone showed holding each of the two cards
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
   answer?: { faction: string; state: Answer; card: string }; // a write that answers a secondary, or a technology that comes with a follow: the player's answer the phone showed
@@ -135,6 +136,11 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   if (ex.picks !== undefined) {
     const picks = splicePicks(turn, data);
     if (picks !== undefined && picks !== ex.picks) throw new ForkConflict("someone just took a card in the splice, so the next player is up");
+  }
+  if (ex.owner !== undefined && data.action === "GAIN_TF_CARD") {
+    // A card two players' phones both showed as free goes to the first; taking it from its holder has to name them.
+    const { id, owner } = tfCard(data.event, gameData);
+    if (owner && owner !== ex.owner) throw new ForkConflict(`${owner} has already taken ${id}`);
   }
   if (ex.prior !== undefined && data.action === "SWAP_MAP_TILES") {
     const now = turn.find((e) => e.data.action === "SWAP_MAP_TILES");
