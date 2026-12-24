@@ -66,6 +66,8 @@ With details beside the screen, the Map tab has "Expand the map" (Shawn's ask,
 right edge. The map's Zoom and Expand buttons sit above it, at the left on a
 wide screen, so the docked sheet never covers them.
 
+On a desktop (1180px and wider) the draft has its own layout: a strip of who's up that never leaves the screen, what there is to pick, and a rail where a slice or faction opens (Shawn's choice, 2026-12-23).
+
 ## Device settings
 
 Kept in localStorage per device, not per game, in the sheet behind the top
