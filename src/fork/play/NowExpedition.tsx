@@ -33,11 +33,22 @@ export function leaders(expedition: Expedition): FactionId[] {
   return (Object.keys(count) as FactionId[]).filter((f) => count[f] === max);
 }
 
+// Every slot is taken, nobody is ahead and Thunder's Edge has no owner: the table still has to say who gets it.
+const tieIn = (expedition: Expedition) => Object.keys(expedition).length >= 6 && leaders(expedition).length > 1;
+export function useExpeditionTie() {
+  const on = useExpeditionOn();
+  const expedition = useExpedition();
+  const owner = usePlanet("Thunder's Edge")?.owner;
+  return on && !owner && tieIn(expedition);
+}
+
 export function ExpeditionButton({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   const on = useExpeditionOn();
   const expedition = useExpedition();
   const currentTurn = useCurrentTurn();
+  const tie = useExpeditionTie();
   if (!on) return null;
+  if (tie) return <RowLink onClick={() => ctx.open({ kind: "expedition", faction: active })} title="Thunder's Edge expedition" detail="All 6 slots are taken and it's a tie: choose who gets Thunder's Edge" />;
   const taken = Object.keys(expedition).length;
   const latest = getLatestExpedition(currentTurn, active);
   const mine = latest && expedition[latest.expedition] === active ? latest : undefined;
@@ -61,7 +72,11 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
     const events: GameUpdateData[] = [];
     if (mine) events.push(Events.CommitToExpeditionEvent(mine.expedition, undefined));
     events.push(Events.CommitToExpeditionEvent(id, faction));
-    if (await w.write(events, `${short(faction)} committed to the ${nameOf(id)} expedition`, faction)) close();
+    // The last slot can leave a tie: the window then stays, with the question who gets Thunder's Edge.
+    const after: Expedition = { ...expedition, [id]: faction };
+    if (mine) delete after[mine.expedition];
+    const asks = tieIn(after) && !thundersEdge?.owner;
+    if (await w.write(events, `${short(faction)} committed to the ${nameOf(id)} expedition`, faction) && !asks) close();
   };
   const takeBack = async () => {
     if (!mine) return;

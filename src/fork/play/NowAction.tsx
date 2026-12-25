@@ -12,7 +12,7 @@ import { fmtDuration, openCombat, turnElapsed } from "./logic";
 import { CardControls, CARDS_WITH_CONTROLS, SecondariesCard } from "./NowCards";
 import { StartCombatButton } from "./Combat";
 import { ComponentControls, usePlayedComponent } from "./NowComponent";
-import { ExpeditionButton } from "./NowExpedition";
+import { ExpeditionButton, useExpeditionTie } from "./NowExpedition";
 import { FrontierRow } from "./Frontier";
 import { BaalRow, MartyrCard, MartyrRows, SingularityRow } from "./TacticalExtras";
 import { OtherEndings, UnpassButton, useTurnEnd } from "./TurnControls";
@@ -38,6 +38,7 @@ export default function NowAction(ctx: Ctx) {
   // Hooks stay above the early return below.
   const end = useTurnEnd(active, ctx);
   const played = usePlayedComponent();
+  const expeditionTie = useExpeditionTie();
   const [early, setEarly] = useState(false); // "Start the status phase early" sheet
   useEffect(() => { if (!active) setEarly(false); }, [active]); // not left open across "everyone has passed"
   if (!active) {
@@ -121,6 +122,7 @@ export default function NowAction(ctx: Ctx) {
           {!selected ? (
             <>
               <h2 className={kit.title}>Choose an action</h2>
+              {expeditionTie ? <Rows><ExpeditionButton active={active} ctx={ctx} /></Rows> : null}
               <div className={cx(kit.buttons, kit.big)}>
                 <Button kind="primary" disabled={w.pending} detail="Activate a system" onClick={() => select("Tactical", `${short(active)} took a tactical action`)}>Tactical</Button>
                 <Button disabled={w.pending} detail="Ability, tech, relic, card" onClick={() => select("Component", `${short(active)} took a component action`)}>Component</Button>
