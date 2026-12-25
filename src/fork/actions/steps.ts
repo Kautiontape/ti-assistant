@@ -60,6 +60,7 @@ export const STEPS = {
   "genophage": { name: "Genophage", kinds: ["LOSE_TF_CARD"] },
   "mutate": { name: "Mutate", kinds: ["LOSE_TF_CARD"] },
   "thieve": { name: "Thieve", kinds: ["PLAY_ACTION_CARD"] },
+  "tf-setup-choice": { name: "the setup choice", kinds: ["CHOOSE_TF_FACTION"] }, // key: the player and which choice (home system, starting units)
 } as const satisfies Record<string, { name: string; kinds: readonly GameUpdateData["action"][] }>;
 
 export type StepId = keyof typeof STEPS;
@@ -119,6 +120,7 @@ export function chosenAlready(e: Entry): string {
         : `${ev.card} was already played${ev.target && ev.target !== "None" ? ` on ${ev.target}` : ""}`;
       case "SELECT_ELIGIBLE_OUTCOMES": return `${ev.outcomes} was already chosen`;
       case "CHOOSE_SUB_FACTION": return `${ev.subFaction} was already chosen`;
+      case "CHOOSE_TF_FACTION": return `${ev.subFaction} was already chosen for ${ev.factionId}`;
       case "LOSE_TF_CARD": return `${ev.faction} already discarded ${ev.ability ?? ev.genome ?? ev.paradigm ?? ev.upgrade}`;
       default: return "that choice was already made";
     }
