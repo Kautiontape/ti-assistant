@@ -35,7 +35,7 @@ export type Expect = {
   agendaNum?: number; // RESOLVE_AGENDA: the agenda the phone showed (1 or 2); resolving it in the agenda phase moves on to the next
   unresolved?: AgendaId; // RESOLVE_AGENDA: the phone showed this agenda not resolved yet (Executive Order doesn't move agendaNum)
   agenda?: AgendaId | null; // a vote, a rider, a card, a veto, "Start voting", a reveal: the agenda the phone showed on the table (onTable), null for none
-  revealed?: number; // REVEAL_OBJECTIVE in the status phase: how many the phone showed revealed in it
+  revealed?: number; // REVEAL_OBJECTIVE in the status phase and in setup: how many the phone showed revealed in it
   noVoting?: boolean; // START_VOTING: the phone showed the vote not started yet
   votes?: string; // RESOLVE_AGENDA: the votes the phone showed (votesIn), which the outcome it sends was worked out from
   same?: string[]; // a save with no guard of its own: the saves in the phone's log that say exactly the same (sameSave.ts)
@@ -191,7 +191,9 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     if (now !== ex.agenda) throw new ForkConflict(!now ? `${ex.agenda} is no longer on the table` : ex.agenda ? `${now} is on the table now` : `${now} is already revealed`);
   }
   const up = revealedIn(turn);
-  if (ex.revealed !== undefined && up.length > ex.revealed) throw new ForkConflict(`${up[0]} is already revealed`);
+  // Setup has two to reveal, and the two cards may be entered from two phones at once: there only a third is refused,
+  // so a phone that showed none while one was up reveals the second with its tap.
+  if (ex.revealed !== undefined && up.length > ex.revealed && (s.phase !== "SETUP" || up.length >= 2)) throw new ForkConflict(s.phase === "SETUP" ? `${up.slice(0, 2).reverse().join(" and ")} are already revealed` : `${up[0]} is already revealed`);
   if (ex.noVoting && s.votingStarted) throw new ForkConflict("the vote has already started");
   // A vote cast or changed that the resolving phone hadn't shown: its outcome was worked out without it.
   if (ex.votes !== undefined && ex.votes !== votesIn(turn)) throw new ForkConflict("a vote came in from another phone just before this");

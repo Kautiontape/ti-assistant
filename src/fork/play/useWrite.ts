@@ -124,8 +124,9 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     }
     case "REVEAL_OBJECTIVE":
       // A reveal tapped in one phase that arrives after the game moved on is refused.
-      // In the status phase also how many this phone shows revealed: two phones reveal different ones at once. (Setup has two to reveal.)
-      return { phase: state.phase, round: state.round, ...(state.phase === "STATUS" ? { revealed: revealedIn(since()).length } : {}) };
+      // In the status phase also how many this phone shows revealed: two phones reveal different ones at once.
+      // In setup too, where there are two to reveal: the guard refuses only a third there.
+      return { phase: state.phase, round: state.round, ...(state.phase === "STATUS" || state.phase === "SETUP" ? { revealed: revealedIn(since()).length } : {}) };
     case "PLAY_COMPONENT":
       return { noComponent: true };
     case "SWAP_MAP_TILES": {
