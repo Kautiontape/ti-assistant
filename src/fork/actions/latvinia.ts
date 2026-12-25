@@ -22,7 +22,9 @@ export function markLatvinia(gameData: StoredGameData, data: GameUpdateData) {
   delete event.scored;
   delete event.prevFaction;
   // A game that doesn't track planets can't tell which of the two it is; the turn card says to add it by hand.
-  if (!event.factionId || gameData.options.hide?.includes("PLANETS")) return;
+  if (gameData.options.hide?.includes("PLANETS")) return;
+  // Used already (upstream's pages don't say what they showed, so the server takes the same use from two of them), or for a player who isn't in this game.
+  if (gameData.relics?.[BOOK]?.state === "purged" || !gameData.factions[event.factionId]) return;
   const intl = createIntl({ locale: "en" }, createIntlCache());
   const mine = Object.values(buildPlanets(gameData, intl)).filter((p) => p.owner === event.factionId);
   const skips = applyAllPlanetAttachments(mine, buildAttachments(gameData, intl)).flatMap((p) => p.attributes.filter((a) => a.endsWith("-skip")));
@@ -40,11 +42,11 @@ export function latviniaGives(gameData: StoredGameData, event: PlayComponentEven
   return event.prevFaction ? speaker(gameData, event.factionId) : {};
 }
 
-// "Take it back" names only the card: what it gave is in the entry being taken back, this turn's newest use of it.
+// Undo sends the entry itself. "Take it back" names only the card: what it gave is in this turn's newest use of it.
 export function latviniaTakesBack(gameData: StoredGameData, event: PlayComponentEvent): Record<string, any> {
   if (event.name !== BOOK) return {};
   const use = (gameData.actionLog as ActionLog | undefined)?.find(({ data: d }) => d.action === "PLAY_COMPONENT" && d.event.name === BOOK)?.data as PlayComponentData | undefined;
-  const { factionId, scored, prevFaction } = use?.event ?? event;
+  const { factionId, scored, prevFaction } = event.scored || event.prevFaction ? event : use?.event ?? event;
   if (scored) {
     const left = [...scorers(gameData)];
     const at = left.lastIndexOf(factionId);
