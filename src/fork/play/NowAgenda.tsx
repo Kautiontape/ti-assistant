@@ -185,7 +185,7 @@ export function CovertOutcomes({ d, ctx }: { d: AgendaData; ctx: Ctx }) {
         <>
           <p className={kit.confirm}>The hidden agenda is {pick === "For/Against" ? "voted for or against" : `an election: ${name(pick).toLowerCase()}`}?</p>
           <Button kind="primary" block forOther={helpSpeaker} disabled={w.pending}
-            onClick={() => w.write([Events.SelectEligibleOutcomesEvent(pick)], `Covert Legislation's outcomes: ${name(pick)}`, d.speaker)}>Confirm</Button>
+            onClick={() => w.choose("covert-outcomes", [Events.SelectEligibleOutcomesEvent(pick)], `Covert Legislation's outcomes: ${name(pick)}`, d.speaker)}>Confirm</Button>
         </>
       ) : null}
     </section>

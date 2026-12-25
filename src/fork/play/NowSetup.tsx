@@ -289,7 +289,7 @@ export function SetupChoiceSheet({ faction: id, close, ctx }: { faction: Faction
             <>
               <p className={kit.confirm}>{short(id)} takes the {short(home)} home system{current ? ` instead of the ${short(current)} one` : ""}?</p>
               <Button kind="primary" block disabled={w.pending}
-                onClick={() => w.write([Events.ChooseSubFactionEvent("Council Keleres", home as SubFaction)], `${short(id)} took the ${short(home)} home system`, id)}>Confirm</Button>
+                onClick={() => w.choose("keleres-home", [Events.ChooseSubFactionEvent("Council Keleres", home as SubFaction)], `${short(id)} took the ${short(home)} home system`, id)}>Confirm</Button>
             </>
           ) : null}
         </div>

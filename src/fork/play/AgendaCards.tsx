@@ -69,8 +69,8 @@ export function BeforeVotingRows({ ctx }: { ctx: Ctx }) {
       ) : (
         <RowAction verb={hacked ? "Take back" : "Record"} disabled={w.pending} title="Hack Election"
           detail={hacked ? "Played: voting goes the other way round" : "Voting goes the other way round"}
-          onClick={() => w.write([hacked ? Events.UnplayActionCardEvent("Hack Election", "None") : Events.PlayActionCardEvent("Hack Election", "None")],
-            hacked ? "Took back Hack Election" : "Hack Election played")} />
+          onClick={() => hacked ? w.write([Events.UnplayActionCardEvent("Hack Election", "None")], "Took back Hack Election")
+            : w.choose("hack-election", [Events.PlayActionCardEvent("Hack Election", "None")], "Hack Election played")} />
       )}
       <RowLink onClick={() => open({ kind: "agendaCard", card: "Assassinate Representative" })} title="Assassinate Representative"
         detail={assassinated ? `${short(assassinated)} can't vote` : "One player can't vote"} />
@@ -111,9 +111,9 @@ function VetoSheet({ d, faction, close, ctx }: { d: AgendaData; faction?: Factio
 }
 
 const PLAYER_CARDS = {
-  "Political Secret": { question: "Who was it played on? They can't vote or play riders on this agenda.", promissory: true, one: false },
-  "Assassinate Representative": { question: "Whose representative? They can't vote on this agenda.", promissory: false, one: true },
-  "Ancient Burial Sites": { question: "Whose cultural planets are exhausted for this phase?", promissory: false, one: true },
+  "Political Secret": { question: "Who was it played on? They can't vote or play riders on this agenda.", promissory: true, one: false, step: undefined },
+  "Assassinate Representative": { question: "Whose representative? They can't vote on this agenda.", promissory: false, one: true, step: "assassinate" },
+  "Ancient Burial Sites": { question: "Whose cultural planets are exhausted for this phase?", promissory: false, one: true, step: "ancient-burial-sites" },
 } as const;
 
 // An action card or promissory note played on a player: Record or Take back per player.
@@ -141,7 +141,8 @@ function PlayerCardSheet({ d, card, close, ctx }: { d: AgendaData; card: keyof t
           return (
             <RowAction key={id} verb={played ? "Take back" : "Record"} disabled={w.pending || (spec.one && !played && on.length > 0)}
               title={<Chip faction={id} factions={factions} short={short} small />} label={`${short(id)}: ${played ? "take back" : "record"} ${card}`}
-              onClick={() => w.write(played ? [unplay(id)] : [play(id)], played ? `Took back ${card} on ${short(id)}` : `${card} played on ${short(id)}`, spec.promissory ? undefined : by)} />
+              onClick={() => !played && spec.step ? w.choose(spec.step, [play(id)], `${card} played on ${short(id)}`, by)
+                : w.write(played ? [unplay(id)] : [play(id)], played ? `Took back ${card} on ${short(id)}` : `${card} played on ${short(id)}`, spec.promissory ? undefined : by)} />
           );
         })}
       </Rows>
@@ -167,7 +168,7 @@ function HackElectionSheet({ d, close, ctx }: { d: AgendaData; close: () => void
             <RowAction key={id} verb={played ? "Take back" : "Record"} disabled={w.pending || (!played && !!by)}
               title={<Chip faction={id} factions={factions} short={short} small />} label={`${short(id)}: ${played ? "take back" : "record"} Hack Election`}
               onClick={() => played ? w.write(takeBack(), "Took back Hack Election", id)
-                : w.write([...takeBack(), Events.PlayActionCardEvent("Hack Election", "None")], `${short(id)} played Hack Election and votes last`, id)} />
+                : w.choose("hack-election", [...takeBack(), Events.PlayActionCardEvent("Hack Election", "None")], `${short(id)} played Hack Election and votes last`, id)} />
           );
         })}
       </Rows>
@@ -214,7 +215,7 @@ function MawSheet({ d, close, ctx }: { d: AgendaData; close: () => void; ctx: Ct
           <Rows>
             {list.map((t) => (
               <RowAction key={t.id} verb="Gain" disabled={w.pending} title={t.name}
-                onClick={async () => { if (await w.write([event("PLAY_RELIC", t.id)], `${short(owner)} used Maw of Worlds and gained ${t.name}`, owner)) close(); }} />
+                onClick={async () => { if (await w.choose("maw-of-worlds", [event("PLAY_RELIC", t.id)], `${short(owner)} used Maw of Worlds and gained ${t.name}`, owner)) close(); }} />
             ))}
           </Rows>
         </>
@@ -336,7 +337,7 @@ export function ResolveFollowUps({ d, agendaId, outcome, ctx }: { d: AgendaData;
           <Rows label="Objectives to reveal">
             {list.slice(0, 40).map((o) => (
               <RowAction key={o.id} verb="Reveal" disabled={w.pending} title={o.name} detail={o.description}
-                onClick={() => w.write([Events.RevealObjectiveEvent(o.id)], `Objective revealed: ${o.name} (Incentive Program)`, d.speaker)} />
+                onClick={() => w.choose("incentive-program", [Events.RevealObjectiveEvent(o.id)], `Objective revealed: ${o.name} (Incentive Program)`, d.speaker)} />
             ))}
           </Rows>
         </div>,
@@ -355,8 +356,8 @@ export function ResolveFollowUps({ d, agendaId, outcome, ctx }: { d: AgendaData;
         {fewest.map((id) => (
           <RowAction key={id} verb={given === id ? "Take back" : "Give"} disabled={w.pending || (!!given && given !== id)}
             title={<Chip faction={id} factions={factions} short={short} small />} detail={given === id ? `Gained ${planet.name}` : `Fewest points: gains ${planet.name}`} label={`${given === id ? "Take back" : "Give"} ${planet.name}: ${short(id)}`}
-            onClick={() => w.write([given === id ? Events.UnclaimPlanetEvent(id, planet.id) : Events.ClaimPlanetEvent(id, planet.id)],
-              given === id ? `${short(id)} gave back ${planet.name}` : `${short(id)} took control of ${planet.name} (Colonial Redistribution)`, id)} />
+            onClick={() => given === id ? w.write([Events.UnclaimPlanetEvent(id, planet.id)], `${short(id)} gave back ${planet.name}`, id)
+              : w.choose("colonial-redistribution", [Events.ClaimPlanetEvent(id, planet.id)], `${short(id)} took control of ${planet.name} (Colonial Redistribution)`, id)} />
         ))}
       </Rows>,
     );
@@ -370,7 +371,8 @@ export function ResolveFollowUps({ d, agendaId, outcome, ctx }: { d: AgendaData;
       <Rows key="antiquities" label="Minister of Antiquities">
         {relics.filter((r) => !gained || r.id === gained).map((r) => (
           <RowAction key={r.id} verb={r.id === gained ? "Take back" : "Gain"} disabled={w.pending} title={r.name} detail={r.id === gained ? `${short(who)} gained it` : `${short(who)} gains a relic`}
-            onClick={() => w.write([r.id === gained ? Events.LoseRelicEvent(who, r.id) : Events.GainRelicEvent(who, r.id)], r.id === gained ? `${short(who)} gave back ${r.name}` : `${short(who)} gained ${r.name}`, who)} />
+            onClick={() => r.id === gained ? w.write([Events.LoseRelicEvent(who, r.id)], `${short(who)} gave back ${r.name}`, who)
+              : w.choose("minister-of-antiquities", [Events.GainRelicEvent(who, r.id)], `${short(who)} gained ${r.name}`, who)} />
         ))}
       </Rows>,
     );
@@ -410,8 +412,9 @@ export function DictatePolicyRows({ ctx }: { ctx: Ctx }) {
           return (
             <RowAction key={id} verb={has ? "Take back" : "Score"} disabled={w.pending || (secret && !has && current.length > 0)}
               title={<Chip faction={id} factions={factions} short={short} small />} label={`Dictate Policy: ${has ? "take back" : "score"} for ${short(id)}`} detail={full ? `Has ${full.scored} secrets already, the most a player can score` : undefined}
-              onClick={() => w.write([has ? Events.UnscoreObjectiveEvent(id, "Dictate Policy") : Events.ScoreObjectiveEvent(id, "Dictate Policy")],
-                has ? `${short(id)} took back Dictate Policy` : `${short(id)} scored Dictate Policy`, id)} />
+              onClick={() => !has && secret ? w.choose("dictate-policy", [Events.ScoreObjectiveEvent(id, "Dictate Policy")], `${short(id)} scored Dictate Policy`, id)
+                : w.write([has ? Events.UnscoreObjectiveEvent(id, "Dictate Policy") : Events.ScoreObjectiveEvent(id, "Dictate Policy")],
+                  has ? `${short(id)} took back Dictate Policy` : `${short(id)} scored Dictate Policy`, id)} />
           );
         })}
       </Rows>
