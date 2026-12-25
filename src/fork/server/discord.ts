@@ -187,7 +187,7 @@ function opener(gameId: string, v: NonNullable<View>): Message {
 }
 
 // The actions `describe` can post about: a save with none of them needn't build the game (MEDIA-7).
-const DESCRIBED = new Set(["ADVANCE_PHASE", "SCORE_OBJECTIVE", "REVEAL_OBJECTIVE", "MANUAL_VP_UPDATE", "RESOLVE_AGENDA", "END_COMBAT", "END_GAME"]);
+const DESCRIBED = new Set(["ADVANCE_PHASE", "SCORE_OBJECTIVE", "UNSCORE_OBJECTIVE", "REVEAL_OBJECTIVE", "MANUAL_VP_UPDATE", "RESOLVE_AGENDA", "END_COMBAT", "END_GAME"]);
 
 function describe(entry: ActionLogEntry<GameUpdateData>, v: NonNullable<View>, events: Set<DiscordEvent>, newestPhase: boolean): Message | undefined {
   const d = entry.data as GameUpdateData & { event: any };
@@ -205,6 +205,12 @@ function describe(entry: ActionLogEntry<GameUpdateData>, v: NonNullable<View>, e
       const obj = v.bd.objectives[d.event.objective as ObjectiveId];
       const pts = obj?.points ?? 1;
       return { content: `**${v.name(d.event.faction)}** scored *${obj?.name ?? d.event.objective}* (+${pts}) · now ${v.vps(d.event.faction)} of ${v.goal}` };
+    }
+    // Support for the Throne lost, moved or taken back: the entry that gave it stays in the log (seam S22), and so does its post.
+    case "UNSCORE_OBJECTIVE": {
+      if (!events.has("objectives") || !d.event.key) return undefined;
+      const obj = v.bd.objectives[d.event.objective as ObjectiveId];
+      return { content: `**${v.name(d.event.faction)}** lost *${obj?.name ?? d.event.objective}* (-${obj?.points ?? 1}) · now ${v.vps(d.event.faction)} of ${v.goal}` };
     }
     case "REVEAL_OBJECTIVE": {
       if (!events.has("objectives")) return undefined;
