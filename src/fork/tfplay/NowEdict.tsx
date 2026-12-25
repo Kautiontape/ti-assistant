@@ -29,7 +29,8 @@ export default function NowEdict(ctx: Ctx) {
   const tyrant = useTyrant();
   const chosen = getLogEntries<ChooseEdictData>(currentPhase, "CHOOSE_EDICT");
   const tyrantEdict = chosen.find((e) => e.data.event.tyrant)?.data.event.edictId;
-  const aurEdict = chosen.find((e) => !e.data.event.tyrant)?.data.event.edictId;
+  const aurChose = chosen.find((e) => !e.data.event.tyrant);
+  const aurEdict = aurChose?.data.event.edictId;
   const aur = factions[AUR];
   const [picking, setPicking] = useState<Optional<"tyrant" | "aur">>();
   // Once that edict is chosen, from whichever phone, the list closes: a second choice would be a second edict.
@@ -47,10 +48,11 @@ export default function NowEdict(ctx: Ctx) {
   const cut = !!aurEdict && !!tyrantEdict && RECORDS.has(tyrantEdict);
   const wasCut = useRef(cut);
   useEffect(() => {
-    const now = cut && !wasCut.current && !w.pending; // not on the phone that is saving Radiant Aur's edict itself
+    if (cut && w.pending) return; // once this phone's own save is answered: its toast would replace this one, and Radiant Aur's edict may be that save
+    const now = cut && !wasCut.current && !w.saidHere(aurChose!);
     wasCut.current = cut;
     if (now) w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text: `Radiant Aur's edict was drawn on another phone, which ends the recording of ${edicts[tyrantEdict]?.name ?? tyrantEdict}. The tyrant's card says how to add what is missing.` }));
-  }, [cut]);
+  }, [cut, w.pending]);
   const nextRound = () => w.write([Events.AdvancePhaseEvent()], "The next round has started");
 
   return (
