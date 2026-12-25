@@ -118,7 +118,7 @@ function TieBreak({ tied, current, give, ctx }: { tied: FactionId[]; current: Op
   const to = picked ?? current;
   // It appears with the last slot tapped, when a small phone has the window scrolled down.
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => box.current?.scrollIntoView({ block: "center" }), []);
+  useEffect(() => { box.current?.scrollIntoView({ block: "center" }); }, []); // in braces: a new Chromium returns a promise, which React would call as the cleanup
   return (
     <div className={kit.section} ref={box}>
       <p className={kit.eyebrow}><span>Tied for the most</span></p>
