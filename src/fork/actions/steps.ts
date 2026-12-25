@@ -30,6 +30,36 @@ export const STEPS = {
   "zeu": { name: "Z'eu", kinds: ["SELECT_FACTION"] },
   "card-choice": { name: "the strategy card", kinds: ["SELECT_SUB_COMPONENT"] }, // Overrule, Mathis Mathinus, Sins of the Father, Strategize
   "silver-flame": { name: "The Silver Flame", kinds: ["SCORE_OBJECTIVE", "PURGE_SYSTEM"] },
+  "planetary-rigs": { name: "Planetary Rigs", kinds: ["ADD_ATTACHMENT"] },
+  "unravel": { name: "Unravel", kinds: ["PURGE_RELIC"] },
+  "transpose": { name: "Transpose", kinds: ["SELECT_FACTION"] },
+  "ssruu": { name: "Ssruu", kinds: ["SELECT_SUB_COMPONENT"] },
+  "gain-relic": { name: "a relic", kinds: ["GAIN_RELIC"] }, // key: the planet that gives it, or else the player ("Gain another relic" names the first)
+  "entropic-scar": { name: "Entropic Scar", kinds: ["ADD_TECH"] }, // key: the player
+  "radical-return": { name: "Radical Advancement", kinds: ["REMOVE_TECH"] }, // key: the player
+  "radical-gain": { name: "Radical Advancement", kinds: ["ADD_TECH"] }, // key: the player
+  "research-agreement": { name: "Research Agreement", kinds: ["ADD_TECH"] }, // key: the technology
+  "politics-speaker": { name: "the new speaker", kinds: ["SET_SPEAKER"] },
+  "naalu-token": { name: "Naalu's 0 token", kinds: ["GIFT_OF_PRESCIENCE"] },
+  "baal": { name: "Adjudicator Ba'al", kinds: ["PLAY_ADJUDICATOR_BAAL"] },
+  "martyr": { name: "Become a Martyr", kinds: ["SCORE_OBJECTIVE"] },
+  "expedition": { name: "the expedition", kinds: ["COMMIT_TO_EXPEDITION"] }, // key: the player
+  "expedition-tie": { name: "Thunder's Edge", kinds: ["CLAIM_PLANET"] },
+  "incentive-program": { name: "Incentive Program", kinds: ["REVEAL_OBJECTIVE"] },
+  "colonial-redistribution": { name: "Colonial Redistribution", kinds: ["CLAIM_PLANET"] },
+  "minister-of-antiquities": { name: "Minister of Antiquities", kinds: ["GAIN_RELIC"] },
+  "maw-of-worlds": { name: "Maw of Worlds", kinds: ["PLAY_RELIC"] },
+  "assassinate": { name: "Assassinate Representative", kinds: ["PLAY_ACTION_CARD"] },
+  "ancient-burial-sites": { name: "Ancient Burial Sites", kinds: ["PLAY_ACTION_CARD"] },
+  "hack-election": { name: "Hack Election", kinds: ["PLAY_ACTION_CARD"] },
+  "dictate-policy": { name: "Dictate Policy", kinds: ["SCORE_OBJECTIVE"] }, // only while it is a secret
+  "covert-outcomes": { name: "Covert Legislation's outcomes", kinds: ["SELECT_ELIGIBLE_OUTCOMES"] },
+  "keleres-home": { name: "Keleres's home system", kinds: ["CHOOSE_SUB_FACTION"] },
+  "tf-speaker": { name: "the new speaker", kinds: ["SET_SPEAKER"] },
+  "tf-tyrant": { name: "the tyrant", kinds: ["SET_TYRANT"] },
+  "genophage": { name: "Genophage", kinds: ["LOSE_TF_CARD"] },
+  "mutate": { name: "Mutate", kinds: ["LOSE_TF_CARD"] },
+  "thieve": { name: "Thieve", kinds: ["PLAY_ACTION_CARD"] },
 } as const satisfies Record<string, { name: string; kinds: readonly GameUpdateData["action"][] }>;
 
 export type StepId = keyof typeof STEPS;
@@ -75,6 +105,20 @@ export function chosenAlready(e: Entry): string {
       case "SELECT_SUB_COMPONENT": return `${ev.subComponent} was already chosen`;
       case "SCORE_OBJECTIVE": return `${ev.faction} already scored ${ev.objective}`;
       case "PURGE_SYSTEM": return `system ${ev.systemId} was already purged`;
+      case "PURGE_RELIC": return `${ev.relic} was already purged`;
+      case "GAIN_RELIC": return `${ev.faction} already gained ${ev.relic}`;
+      case "PLAY_RELIC": return `${ev.relic} was already used`;
+      case "SET_SPEAKER": return `${ev.newSpeaker} was already made speaker`;
+      case "SET_TYRANT": return `${ev.newTyrant} was already made tyrant`;
+      case "GIFT_OF_PRESCIENCE": return `${ev.faction} was already given the 0 token`;
+      case "PLAY_ADJUDICATOR_BAAL": return `system ${ev.systemId} was already replaced`;
+      case "COMMIT_TO_EXPEDITION": return `${ev.factionId} already committed to the expedition`;
+      case "CLAIM_PLANET": return `${ev.faction} already took ${ev.planet}`;
+      case "REVEAL_OBJECTIVE": return `${ev.objective} was already revealed`;
+      case "PLAY_ACTION_CARD": return `${ev.card} was already played${ev.target && ev.target !== "None" ? ` on ${ev.target}` : ""}`;
+      case "SELECT_ELIGIBLE_OUTCOMES": return `${ev.outcomes} was already chosen`;
+      case "CHOOSE_SUB_FACTION": return `${ev.subFaction} was already chosen`;
+      case "LOSE_TF_CARD": return `${ev.faction} already discarded ${ev.ability ?? ev.genome ?? ev.paradigm ?? ev.upgrade}`;
       default: return "that choice was already made";
     }
   })();
