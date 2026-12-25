@@ -313,6 +313,7 @@ function RevealSheet({ as, close, ctx }: { as?: FactionId; close: () => void; ct
   const objectives = useObjectives();
   const round = useRound();
   const [q, setQ] = useState("");
+  const [opened] = useState(w.seen); // this list hides what another phone reveals meanwhile, so a reveal says what it showed when it opened
   const stage = revealStage(round) === "STAGE ONE" ? "Stage I" : "Stage II";
   const list = revealableObjectives(objectives, round).filter((o) => matches(o, q)).sort((a, b) => a.name.localeCompare(b.name));
   return (
@@ -323,7 +324,7 @@ function RevealSheet({ as, close, ctx }: { as?: FactionId; close: () => void; ct
         {list.map((o) => (
           <RowAction key={o.id} verb="Reveal" disabled={w.pending} title={o.name} detail={o.description} end={<span className={kit.num}>{o.points} pt</span>}
             onClick={async () => {
-              if (await w.write([Events.RevealObjectiveEvent(o.id)], `${stage} objective revealed: ${o.name}`, as)) close();
+              if (await w.write([Events.RevealObjectiveEvent(o.id)], `${stage} objective revealed: ${o.name}`, as, opened)) close();
             }} />
         ))}
       </Rows>
