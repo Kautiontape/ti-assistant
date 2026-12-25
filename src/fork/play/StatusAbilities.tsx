@@ -145,7 +145,7 @@ function EntropicScarSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
         <Rows label="Can gain">
           {list.map((t) => (
             <RowAction key={t.id} verb="Gain" disabled={w.pending} title={t.name}
-              onClick={() => w.write([Events.AddTechEvent(who, t.id)], `${short(who)} gained ${t.name} (Entropic Scar)`, who)} />
+              onClick={() => w.choose(["entropic-scar", who], [Events.AddTechEvent(who, t.id)], `${short(who)} gained ${t.name} (Entropic Scar)`, who)} />
           ))}
         </Rows>
       ) : who ? <p className={kit.sub}>{short(who)} has no faction technology left to gain.</p> : null}
@@ -181,7 +181,7 @@ function RadicalSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
           <Rows label="Return">
             {canReturn.map((t) => (
               <RowAction key={t.id} verb="Return" disabled={w.pending} title={t.name} detail={`${t.prereqs.length} prerequisite${t.prereqs.length === 1 ? "" : "s"}`}
-                onClick={() => w.write([Events.RemoveTechEvent(who, t.id)], `${short(who)} returned ${t.name} (Radical Advancement)`, who)} />
+                onClick={() => w.choose(["radical-return", who], [Events.RemoveTechEvent(who, t.id)], `${short(who)} returned ${t.name} (Radical Advancement)`, who)} />
             ))}
           </Rows>
         </>
@@ -197,7 +197,7 @@ function RadicalSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
               <Rows label="Gain">
                 {canGain.map((t) => (
                   <RowAction key={t.id} verb="Gain" disabled={w.pending} title={t.name}
-                    onClick={() => w.write([Events.AddTechEvent(who, t.id)], `${short(who)} gained ${t.name} (Radical Advancement)`, who)} />
+                    onClick={() => w.choose(["radical-gain", who], [Events.AddTechEvent(who, t.id)], `${short(who)} gained ${t.name} (Radical Advancement)`, who)} />
                 ))}
               </Rows>
             ) : <p className={kit.sub}>Nothing of that colour with one more prerequisite is left to gain.</p>

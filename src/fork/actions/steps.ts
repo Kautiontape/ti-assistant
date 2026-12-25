@@ -81,13 +81,16 @@ export const stepShown = (log: Entry[], choice: string, seq: number): StepShown 
   top: log[0] ? entryKey(log[0]) : null,
 });
 
+// A move's take-back can be logged as an entry of the step's own kind (an expedition slot emptied): it fills nothing.
+const emptied = (data: unknown) => { const d = data as { action: string; event?: { factionId?: unknown } }; return d.action === "COMMIT_TO_EXPEDITION" && !d.event?.factionId; };
+
 // The save of this turn that fills the same choice and that the phone didn't name. Not one of the same tap.
 export function unseenChoice<T extends Entry>(turn: T[], data: unknown, shown: string[]): T | undefined {
   const tap = tapOf(data), row = tap?.choice ? rowOf(tap.choice) : undefined;
   if (!tap?.choice || !row) return undefined;
   return turn.find((e) => {
     const was = tapOf(e.data);
-    return !!was && was.choice === tap.choice && row.kinds.includes((e.data as { action: string }).action) && was.id !== tap.id && !shown.includes(entryKey(e));
+    return !!was && was.choice === tap.choice && row.kinds.includes((e.data as { action: string }).action) && was.id !== tap.id && !shown.includes(entryKey(e)) && !emptied(e.data);
   });
 }
 

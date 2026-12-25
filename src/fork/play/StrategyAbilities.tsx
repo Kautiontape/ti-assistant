@@ -92,7 +92,7 @@ export function GiftSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
         <>
           <p className={kit.confirm}>Naalu gives the 0 token to {short(to)}{current ? ` instead of ${short(current)}` : ""}?</p>
           <Button kind="primary" block disabled={w.pending} onClick={async () => {
-            if (await w.write([Events.GiftOfPrescienceEvent(to)], `Naalu gave the 0 token to ${short(to)}`, "Naalu Collective")) close();
+            if (await w.choose("naalu-token", [Events.GiftOfPrescienceEvent(to)], `Naalu gave the 0 token to ${short(to)}`, "Naalu Collective")) close();
           }}>Confirm</Button>
         </>
       ) : null}

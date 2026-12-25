@@ -77,14 +77,14 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
     const after: Expedition = { ...expedition, [id]: faction };
     if (mine) delete after[mine.expedition];
     const asks = tieIn(after) && !thundersEdge?.owner;
-    if (await w.write(events, `${short(faction)} committed to the ${nameOf(id)} expedition`, faction) && !asks) close();
+    if (await w.choose(["expedition", faction], events, `${short(faction)} committed to the ${nameOf(id)} expedition`, faction) && !asks) close();
   };
   const takeBack = async () => {
     if (!mine) return;
     if (await w.write([Events.CommitToExpeditionEvent(mine.expedition, undefined)], `${short(faction)} took back the ${nameOf(mine.expedition)} expedition`, faction)) close();
   };
   const give = async (to: FactionId) => {
-    if (await w.write([Events.ClaimPlanetEvent(to, "Thunder's Edge")], `${short(to)} took control of Thunder's Edge`, to)) close();
+    if (await w.choose("expedition-tie", [Events.ClaimPlanetEvent(to, "Thunder's Edge")], `${short(to)} took control of Thunder's Edge`, to)) close();
   };
   return (
     <KitSheet title="Thunder's Edge expedition" close={close}>
