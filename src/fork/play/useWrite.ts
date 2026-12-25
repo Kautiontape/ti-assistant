@@ -14,7 +14,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
-import { onTable, votesIn } from "../actions/onTable";
+import { onTable, revealedIn, votesIn } from "../actions/onTable";
 import { SAVED_ALREADY } from "../actions/repeat";
 import { entryKey, shownSame, showsTaken } from "../actions/sameSave";
 import type { Expect } from "../server/guard";
@@ -123,7 +123,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     }
     case "REVEAL_OBJECTIVE":
       // A reveal tapped in one phase that arrives after the game moved on is refused.
-      return { phase: state.phase, round: state.round };
+      // In the status phase also how many this phone shows revealed: two phones reveal different ones at once. (Setup has two to reveal.)
+      return { phase: state.phase, round: state.round, ...(state.phase === "STATUS" ? { revealed: revealedIn(since()).length } : {}) };
     case "PLAY_COMPONENT":
       return { noComponent: true };
     case "SWAP_MAP_TILES": {

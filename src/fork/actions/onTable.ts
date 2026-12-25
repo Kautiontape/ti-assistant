@@ -14,3 +14,7 @@ export function votesIn(turn: { data: { action: string; event?: unknown } }[]): 
   // A vote with no outcome is one taken back: the server keeps no entry for it, a phone may for a moment.
   return JSON.stringify(votes.filter((v) => v.target).map((v) => [v.faction ?? "", v.target, v.votes ?? 0, v.extraVotes ?? 0]).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)));
 }
+
+// The objectives revealed in a turn's entries, newest first: a status phase has one.
+export const revealedIn = (turn: { data: { action: string; event?: unknown } }[]) =>
+  turn.filter((e) => e.data.action === "REVEAL_OBJECTIVE").map((e) => (e.data.event as { objective: string }).objective);
