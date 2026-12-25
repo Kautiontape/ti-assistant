@@ -323,9 +323,10 @@ export function getOppositeHandler(
       return new RepealAgendaHandler(gameData, repealData);
     }
     case "REPEAL_AGENDA": {
+      // ktn seam S18: putting a repealed law back is not a new resolve.
       const resolveData: ResolveAgendaData = {
         action: "RESOLVE_AGENDA",
-        event: data.event,
+        event: { ...data.event, resolvedBy: "UNDO" },
       };
       return new ResolveAgendaHandler(gameData, resolveData);
     }
