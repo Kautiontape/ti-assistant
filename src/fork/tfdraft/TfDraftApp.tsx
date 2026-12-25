@@ -257,7 +257,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
           const p = v === "watching" ? undefined : Number(v);
           if (p !== undefined && p !== me && !d.gameId && !hasKey(p)) return setSheet({ kind: "claim", player: p });
           setMe(p); setPeek(undefined); setSheet(undefined);
-          if (wide) setHelping(undefined); // also when the name tapped is the one already ticked, so the seat doesn't change
+          if (wide || p === undefined) setHelping(undefined); // also when the name tapped is the one already ticked, so the seat doesn't change; Nobody puts every hand away
         }}
         options={[...d.players.map((_, p) => ({ value: String(p), label: nameOf(p) })), { value: "watching", label: "Nobody: just watching" }]} />
       {me !== undefined && !d.gameId && !hasKey(me) ? <Button block disabled={seatBusy} onClick={() => takeSeat(me, "me")}>Use {nameOf(me)}&apos;s seat on this phone</Button> : null}
