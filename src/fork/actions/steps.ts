@@ -115,7 +115,8 @@ export function chosenAlready(e: Entry): string {
       case "COMMIT_TO_EXPEDITION": return `${ev.factionId} already committed to the expedition`;
       case "CLAIM_PLANET": return `${ev.faction} already took ${ev.planet}`;
       case "REVEAL_OBJECTIVE": return `${ev.objective} was already revealed`;
-      case "PLAY_ACTION_CARD": return `${ev.card} was already played${ev.target && ev.target !== "None" ? ` on ${ev.target}` : ""}`;
+      case "PLAY_ACTION_CARD": return ev.card === "Thieve" ? `${ev.target} already played Thieve` // Thieve's target is the thief
+        : `${ev.card} was already played${ev.target && ev.target !== "None" ? ` on ${ev.target}` : ""}`;
       case "SELECT_ELIGIBLE_OUTCOMES": return `${ev.outcomes} was already chosen`;
       case "CHOOSE_SUB_FACTION": return `${ev.subFaction} was already chosen`;
       case "LOSE_TF_CARD": return `${ev.faction} already discarded ${ev.ability ?? ev.genome ?? ev.paradigm ?? ev.upgrade}`;
