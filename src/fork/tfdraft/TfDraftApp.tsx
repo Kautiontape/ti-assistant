@@ -110,7 +110,7 @@ function Live({ d, wide }: { d: TfDraft; wide: boolean }) {
   const held = swapped && !api.pending ? helped.player : undefined; // not while this screen's own pick is on its way
   // Over once this screen shows neither their hand nor the notice: Stop, an undo, or someone else's turn.
   useEffect(() => { if (helped && acting !== helped.player && !swapped) setHelped(undefined); }, [helped, acting, swapped]);
-  useEffect(() => setHelped(undefined), [me]);
+  useEffect(() => { setHelped(undefined); setHelping(undefined); }, [me]); // a phone that changes who it is also puts the hand it was helping with away
 
   // Helping lasts one pick; it ends when the draft moves on. Picking in secret
   // for someone else lasts until their pick is in: others picking at the same
