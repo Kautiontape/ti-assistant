@@ -8,6 +8,7 @@ import { getTargets } from "../../components/VoteBlock/VoteBlock";
 import { getPlayedRiders } from "../../util/actionLog";
 import { hasTech } from "../../util/api/techs";
 import { Events } from "../../util/api/events";
+import { sendsBack, sentBack } from "../actions/sentBack";
 import { outcomeString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
 import type { Seen } from "./useWrite";
@@ -27,7 +28,10 @@ export default function NowAgenda(ctx: Ctx) {
   const d = useAgendaData();
   const times = useAgendaTimes();
   const { agenda, speaker, state } = d;
-  const agendaNum = state.agendaNum ?? 1;
+  // A law Miscount Disclosed sent back is voted on again: one resolve more than the phase's two (sentBack.ts).
+  const back = sentBack(d.actionLog);
+  const agendaNum = (state.agendaNum ?? 1) - back.count;
+  const again = back.owed ? d.agendas[back.owed] : undefined;
   const speakerJob = speaker === seat ? "Your job as speaker" : `${short(speaker)}'s job as speaker`;
   const help = speaker !== seat;
 
@@ -55,11 +59,23 @@ export default function NowAgenda(ctx: Ctx) {
       <>
         <section className={kit.card} aria-label="Reveal an agenda">
           <p className={kit.eyebrow}><span>Agenda {agendaNum} of 2</span></p>
-          <h2 className={kit.title}>Reveal the {AGENDA_NAMES[agendaNum - 1]} agenda</h2>
-          <p className={kit.sub}>{speakerJob}: flip the top card of the agenda deck.</p>
-          <Button kind="primary" size="tall" block forOther={help} disabled={w.pending}
-            onClick={() => open({ kind: "agenda", as: speaker })}>{help ? `Reveal for ${short(speaker)}` : "Reveal the agenda"}</Button>
-          {agendaNum === 1 ? (
+          {again ? (
+            <>
+              <h2 className={kit.title}>Vote on {again.name} again</h2>
+              <p className={kit.sub}>Miscount Disclosed sent it back: it is voted on as if it were just revealed. Until that vote is resolved it is out of play, with anything it gave.</p>
+              <Button kind="primary" size="tall" block forOther={help} disabled={w.pending}
+                onClick={() => w.write([Events.RevealAgendaEvent(again.id)], `Agenda revealed: ${again.name}, to be voted on again`, speaker)}>Vote on {again.name} again</Button>
+              <Button kind="quiet" disabled={w.pending} onClick={() => open({ kind: "agenda", as: speaker })}>Reveal a different agenda</Button>
+            </>
+          ) : (
+            <>
+              <h2 className={kit.title}>Reveal the {AGENDA_NAMES[agendaNum - 1]} agenda</h2>
+              <p className={kit.sub}>{speakerJob}: flip the top card of the agenda deck.</p>
+              <Button kind="primary" size="tall" block forOther={help} disabled={w.pending}
+                onClick={() => open({ kind: "agenda", as: speaker })}>{help ? `Reveal for ${short(speaker)}` : "Reveal the agenda"}</Button>
+            </>
+          )}
+          {agendaNum === 1 && !back.count ? (
             <div className={kit.section}>
               <p className={kit.label}>At the start of the phase</p>
               <StartOfAgendaRows ctx={ctx} />
@@ -77,7 +93,7 @@ export default function NowAgenda(ctx: Ctx) {
   const who = helping ?? upNext ?? seat;
   return (
     <>
-      <AgendaCard d={d} agendaNum={agendaNum} ctx={ctx} />
+      <AgendaCard d={d} agendaNum={agendaNum} again={back.owed === agenda.id} ctx={ctx} />
       {!state.votingStarted ? (
         <>
           {d.covert ? <CovertOutcomes d={d} ctx={ctx} /> : null}
@@ -131,13 +147,13 @@ function electText(elect: OutcomeType) {
   return elect === "For/Against" ? "For or against" : `Elect a ${elect.toLowerCase()}`;
 }
 
-function AgendaCard({ d, agendaNum, ctx }: { d: AgendaData; agendaNum: number; ctx: Ctx }) {
+function AgendaCard({ d, agendaNum, again, ctx }: { d: AgendaData; agendaNum: number; again?: boolean; ctx: Ctx }) {
   const a = d.agenda!;
   const times = useAgendaTimes();
   const elect = !d.covert ? electText(a.elect) : d.outcomes ? `Hidden agenda: ${electText(d.outcomes).toLowerCase()}` : "The speaker reads out the hidden agenda's outcomes";
   return (
     <section className={kit.card} aria-label="Agenda">
-      <p className={kit.eyebrow}><span>Agenda {agendaNum} of 2 · {a.type === "LAW" ? "Law" : "Directive"}</span>
+      <p className={kit.eyebrow}><span>Agenda {agendaNum} of 2 · {a.type === "LAW" ? "Law" : "Directive"}{again ? " · voted on again" : ""}</span>
         {/* Before voting, a wrong reveal can be taken back (upstream's HIDE_AGENDA without a veto). */}
         {!d.state.votingStarted ? <Button kind="quiet" disabled={ctx.w.pending} onClick={() => ctx.w.write([Events.HideAgendaEvent(a.id)], `Took back ${a.name}`, d.speaker)}>Take it back</Button> : null}
       </p>
@@ -443,14 +459,18 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
   const paid = pick ? ridersPaid(getPlayedRiders(d.currentTurn), pick) : [];
   const payouts = riderPayoutText(paid, ctx.short);
   const speakerNote = payouts ? `; ${payouts}` : "";
+  // Miscount Disclosed (also as the hidden agenda) sends the elected law back to be voted on again: it is repealed
+  // first, in this turn, and its own vote comes next (sentBack.ts).
+  const law = pick && sendsBack(d.covert ? hidden : agenda.id, d.state.phase) ? d.agendas[pick as AgendaId] : undefined;
   const resolve = async () => {
     if (!pick || !ready) return;
     const events: GameUpdateData[] = [
+      ...(law?.passed && law.target ? [Events.RepealAgendaEvent(law.id, law.target)] : []),
       ...(tie ? [Events.SpeakerTieBreakEvent(pick)] : []),
       ...(d.covert && hidden && hidden !== d.subAgenda ? [Events.SelectSubAgendaEvent(hidden)] : []),
       paid.length ? (() => { const r = Events.ResolveAgendaEvent(agenda.id, pick); return { ...r, event: { ...r.event, paid } } as GameUpdateData; })() : Events.ResolveAgendaEvent(agenda.id, pick),
     ];
-    const label = (d.covert ? `${agenda.name} (${hiddenName}): ${outcomeLabel(d, ctx, pick)}` : `${agenda.name}: ${outcomeLabel(d, ctx, pick)}`) + speakerNote;
+    const label = (d.covert ? `${agenda.name} (${hiddenName}): ${outcomeLabel(d, ctx, pick)}` : `${agenda.name}: ${outcomeLabel(d, ctx, pick)}`) + (law ? ", to be voted on again" : "") + speakerNote;
     if (await w.write(events, label, as)) close();
   };
   const passes = (name: string) => d.ballot?.elect !== "For/Against"
@@ -472,7 +492,7 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
       {pick && ready ? <ResolveFollowUps d={d} ctx={ctx} agendaId={d.covert ? hidden : agenda.id} outcome={pick} /> : null}
       {pick && ready ? (
         <>
-          <p className={kit.confirm}>{passes(d.covert ? hiddenName ?? agenda.name : agenda.name)}{payouts ? ` ${payouts}.` : ""}</p>
+          <p className={kit.confirm}>{passes(d.covert ? hiddenName ?? agenda.name : agenda.name)}{payouts ? ` ${payouts}.` : ""}{law ? ` ${law.name} is voted on again next, as if it were just revealed. Until then it is out of play, with anything it gave.` : ""}</p>
           <Button kind="primary" size="tall" block disabled={w.pending} onClick={resolve}>Confirm</Button>
         </>
       ) : null}

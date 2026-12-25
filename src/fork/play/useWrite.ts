@@ -369,12 +369,13 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     let done = from;
     let replaced = false; // a vote or rider that stood before this one
     // A tie-break or hidden agenda sent with a resolve belongs to that agenda, and is refused with it.
+    // So does the repeal of the law Miscount Disclosed sends back (src/fork/actions/sentBack.ts).
     const resolve = events.find((e) => e.action === "RESOLVE_AGENDA");
     // Joining or leaving a splice belongs to the answer it is sent with, and is refused with it too.
     const answer = events.find((e) => e.action === "MARK_SECONDARY");
     for (const [step, event] of [...events.entries()].slice(from)) {
       actor.step = step; // which of the tap's saves this is (src/fork/actions/repeat.ts)
-      const lead = event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA" ? resolve : event.action === "JOIN_SPLICE" || event.action === "LEAVE_SPLICE" ? answer : undefined;
+      const lead = event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA" || event.action === "REPEAL_AGENDA" ? resolve : event.action === "JOIN_SPLICE" || event.action === "LEAVE_SPLICE" ? answer : undefined;
       const own = expectFor(lead ?? event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, tfCards, events.slice(from, done), opened?.follow);
       replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
