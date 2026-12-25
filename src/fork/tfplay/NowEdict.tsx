@@ -51,7 +51,7 @@ export default function NowEdict(ctx: Ctx) {
     if (cut && w.pending) return; // once this phone's own save is answered: its toast would replace this one, and Radiant Aur's edict may be that save
     const now = cut && !wasCut.current && !w.saidHere(aurChose!);
     wasCut.current = cut;
-    if (now) w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text: `Radiant Aur's edict was drawn on another phone, which ends the recording of ${edicts[tyrantEdict]?.name ?? tyrantEdict}. The tyrant's card says how to add what is missing.` }));
+    if (now) w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), undo: t?.undo, head: t?.saved ? `Saved: ${t.text}.` : undefined, text: `Radiant Aur's edict was drawn on another phone, which ends the recording of ${edicts[tyrantEdict]?.name ?? tyrantEdict}. The tyrant's card says how to add what is missing.` }));
   }, [cut, w.pending]);
   const nextRound = () => w.write([Events.AdvancePhaseEvent()], "The next round has started");
 
