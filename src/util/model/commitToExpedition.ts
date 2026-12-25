@@ -113,7 +113,7 @@ export class CommitToExpeditionHandler implements Handler {
         };
       }
       // TODO: If this was the 6th expedition, add ownership of Thunder's Edge based on rules.
-      if (total >= 6 && topFaction && !edgeStays(this, expedition)) { // ktn seam S20
+      if (total >= 6 && !edgeStays(this, expedition) && topFaction) { // ktn seam S20
         const handler = new ClaimPlanetHandler(this.gameData, {
           action: "CLAIM_PLANET",
           event: {
