@@ -167,7 +167,7 @@ function SsruuAgent({ active, copied, ctx }: { active: FactionId; copied: Option
       <Choices list={agents.length > 6} label="Using the ability of" value={pick} onChange={setPick}
         options={agents.map((a) => ({ value: a.value, label: a.name, name: a.faction ? `${a.name} (${short(a.faction)})` : a.name, note: a.faction ? short(a.faction) : undefined }))} />
       {chosen ? <Button block disabled={w.pending}
-        onClick={() => w.write([Events.SelectSubComponentEvent(chosen.value)], `${short(active)} used Ssruu as ${chosen.name}`, active)}>Use {chosen.name}&apos;s ability</Button> : null}
+        onClick={() => w.choose("ssruu", [Events.SelectSubComponentEvent(chosen.value)], `${short(active)} used Ssruu as ${chosen.name}`, active)}>Use {chosen.name}&apos;s ability</Button> : null}
     </div>
   );
 }
@@ -208,7 +208,7 @@ export function ComponentSheet({ faction, close, ctx }: { faction: FactionId; cl
 
 // planet: opened after first taking a relic planet (Cocytus, Lethe, Phlegethon, Styx);
 // the gain then names the planet, as upstream's GainRelic does.
-export function RelicSheet({ faction, planet, close, ctx }: { faction: FactionId; planet?: PlanetId; close: () => void; ctx: Ctx }) {
+export function RelicSheet({ faction, planet, fix, close, ctx }: { faction: FactionId; planet?: PlanetId; fix?: boolean; close: () => void; ctx: Ctx }) {
   const { short, w } = ctx;
   const relics = useRelics();
   const planets = usePlanets();
@@ -262,7 +262,9 @@ export function RelicSheet({ faction, planet, close, ctx }: { faction: FactionId
               {list.map((r) => (
                 <RowAction key={r.id} verb="Gain" disabled={w.pending} title={r.name} detail={r.description}
                   onClick={async () => {
-                    if (!(await w.write([Events.GainRelicEvent(faction, r.id, planet)], `${short(faction)} gained ${r.name}`, faction))) return;
+                    const events = [Events.GainRelicEvent(faction, r.id, planet)], label = `${short(faction)} gained ${r.name}`;
+                    // From the player's sheet it corrects the record; in play each planet, or else the player, gets one.
+                    if (!(await (fix ? w.write(events, label, faction) : w.choose(["gain-relic", planet ?? faction], events, label, faction)))) return;
                     // Book of Latvinia's 2 technologies are researched here, so the sheet stays open.
                     if (r.id !== "Book of Latvinia") close();
                     else setAnother(false);

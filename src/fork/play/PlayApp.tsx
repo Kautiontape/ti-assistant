@@ -662,7 +662,7 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
     case "component":
       return <ComponentSheet faction={sheet.faction} close={close} ctx={ctx} />;
     case "relic":
-      return <RelicSheet faction={sheet.faction} planet={sheet.planet} close={close} ctx={ctx} />;
+      return <RelicSheet faction={sheet.faction} planet={sheet.planet} fix={sheet.fix} close={close} ctx={ctx} />;
     case "agenda":
     case "vote":
     case "resolve":
@@ -713,7 +713,7 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
         if (!(await w.write([Events.ClaimPlanetEvent(sheet.faction, p.id)], `${short(sheet.faction)} took control of ${p.name}${p.owner ? ` from ${short(p.owner)}` : ""}`, sheet.faction))) return;
         // First to take a relic planet (Cocytus, Lethe, Phlegethon, Styx) gains a relic, as upstream's ClaimPlanetsSection.
         const relicPlanet = !p.owner && (p.attributes ?? []).includes("relic");
-        if (relicPlanet && ctx.tracks("RELICS") && Object.values(relics).some((r) => r && !r.owner)) ctx.open({ kind: "relic", faction: sheet.faction, planet: p.id });
+        if (relicPlanet && ctx.tracks("RELICS") && Object.values(relics).some((r) => r && !r.owner)) ctx.open({ kind: "relic", faction: sheet.faction, planet: p.id, fix: sheet.free });
         else close();
       };
       return (

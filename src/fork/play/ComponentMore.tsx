@@ -47,7 +47,7 @@ export function PlanetaryRigs({ active, ctx }: { active: FactionId; ctx: Ctx }) 
         <Rows label={`Planetary Rigs on ${planet.name}`}>
           {fits.map((a) => (
             <RowAction key={a.id} verb="Attach" disabled={w.pending} title={a.name} detail={[a.resources ? `+${a.resources} resources` : "", a.influence ? `+${a.influence} influence` : ""].filter(Boolean).join(", ") || undefined}
-              onClick={() => w.write([Events.AddAttachmentEvent(planet.id, a.id)], `${short(active)}: ${a.name} on ${planet.name} (Planetary Rigs)`, active)} />
+              onClick={() => w.choose("planetary-rigs", [Events.AddAttachmentEvent(planet.id, a.id)], `${short(active)}: ${a.name} on ${planet.name} (Planetary Rigs)`, active)} />
           ))}
           <RowLink onClick={() => setPicked(undefined)} title="Choose another planet" />
         </Rows>
@@ -141,7 +141,7 @@ export function Unravel({ active, ctx }: { active: FactionId; ctx: Ctx }) {
     <Rows label="Unravel: purge a relic">
       {list.map((r) => (
         <RowAction key={r.id} verb="Purge" disabled={w.pending} title={r.name} detail={r.owner === active ? "Yours" : `${short(r.owner)}'s: +1 point`}
-          onClick={() => w.write([Events.PurgeRelicEvent(r.id, r.owner !== active)], `${short(active)} purged ${r.name} (Unravel)`, active)} />
+          onClick={() => w.choose("unravel", [Events.PurgeRelicEvent(r.id, r.owner !== active)], `${short(active)} purged ${r.name} (Unravel)`, active)} />
       ))}
       {!list.length ? <p className={kit.sub}>No relic to purge.</p> : null}
     </Rows>
@@ -161,7 +161,7 @@ export function Transpose({ active, ctx }: { active: FactionId; ctx: Ctx }) {
     <div style={{ display: "grid", gap: 8 }}>
       <Choices label="Swap abilities with" value={pick} onChange={(v) => setPick(v as FactionId)}
         options={Object.values(factions).filter((x): x is Faction => !!x && x.id !== active).map((x) => ({ value: x.id as string, label: <Chip faction={x.id} factions={factions} short={short} small /> }))} />
-      {pick && pick !== who ? <Button block disabled={w.pending} onClick={() => w.write([Events.SelectFactionEvent(pick)], `${short(active)} swaps abilities with ${short(pick)} (Transpose)`, active)}>Confirm: {short(pick)}</Button> : null}
+      {pick && pick !== who ? <Button block disabled={w.pending} onClick={() => w.choose("transpose", [Events.SelectFactionEvent(pick)], `${short(active)} swaps abilities with ${short(pick)} (Transpose)`, active)}>Confirm: {short(pick)}</Button> : null}
       {who ? (
         <Rows>
           {[{ from: active, to: who }, { from: who, to: active }].map(({ from, to }) => {

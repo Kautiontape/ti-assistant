@@ -134,7 +134,7 @@ export function PlayerEditSheet({ faction: id, close, ctx }: { faction: FactionI
 
       {part === "relics" && !gift ? (
         <>
-          <Rows><RowLink onClick={() => open({ kind: "relic", faction: id })} title="Gain a relic" /></Rows>
+          <Rows><RowLink onClick={() => open({ kind: "relic", faction: id, fix: true })} title="Gain a relic" /></Rows>
           {myRelics.length ? (
             <Rows label="Relics">
               {myRelics.flatMap((r) => [
