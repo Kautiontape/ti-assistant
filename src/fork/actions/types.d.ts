@@ -49,6 +49,11 @@ interface ClaimPlanetEvent {
   custodians?: false;
 }
 
+// And into this one: a commit that left all six slots taken and found Thunder's Edge with an owner (edge.ts).
+interface CommitToExpeditionEvent {
+  edge?: false;
+}
+
 // Sent by /play's undo only, never logged (src/fork/actions/agendaUndo.ts).
 interface UnresolveAgendaEvent {
   agenda: AgendaId;
