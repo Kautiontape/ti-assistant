@@ -137,7 +137,8 @@ function TieBreak({ tied, current, give, ctx }: { tied: FactionId[]; current: Op
 // For the Table tab: who holds each slot. A slot recorded wrongly on an earlier
 // turn can be fixed here on any turn (gap G10), as upstream's OtherPanel allows:
 // tap it, choose who holds it or Open, confirm. Upstream's handler readies or
-// locks breakthroughs and settles Thunder's Edge as for any commit.
+// locks breakthroughs. The planet goes to whoever is ahead only while nobody has it
+// (seam S20); once it has an owner, the question says that it stays with them.
 export function ExpeditionCard({ ctx }: { ctx: Ctx }) {
   const on = useExpeditionOn();
   const expedition = useExpedition();
@@ -171,6 +172,10 @@ function SlotFix({ id, label, who, done, ctx }: { id: ExpeditionId; label: strin
   const [to, setTo] = useState<string>(who ?? OPEN);
   const next = to === OPEN ? undefined : (to as FactionId);
   const changed = next !== who;
+  const owner = usePlanet("Thunder's Edge")?.owner;
+  const after: Expedition = { ...useExpedition(), [id]: next };
+  const ahead = next && Object.keys(after).length >= 6 ? leaders(after) : [];
+  const stays = owner && ahead.length === 1 && ahead[0] !== owner ? ` Thunder's Edge stays with ${short(owner)}. If it should be ${short(ahead[0]!)}'s, change it on their player sheet.` : "";
   const sentence = next
     ? who ? `Put ${short(next)} on the ${label} slot instead of ${short(who)}?` : `Put ${short(next)} on the open ${label} slot?`
     : `Clear the ${label} slot (${short(who)}'s)?`;
@@ -187,7 +192,7 @@ function SlotFix({ id, label, who, done, ctx }: { id: ExpeditionId; label: strin
         ]} />
       {changed ? (
         <>
-          <p className={kit.confirm}>{sentence}</p>
+          <p className={kit.confirm}>{sentence}{stays}</p>
           <Button kind="primary" block forOther={(next ?? who) !== ctx.seat} disabled={w.pending} onClick={fix}>Confirm</Button>
         </>
       ) : null}
