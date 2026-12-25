@@ -12,7 +12,7 @@ type Commit = Handler & { data: CommitToExpeditionData };
 export function edgeStays(handler: Commit, expedition: Expedition): boolean {
   const { gameData, data } = handler, { expedition: slot, factionId, prevFaction } = data.event;
   const owner = gameData.planets["Thunder's Edge"]?.owner;
-  const turn = getCurrentTurnLogEntries(gameData.actionLog ?? []), at = turn.findIndex((e) => handler.getActionLogAction(e) === "DELETE"), undone = turn[at]?.data;
+  const undone = getCurrentTurnLogEntries(gameData.actionLog ?? []).findLast((e) => handler.getActionLogAction(e) === "DELETE")?.data;
   if (factionId) {
     if (owner && !undone) data.event.edge = false;
     return !!owner || !!undone;
