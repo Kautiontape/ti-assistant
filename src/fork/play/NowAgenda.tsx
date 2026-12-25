@@ -447,7 +447,8 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
   // Covert Legislation: the speaker shows the hidden agenda, and it resolves with the vote.
   const [hidden, setHidden] = useState<Optional<AgendaId>>(d.subAgenda);
   const [q, setQ] = useState("");
-  if (!d.agenda) return null;
+  const [warned, setWarned] = useState<string>(); // the missing follow-up Confirm has spoken of (below)
+  if (!d.agenda) return null; // no hook below this: the resolve itself takes the agenda off the table while the sheet is open
   const agenda = d.agenda;
   const tie = leaders.length !== 1;
   const hiddenList = Object.values(d.agendas).filter((a): a is Agenda => !!a && a.id !== agenda.id && a.elect === d.outcomes)
@@ -463,9 +464,8 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
   // first, in this turn, and its own vote comes next (sentBack.ts).
   const law = pick && sendsBack(d.covert ? hidden : agenda.id, d.state.phase) ? d.agendas[pick as AgendaId] : undefined;
   // What the outcome calls for and isn't recorded yet (Incentive Program's objective, a planet, a relic): Confirm
-  // says so once and a second Confirm resolves anyway. `warned` is the missing thing it was said about.
+  // says so once and a second Confirm resolves anyway. `warned` is what it was said about.
   const owed = pick && ready ? followUpOwed(d, d.covert ? hidden : agenda.id, pick, ctx) : undefined;
-  const [warned, setWarned] = useState<string>();
   const missing = owed ? `${pick}|${owed}` : undefined;
   const resolve = async () => {
     if (!pick || !ready) return;
