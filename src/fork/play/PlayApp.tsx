@@ -224,7 +224,6 @@ export default function PlayApp() {
     <DockContext.Provider value={dockInfo}>
     <div className={cx(kit.root, styles.root)} {...rootAttrs(prefs)} data-docked={docked || undefined}>
     <PlayPopouts>
-      <RestoreWatch gameId={gameId} closeSheets={() => setOpened(undefined)} />
       <header className={styles.top}>
         <div className={styles.phase}>
           <span className={styles.phaseName}>{PHASES[phase] ?? phase}</span>
@@ -293,6 +292,7 @@ export default function PlayApp() {
 
       {/* A sheet closes when its save is answered: by then the player may have opened another one, which stays. */}
       {sheet ? <Sheets sheet={sheet} close={() => setOpened((o) => (o?.sheet === sheet ? undefined : o))} {...sheetCtx} setSeat={setSeat} prefs={prefs} setPrefs={setPrefs} wide={wide} /> : null}
+      <RestoreWatch gameId={gameId} closeSheets={() => setOpened(undefined)} />
     </PlayPopouts>
     </div>
     </DockContext.Provider>

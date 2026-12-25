@@ -57,3 +57,8 @@ export function useBackCloses(close: () => void, open = true) {
     };
   }, [open]);
 }
+
+// Closes every open window, the newest first, as Back would one by one: also the ones a component keeps to itself.
+export function closeWindows() {
+  for (const w of [...wins].reverse()) w.close();
+}

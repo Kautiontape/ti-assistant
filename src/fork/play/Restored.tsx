@@ -3,12 +3,13 @@
 // (src/fork/server/restore.ts, docs/ktn/recovery.md). While a restore runs the
 // game's state carries forkRestore, and the screen is covered: the log is
 // changing under it and every save is refused. When one has finished
-// (forkRestored has a new id) any open sheet closes, since it was opened on the
-// game as it was, and the phone says who put the game back and to when.
+// (forkRestored has a new id) every open window closes, since it was opened on the
+// game as it was, and the phone says who put the game back and to when. PlayApp
+// draws this last, so it lies over a window that opens after all.
 import { useEffect, useRef, useState } from "react";
 import { useGameState } from "../../context/stateDataHooks";
 import { momentAt, restoreSeen, type Restored, type Restoring } from "../server/savesModel";
-import { useBackCloses } from "../ui/back";
+import { closeWindows, useBackCloses } from "../ui/back";
 import { Button, kit } from "../ui/kit";
 
 export const clock = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "an earlier moment");
@@ -25,6 +26,7 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
     if (id === shown.current) return;
     shown.current = id;
     closeSheets();
+    closeWindows(); // a splice, an edict's list, a card's text: windows PlayApp doesn't know of
     setTold(state.forkRestored);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -33,6 +35,7 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
   useEffect(() => {
     if (!running) return;
     closeSheets();
+    closeWindows();
     since.current = { id: running.id, at: Date.now() };
     const t = setInterval(() => tick((n) => n + 1), 3000);
     return () => clearInterval(t);
