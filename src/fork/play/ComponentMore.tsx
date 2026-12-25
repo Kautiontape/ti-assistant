@@ -2,7 +2,7 @@
 // More component follow-ups, each as upstream's ComponentActions record it:
 // Planetary Rigs (PlanetaryRigs.tsx), Dannel of the Tenth (DannelOfTheTenth.tsx),
 // Unravel (PurgeRelic.tsx) and Transpose (Transpose.tsx).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAttachments, useCurrentTurn, usePlanets, useRelics } from "../../context/dataHooks";
 import { getAttachments, getClaimedPlanets, getLogEntries, getPurgedRelic, getSelectedFaction } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
@@ -155,6 +155,8 @@ export function Transpose({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   const chosen = getSelectedFaction(currentTurn);
   const who = chosen && chosen !== "None" ? (chosen as FactionId) : undefined;
   const [pick, setPick] = useState<Optional<FactionId>>(who);
+  // Another phone's choice replaces a pick not confirmed here: the screen shows what is saved, and Confirm isn't left offering the old pick.
+  useEffect(() => setPick(who), [who]);
   // Who is taking an ability from whom, in the sheet.
   const [giving, setGiving] = useState<Optional<{ from: FactionId; to: FactionId }>>();
   return (

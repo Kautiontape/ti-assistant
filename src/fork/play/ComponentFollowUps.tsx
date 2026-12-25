@@ -3,7 +3,7 @@
 // records it (main/phase/action/ComponentAction.tsx ComponentDetails and
 // ComponentActions/*.tsx). Each records with upstream's own events; some only
 // show what the card gives (trade goods aren't tracked).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useActionCards, useActionLog, useAgendas, useAttachments, useComponents, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { getLogEntries, getResearchedTechs } from "../../util/actionLog";
@@ -268,6 +268,8 @@ function Zeu({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   const chosen = getLogEntries<SelectFactionData>(currentTurn, "SELECT_FACTION").map((e) => e.data.event.faction)[0];
   const who = chosen && chosen !== "None" ? (chosen as FactionId) : undefined;
   const [pick, setPick] = useState<Optional<FactionId>>(who);
+  // Another phone's choice replaces a pick not confirmed here: the screen shows what is saved, and Confirm isn't left offering the old pick.
+  useEffect(() => setPick(who), [who]);
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <Choices label="Who takes the tactical action?" value={pick} onChange={(v) => setPick(v as FactionId)}

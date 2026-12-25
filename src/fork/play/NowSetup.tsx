@@ -5,7 +5,7 @@
 // technologies are listed, as upstream's StartingComponents shows them.
 // When the game can start comes from upstream's setupPhaseComplete; the rest of
 // setup happens on the board. Twilight's Fall home systems and starting units are TfSetupFactions'.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { setupPhaseComplete } from "../../../app/[locale]/game/[gameId]/main/phase/setup/SetupPhase";
 import { useCurrentTurn, useLogEntries, useOptions, usePlanets, useTechs, useViewOnly } from "../../context/dataHooks";
 import { useNumFactions } from "../../context/factionDataHooks";
@@ -277,6 +277,8 @@ export function SetupChoiceSheet({ faction: id, close, ctx }: { faction: Faction
   const c = choiceOf(f);
   const current = f?.startswith?.faction;
   const [home, setHome] = useState<Optional<string>>(current);
+  // Another phone's choice replaces a pick not confirmed here: the screen shows what is saved, and Confirm isn't left offering the old pick.
+  useEffect(() => setHome(current), [current]);
   if (!f || !c) return null;
   const homes = f.startswith?.planetchoice?.options ?? [];
   return (
