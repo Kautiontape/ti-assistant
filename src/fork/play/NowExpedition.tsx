@@ -5,7 +5,7 @@
 // gets Thunder's Edge. Upstream's handler (src/util/model/commitToExpedition.ts)
 // does all of that; this records who committed where, as upstream's
 // ExpeditionSelector (src/components/Expedition/) does.
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useCurrentTurn, useExpedition, useOptions, usePlanet } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { getLatestExpedition, getNewOwner } from "../../util/actionLog";
@@ -68,6 +68,7 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
   const complete = Object.keys(expedition).length >= 6;
   const tied = complete ? leaders(expedition) : [];
   const newOwner = getNewOwner(currentTurn, "Thunder's Edge");
+  const asksTie = complete && tied.length > 1 && (!thundersEdge?.owner || !!newOwner);
   const commit = async (id: ExpeditionId) => {
     const events: GameUpdateData[] = [];
     if (mine) events.push(Events.CommitToExpeditionEvent(mine.expedition, undefined));
@@ -94,6 +95,8 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
           <Button size="small" disabled={w.pending} onClick={takeBack}>Take it back</Button>
         </div>
       ) : null}
+      {/* Above the slots, which are all taken by then: below them it is off a phone's screen. */}
+      {asksTie ? <TieBreak tied={tied} current={thundersEdge?.owner} give={give} ctx={ctx} /> : null}
       <Rows>
         {EXPEDITIONS.map(([id, label]) => {
           const who = expedition[id];
@@ -103,9 +106,7 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
           );
         })}
       </Rows>
-      {complete && tied.length > 1 && (!thundersEdge?.owner || newOwner) ? (
-        <TieBreak tied={tied} current={thundersEdge?.owner} give={give} ctx={ctx} />
-      ) : complete && thundersEdge?.owner ? <p className={kit.sub}>{short(thundersEdge.owner)} controls Thunder's Edge.</p> : null}
+      {!asksTie && complete && thundersEdge?.owner ? <p className={kit.sub}>{short(thundersEdge.owner)} controls Thunder's Edge.</p> : null}
     </KitSheet>
   );
 }
@@ -115,8 +116,11 @@ function TieBreak({ tied, current, give, ctx }: { tied: FactionId[]; current: Op
   // The holder is the planet's owner now, not this turn's first claim: the tie can be settled again.
   const [picked, setPicked] = useState<Optional<FactionId>>();
   const to = picked ?? current;
+  // It appears with the last slot tapped, when a small phone has the window scrolled down.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.scrollIntoView({ block: "center" }), []);
   return (
-    <div className={kit.section}>
+    <div className={kit.section} ref={box}>
       <p className={kit.eyebrow}><span>Tied for the most</span></p>
       <Choices label="Who gets Thunder's Edge?" value={to} onChange={(v) => setPicked(v as FactionId)}
         options={tied.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small player={false} /> }))} />
