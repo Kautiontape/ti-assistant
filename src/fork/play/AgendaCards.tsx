@@ -277,6 +277,24 @@ function RidersSheet({ d, faction, rider: card, close, ctx }: { d: AgendaData; f
 // Drive the Debate for the elected player (or the elected planet's owner),
 // Incentive Program's objective, Colonial Redistribution's planet and Minister of
 // Antiquities' relic.
+// What of that the outcome calls for and this turn doesn't have yet, for the resolve's Confirm to say once
+// (NowAgenda.tsx): the same conditions as the rows below. Drive the Debate is a secret a player may not hold.
+export function followUpOwed(d: AgendaData, agendaId: Optional<AgendaId>, outcome: string, ctx: Ctx): Optional<string> {
+  const { short, factions } = ctx;
+  const hide = (s: string) => !!d.options.hide?.includes(s as never);
+  if (agendaId === "Incentive Program" && !hide("OBJECTIVES") && !getRevealedObjectives(d.currentTurn)[0]) return `the ${outcome === "For" ? "stage I" : "stage II"} objective Incentive Program reveals`;
+  const planet = agendaId === "Colonial Redistribution" && !hide("PLANETS") ? d.planets[outcome as PlanetId] : undefined;
+  if (planet && !getNewOwner(d.currentTurn, outcome)) {
+    const all = Object.values(factions).filter((f): f is Faction => !!f);
+    const min = Math.min(...all.map((f) => computeVPs(factions, f.id, d.objectives)));
+    const fewest = all.filter((f) => computeVPs(factions, f.id, d.objectives) === min);
+    // The only player with the fewest points already has it: nothing changes hands.
+    if (!(fewest.length === 1 && planet.owner === fewest[0]!.id)) return `who gains ${planet.name}`;
+  }
+  if (agendaId === "Minister of Antiquities" && !hide("RELICS") && factions[outcome as FactionId] && !getGainedRelic(d.currentTurn)) return `the relic ${short(outcome as FactionId)} gains`;
+  return undefined;
+}
+
 export function ResolveFollowUps({ d, agendaId, outcome, ctx }: { d: AgendaData; agendaId: Optional<AgendaId>; outcome: string; ctx: Ctx }) {
   const { w, short, factions } = ctx;
   const [q, setQ] = useState("");
