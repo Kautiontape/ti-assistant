@@ -21,6 +21,7 @@ import type { Expect } from "../server/guard";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
+import { choiceOf, stepShown, type StepRef } from "../actions/steps";
 import { turnShown } from "../actions/turnStart";
 import { restoreSeen } from "../server/savesModel";
 import { updateGameData } from "../../util/api/handler";
@@ -316,7 +317,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
 
   // `inTurn`: these events belong to the turn on screen, so each also says which turn that was and
   // the server refuses it in any other. (ADVANCE_PHASE has its own: phase and round.)
-  async function write(events: GameUpdateData[], label: string, as?: FactionId, opened?: Seen, inTurn?: boolean) {
+  // `step`: see choose() below.
+  async function write(events: GameUpdateData[], label: string, as?: FactionId, opened?: Seen, inTurn?: boolean, step?: StepRef) {
     if (viewOnly) {
       refuse();
       return false;
@@ -331,7 +333,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     setPending(true);
     const slow = setTimeout(() => show({ text: "Saving…", waiting: true }), SLOW_MS);
     try {
-      return await save(events, label, key, as, opened, inTurn);
+      return await save(events, label, key, as, opened, inTurn, step);
     } catch {
       show({ head: "Not saved.", text: `Something went wrong on this phone. Check the screen and try again. You tapped: “${label}”.`, tone: "error" });
       return false;
@@ -341,7 +343,12 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     }
   }
 
-  async function save(events: GameUpdateData[], label: string, key: string, as?: FactionId, opened?: Seen, inTurn?: boolean) {
+  // A save for a step with one choice, named by the screen that offers it (src/fork/actions/steps.ts): if another
+  // phone made that choice and this one hadn't shown it, the save is refused and says what was recorded.
+  // write() names none, and is never refused for it: correction tools and take-backs.
+  const choose = (step: StepRef, events: GameUpdateData[], label: string, as?: FactionId, opened?: Seen, inTurn?: boolean) => write(events, label, as, opened, inTurn, step);
+
+  async function save(events: GameUpdateData[], label: string, key: string, as?: FactionId, opened?: Seen, inTurn?: boolean, step?: StepRef) {
     // The same tap again after a lost connection sends only the steps the server doesn't have, with the
     // same actor: a step whose answer was lost may have saved anyway. Steps someone undid since go again.
     let from = 0;
@@ -363,7 +370,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       }
     }
     ids.current.add(id);
-    const actor: Actor & { step?: number } = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
+    const choice = step ? choiceOf(step) : undefined;
+    const actor: Actor & { step?: number } = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}), ...(choice ? { choice } : {}) };
     let ok = true;
     let conflict: Optional<string>;
     let done = from;
@@ -378,7 +386,9 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       const lead = event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA" || event.action === "REPEAL_AGENDA" ? resolve : event.action === "JOIN_SPLICE" || event.action === "LEAVE_SPLICE" ? answer : undefined;
       const own = expectFor(lead ?? event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, tfCards, events.slice(from, done), opened?.follow);
       replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;
-      const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...own } : own;
+      // With a step named: the saves for that choice this phone's newest log shows (not a sheet's from when it opened).
+      const named = choice ? { ...own, step: stepShown(log, choice, sequenceNum + done - from) } : own;
+      const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...named } : named;
       // `restored`: the restore this screen (or the sheet, when it opened) shows; one from before a restore is refused (savesModel.ts).
       const res = await send(withActor({ ...event, ...(expect ? { expect } : {}), restored: restoreSeen(opened?.state ?? state) } as unknown as GameUpdateData, actor));
       if (!res.ok) { ok = false; conflict = res.conflict; break; }
@@ -484,5 +494,5 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   // Whether this phone saved that entry (a refused save leaves none).
   const saidHere = (e: ActionLogEntry<GameUpdateData>) => ids.current.has(actorOf(e)?.id ?? "");
 
-  return { write, undoNewest, pending, toast, setToast, seen, savedFor, saidHere };
+  return { write, choose, undoNewest, pending, toast, setToast, seen, savedFor, saidHere };
 }

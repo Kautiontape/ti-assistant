@@ -15,6 +15,7 @@ export interface Actor {
   as?: FactionId; // the faction the action was for, when it isn't the seat's
   id: string; // shared by every entry of one action, for grouped undo
   table?: boolean; // sent from a shared screen ("Always show actions")
+  choice?: string; // the one-choice step this was saved for (src/fork/actions/steps.ts)
 }
 
 export function actorOf(e: Optional<Entry>): Optional<Actor> {

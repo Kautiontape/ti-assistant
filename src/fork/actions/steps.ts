@@ -1,0 +1,82 @@
+// One step, one choice. A turn card or agenda card that offers a step with ONE choice (the law Repeal Law repeals,
+// the technology Share Knowledge gives, the planet Colonial Redistribution hands over) hides the choice once it is
+// made. Two phones that both still showed it could each make a different one, and both were saved: two laws
+// repealed by one card, two objectives revealed by one agenda.
+//
+// So a screen that offers such a step names it on its save (choose() in src/fork/play/useWrite.ts), and every save
+// of that tap carries the step in its actor (`choice`: the id here, or "id:key" where each player, technology or
+// planet has its own choice). With it the phone says which saves for that same choice its log shows. The guard
+// (src/fork/server/guard.ts) refuses only if this turn's log holds a save FOR THAT SAME CHOICE that the phone did
+// not name: someone made this choice and this phone hadn't shown it.
+//
+// What that leaves alone, on purpose: a save with no step named is never refused by this rule and never causes a
+// refusal. That is every correction tool (the Table tab, a player's sheet, the laws, the settings), every take-back,
+// upstream's pages and a page loaded before this rule. And a choice the phone has shown can always be followed by
+// another: the phone names it. So the refused phone's next tap, or a change that is meant, is saved.
+//
+// `kinds`: the saves that fill the step. A tap can send others with them (a take-back before a move); those carry
+// the step too but don't fill it. `name`: what the refused phone reads after what was recorded.
+import { tapOf } from "./repeat";
+import { entryKey } from "./sameSave";
+
+export const STEPS = {
+  "repeal-law": { name: "Repeal Law", kinds: ["REPEAL_AGENDA"] },
+  "component-planet": { name: "the card's planet", kinds: ["UPDATE_PLANET_STATE", "ADD_ATTACHMENT"] }, // Stellar Converter, Conventions of War Abandoned, Nano-Forge, Terraform
+  "share-knowledge": { name: "Share Knowledge", kinds: ["ADD_TECH"] },
+  "component-tech": { name: "the card's technology", kinds: ["ADD_TECH"] }, // Plagiarize, UNIT.DSGN.FLAYESH
+  "divert-return": { name: "Divert Funding", kinds: ["REMOVE_TECH"] },
+  "vaults-purge": { name: "Vaults of the Heir", kinds: ["PURGE_TECH"] },
+  "ta-zern": { name: "Ta Zern", kinds: ["PURGE_TECH"] },
+  "zeu": { name: "Z'eu", kinds: ["SELECT_FACTION"] },
+  "card-choice": { name: "the strategy card", kinds: ["SELECT_SUB_COMPONENT"] }, // Overrule, Mathis Mathinus, Sins of the Father, Strategize
+  "silver-flame": { name: "The Silver Flame", kinds: ["SCORE_OBJECTIVE", "PURGE_SYSTEM"] },
+} as const satisfies Record<string, { name: string; kinds: readonly GameUpdateData["action"][] }>;
+
+export type StepId = keyof typeof STEPS;
+// What a screen names: the step, or the step and whose (which) choice it is.
+export type StepRef = StepId | readonly [StepId, string];
+export const choiceOf = (ref: StepRef): string => (typeof ref === "string" ? ref : `${ref[0]}:${ref[1]}`);
+const rowOf = (choice: string): { name: string; kinds: readonly string[] } | undefined => (STEPS as Record<string, { name: string; kinds: readonly string[] }>)[choice.split(":")[0]!];
+
+type Entry = { timestampMillis?: number; data: unknown };
+export type StepShown = { shown: string[]; seq: number; top: string | null };
+
+// What the phone sends with a save for a choice: the saves for that same choice in its log, how many saves the game
+// had and its newest log entry (as `same`, `seq` and `top` in sameSave.ts: a phone that has seen everything is never refused).
+const NAMED = 12;
+export const stepShown = (log: Entry[], choice: string, seq: number): StepShown => ({
+  shown: log.filter((e) => tapOf(e.data)?.choice === choice).slice(0, NAMED).map(entryKey),
+  seq,
+  top: log[0] ? entryKey(log[0]) : null,
+});
+
+// The save of this turn that fills the same choice and that the phone didn't name. Not one of the same tap.
+export function unseenChoice<T extends Entry>(turn: T[], data: unknown, shown: string[]): T | undefined {
+  const tap = tapOf(data), row = tap?.choice ? rowOf(tap.choice) : undefined;
+  if (!tap?.choice || !row) return undefined;
+  return turn.find((e) => {
+    const was = tapOf(e.data);
+    return !!was && was.choice === tap.choice && row.kinds.includes((e.data as { action: string }).action) && was.id !== tap.id && !shown.includes(entryKey(e));
+  });
+}
+
+// What that save recorded, for the refused phone ("Now: ..."): ids as stored, like the guard's other words.
+export function chosenAlready(e: Entry): string {
+  const d = e.data as { action: string; event?: Record<string, unknown> }, ev = d.event ?? {}, row = rowOf(tapOf(e.data)?.choice ?? "");
+  const said = (() => {
+    switch (d.action) {
+      case "REPEAL_AGENDA": return `${ev.agenda} was already repealed`;
+      case "UPDATE_PLANET_STATE": return `${ev.planet} was already chosen`;
+      case "ADD_ATTACHMENT": return `${ev.attachment} is already on ${ev.planet}`;
+      case "ADD_TECH": return `${ev.faction} already gained ${ev.tech}`;
+      case "REMOVE_TECH": return `${ev.faction} already returned ${ev.tech}`;
+      case "PURGE_TECH": return `${ev.techId} was already purged`;
+      case "SELECT_FACTION": return `${ev.faction} was already chosen`;
+      case "SELECT_SUB_COMPONENT": return `${ev.subComponent} was already chosen`;
+      case "SCORE_OBJECTIVE": return `${ev.faction} already scored ${ev.objective}`;
+      case "PURGE_SYSTEM": return `system ${ev.systemId} was already purged`;
+      default: return "that choice was already made";
+    }
+  })();
+  return `${said} (${row?.name ?? "one choice"})`;
+}

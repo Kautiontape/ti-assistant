@@ -18,6 +18,7 @@ import { entryKey, unseenSame } from "../actions/sameSave";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf, type Answer } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
+import { chosenAlready, unseenChoice, type StepShown } from "../actions/steps";
 import { restoreRefusal } from "./savesModel";
 import { turnMoved, type TurnShown } from "../actions/turnStart";
 
@@ -50,6 +51,7 @@ export type Expect = {
   holders?: Record<string, string>; // SWAP_STRATEGY_CARDS: who the phone showed holding each of the two cards
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
   answer?: { faction: string; state: Answer; card: string }; // a write that answers a secondary, or a technology that comes with a follow: the player's answer the phone showed
+  step?: StepShown; // a save for a one-choice step (its actor's `choice`): the saves for that same choice the phone showed (steps.ts)
 };
 
 export class ForkConflict extends Error {}
@@ -230,6 +232,12 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     const now = turn.find(same); // the turn is newest first
     const key = now ? eventKey((now.data as { event?: unknown }).event) : null;
     if (key !== ex.prior) throw new ForkConflict(vote ? `${ev.faction}'s vote was changed on another phone just before this` : `the ${ev.rider} was changed on another phone just before this`);
+  }
+  // One step, one choice: another phone made this choice for this step, and this phone hadn't shown it (steps.ts).
+  // Only a save whose screen named the step; a phone that has seen everything is never refused.
+  if (ex.step && !(ex.step.seq === (gameData.sequenceNum ?? 0) && ex.step.top === (turn[0] ? entryKey(turn[0]) : null))) {
+    const chosen = unseenChoice(turn, data, Array.isArray(ex.step.shown) ? ex.step.shown : []);
+    if (chosen) throw new ForkConflict(chosenAlready(chosen));
   }
   const upToDate = (ex.seq ?? 0) === (gameData.sequenceNum ?? 0) && ex.top === (turn[0] ? entryKey(turn[0]) : null);
   if (ex.same !== undefined && !upToDate) {

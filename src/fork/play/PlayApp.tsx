@@ -215,7 +215,7 @@ export default function PlayApp() {
   // The turn's own controls: what they open and save belongs to the turn on screen. A system's sheet
   // (attachments) is about the board, so it stays.
   const inTurn = (turn: TurnShown): Ctx => ({ ...ctx, open: (s) => setOpened({ sheet: s, phase: phaseKey, turn: s.kind === "system" ? undefined : turn }),
-    w: { ...w, write: (events, label, as, seen) => w.write(events, label, as, seen, true) } });
+    w: { ...w, write: (events, label, as, seen) => w.write(events, label, as, seen, true), choose: (step, events, label, as, seen) => w.choose(step, events, label, as, seen, true) } });
   const turnCtx = inTurn(turnShown(state, log));
   const sheetCtx = opened?.turn ? inTurn(opened.turn) : ctx;
   const docked = !!sheet && dockInfo && INFO_SHEETS.has(sheet.kind);

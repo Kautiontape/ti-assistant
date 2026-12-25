@@ -6,7 +6,7 @@
 // `step`, and upstream's pages no actor at all: nothing of theirs is ever taken for a repeat.
 export const SAVED_ALREADY = "saved already";
 
-type Tapped = { id?: string; step?: number; seat?: string; as?: string };
+type Tapped = { id?: string; step?: number; seat?: string; as?: string; choice?: string }; // `choice`: the one-choice step this save was made for (steps.ts)
 export const tapOf = (data: unknown): Tapped | undefined => {
   const d = data as { actor?: Tapped; event?: { actor?: Tapped } } | undefined;
   return d?.actor ?? d?.event?.actor;
