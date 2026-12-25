@@ -31,9 +31,10 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
   useEffect(() => {
     if (id === newest.current) return;
     closeSheets();
-    if (id <= Math.max(newest.current, closedOn(gameId))) return; // an older one, or one this device has closed
+    if (id < newest.current) return; // an older mark, back with an undone phase change
     newest.current = id;
     closeWindows(); // a splice, an edict's list, a card's text: windows PlayApp doesn't know of
+    if (id <= closedOn(gameId)) return; // told already on this device
     setTold(state.forkRestored);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
