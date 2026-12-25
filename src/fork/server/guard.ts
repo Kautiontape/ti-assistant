@@ -7,10 +7,14 @@ import "server-only";
 import type { DocumentData, DocumentReference, Transaction } from "firebase-admin/firestore";
 import { createIntl } from "react-intl";
 import { buildObjectives } from "../../data/GameData";
+import { TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { getHandler } from "../../util/api/gameLog";
 import { ORPHANS } from "../actions/registry";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
+import { onTable, votesIn } from "../actions/onTable";
+import { isRepeat, SAVED_ALREADY, tapOf } from "../actions/repeat";
+import { entryKey, unseenSame } from "../actions/sameSave";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf, type Answer } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
@@ -29,11 +33,19 @@ export type Expect = {
   newest?: number; // UNDO (and /play's own undos of a resolve): the server time of the entry the phone means to undo
   agendaNum?: number; // RESOLVE_AGENDA: the agenda the phone showed (1 or 2); resolving it in the agenda phase moves on to the next
   unresolved?: AgendaId; // RESOLVE_AGENDA: the phone showed this agenda not resolved yet (Executive Order doesn't move agendaNum)
+  agenda?: AgendaId | null; // a vote, a rider, a card, a veto, "Start voting", a reveal: the agenda the phone showed on the table (onTable), null for none
+  noVoting?: boolean; // START_VOTING: the phone showed the vote not started yet
+  votes?: string; // RESOLVE_AGENDA: the votes the phone showed (votesIn), which the outcome it sends was worked out from
+  same?: string[]; // a save with no guard of its own: the saves in the phone's log that say exactly the same (sameSave.ts)
+  seq?: number; // with `same`: the game's sequenceNum when it was tapped, so a phone that has seen everything is never refused
+  top?: string | null; // with `same`: the newest log entry the phone showed (a save that writes only the log doesn't move sequenceNum)
+  takesBack?: boolean; // UNDO_GENOME / LEAVE_SPLICE / HIDE_EDICT: the phone showed the line this save takes back (sameSave.ts)
   prior?: string | null; // CAST_VOTES / PLAY_RIDER / SWAP_MAP_TILES: the faction's vote (the rider, this turn's swap) the phone showed, as eventKey(), null for none
   noEdict?: boolean; // CHOOSE_EDICT: the phone showed no edict chosen yet for this slot (the tyrant's or Radiant Aur's)
   scored?: number; // SCORE_OBJECTIVE / UNSCORE_OBJECTIVE: how often the phone showed it scored (timesScored)
   picks?: number; // a splice pick: how many had been taken when the phone showed whose pick it is
-  owner?: string | null; // GAIN_TF_CARD: who the phone showed holding the card, null for nobody
+  owner?: string | null; // GAIN_TF_CARD / GAIN_RELIC: who the phone showed holding the card or relic, null for nobody
+  faceUp?: boolean; // GAIN_TF_CARD: the phone showed the card face up in this turn's splice
   holders?: Record<string, string>; // SWAP_STRATEGY_CARDS: who the phone showed holding each of the two cards
   card?: string; // MARK_SECONDARY: the strategy card whose secondary the phone answered (with `active`, whose turn it was)
   answer?: { faction: string; state: Answer; card: string }; // a write that answers a secondary, or a technology that comes with a follow: the player's answer the phone showed
@@ -63,6 +75,45 @@ async function combatOpen(t: Transaction, gameRef: DocumentReference<DocumentDat
   return last?.data.action === "START_COMBAT";
 }
 
+// Whether a save would change nothing in the game and only add a log line saying it was done. Two phones take the
+// same thing back (an attachment off, a technology unpurged): the first also removes the line of what it takes
+// back, so the second finds no line that says the same; but the game is already as it wants it. Its line would
+// be wrong, and undoing it would do the thing again. Asked only of a phone that is behind (`seq`): one that has
+// seen everything and saves something that changes nothing is saved as before.
+// Not a no-op: a save that takes a log line away or rewrites one, one that only ever writes the log (a card
+// played), and anything this can't work out.
+const blank = (v: unknown) => v === undefined || v === null || v === "DELETE" || (typeof v === "object" && !Object.keys(v as object).length);
+function changesNothing(gameData: StoredGameData, data: GameUpdateData): boolean {
+  try {
+    // On a copy: some of upstream's handlers write into the game they are given while they work out their updates
+    // (an expedition slot, the Imperial point's scorers). On the game itself that would look like nothing changed,
+    // and the save's own handler, built next by the route, would find it already done and write nothing.
+    const handler = getHandler(structuredClone(gameData), structuredClone(data));
+    if (!handler) return false;
+    for (const entry of (gameData.actionLog ?? []) as ActionLogEntry<GameUpdateData>[]) { // as the route walks this turn's log
+      const does = handler.getActionLogAction(entry);
+      if (does && does !== "IGNORE") return false;
+      if (TURN_BOUNDARIES.includes(entry.data.action)) break;
+    }
+    const writes = Object.entries(handler.getUpdates()).filter(([path]) => path !== "state.paused" && path !== "sequenceNum");
+    return writes.length > 0 && writes.every(([path, value]) => {
+      if (value === "INCREMENT") return false;
+      const now = path.split(".").reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], gameData); // as the update itself reads the path
+      return blank(value) ? blank(now) : eventKey(now) === eventKey(value);
+    });
+  } catch {
+    return false;
+  }
+}
+
+// The newest entries of the whole log, for a save that may have been made already: a slow save can land after the
+// turn it was tapped in has ended. Ordered by time only, like the newest-entry read for Undo below: no new index.
+const LATE = 25;
+async function newestEntries(t: Transaction, gameRef: DocumentReference<DocumentData>) {
+  const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(LATE));
+  return newest.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>);
+}
+
 // The same point scored, or taken back, from two phones. Upstream logs both, so one Undo removes the point and
 // leaves it logged; a second "take back" removes the last scorer's point, whoever that is; and a giver's one
 // Support for the Throne (`key`) counts twice. A phone says how often it showed the point scored; upstream's
@@ -83,6 +134,8 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   const restoring = restoreRefusal(gameData, data as { restored?: unknown });
   if (restoring) throw new ForkConflict(restoring);
   if (nothingLeft(gameData, data)) throw new ForkConflict("there's nothing left to take back");
+  // The same save again (same tap, same step), in this turn or among the newest entries: it is saved, once.
+  if (typeof tapOf(data)?.step === "number" && (isRepeat(data, gameData.actionLog ?? []) || isRepeat(data, await newestEntries(t, gameRef)))) throw new ForkConflict(SAVED_ALREADY);
   // A save for a faction that isn't in the game (the Firmament once it is the Obsidian, from a phone that
   // hasn't followed) would create it: a player with points and no technologies breaks every phone.
   // Ending a combat only logs it, and one the Firmament started must still end.
@@ -129,6 +182,14 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   if (ex.openCombat && !(await combatOpen(t, gameRef, turn))) throw new ForkConflict("no combat is open");
   if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`agenda ${s.agendaNum} is on now`);
   if (ex.unresolved && gameData.agendas?.[ex.unresolved]?.resolved) throw new ForkConflict(`${ex.unresolved} is already resolved`);
+  if (ex.agenda !== undefined) {
+    // Saved after its agenda was resolved, vetoed or taken back, it would count for the next agenda, or for none.
+    const now = onTable(turn);
+    if (now !== ex.agenda) throw new ForkConflict(!now ? `${ex.agenda} is no longer on the table` : ex.agenda ? `${now} is on the table now` : `${now} is already revealed`);
+  }
+  if (ex.noVoting && s.votingStarted) throw new ForkConflict("the vote has already started");
+  // A vote cast or changed that the resolving phone hadn't shown: its outcome was worked out without it.
+  if (ex.votes !== undefined && ex.votes !== votesIn(turn)) throw new ForkConflict("a vote came in from another phone just before this");
   if (ex.noEdict && data.action === "CHOOSE_EDICT") {
     // Choosing an edict ends a "turn", so the tyrant's isn't in this one: look back to the start of the phase.
     const entries = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").where("data.action", "in", ["ADVANCE_PHASE", "CHOOSE_EDICT"]).limit(5));
@@ -145,6 +206,13 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     // A card two players' phones both showed as free goes to the first; taking it from its holder has to name them.
     const { id, owner } = tfCard(data.event, gameData);
     if (owner && owner !== ex.owner) throw new ForkConflict(`${owner} has already taken ${id}`);
+    // Put back while this phone still showed it face up: taken now, it would be theirs but not from this splice.
+    if (ex.faceUp && !turn.some((e) => e.data.action === "REVEAL_TF_CARD" && tfCard(e.data.event).id === id)) throw new ForkConflict(`${id} was put back`);
+  }
+  if (ex.owner !== undefined && data.action === "GAIN_RELIC") {
+    // One relic given to two players from two phones: the second would take it from the first without a word.
+    const now = gameData.relics?.[data.event.relic]?.owner;
+    if (now && now !== ex.owner) throw new ForkConflict(`${now} already has ${data.event.relic}`);
   }
   if (ex.prior !== undefined && data.action === "SWAP_MAP_TILES") {
     const now = turn.find((e) => e.data.action === "SWAP_MAP_TILES");
@@ -159,6 +227,18 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     const now = turn.find(same); // the turn is newest first
     const key = now ? eventKey((now.data as { event?: unknown }).event) : null;
     if (key !== ex.prior) throw new ForkConflict(vote ? `${ev.faction}'s vote was changed on another phone just before this` : `the ${ev.rider} was changed on another phone just before this`);
+  }
+  const upToDate = (ex.seq ?? 0) === (gameData.sequenceNum ?? 0) && ex.top === (turn[0] ? entryKey(turn[0]) : null);
+  if (ex.same !== undefined && !upToDate) {
+    // The game was saved since this phone's screen, and one of those saves says exactly what this one says.
+    if (unseenSame(turn, data, ex.same)) throw new ForkConflict("that was just saved from another phone");
+    // Or it was done another way (taken back twice): this save would change nothing and only log that it did.
+    // Asked of a tap's first save only: after it, the tap's own saves are what the phone hasn't shown.
+    if (!((tapOf(data)?.step ?? 0) > 0) && changesNothing(gameData, data)) throw new ForkConflict("that is already done");
+  }
+  if (ex.takesBack) {
+    const handler = getHandler(gameData, data);
+    if (handler && !hasTarget(handler)) throw new ForkConflict("there's nothing left to take back");
   }
   if (ex.newest !== undefined) {
     const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(1));

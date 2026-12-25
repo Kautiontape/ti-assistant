@@ -8,12 +8,16 @@ import { collection, getDocsFromServer, limit, orderBy, query } from "firebase/f
 import DBConnection from "../../data/DBConnection";
 import { use, useRef, useState } from "react";
 import { DatabaseFnsContext } from "../../context/contexts";
-import { useAbilities, useActionLog, useAgendas, useGameId, useGenomes, useParadigms, useStrategyCards, useUpgrades, useViewOnly } from "../../context/dataHooks";
+import { useAbilities, useActionLog, useAgendas, useGameDataValue, useGameId, useGenomes, useParadigms, useRelics, useStrategyCards, useUpgrades, useViewOnly } from "../../context/dataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
+import { onTable, votesIn } from "../actions/onTable";
+import { SAVED_ALREADY } from "../actions/repeat";
+import { entryKey, shownSame, showsTaken } from "../actions/sameSave";
+import type { Expect } from "../server/guard";
 import { timesScored } from "../actions/scored";
 import { answerOf, cardOf } from "../actions/secondary";
 import { splicePicks, tfCard } from "../actions/splicePicks";
@@ -32,7 +36,8 @@ import { Actor, actorOf, groupKey, newestGroup } from "./logic";
 const EVENT_ONLY = new Set(["REVEAL_OBJECTIVE", "HIDE_OBJECTIVE", "REMOVE_TECH"]);
 function withActor(e: GameUpdateData, actor: Actor) {
   const d = e as unknown as { action: string; event?: Record<string, unknown> };
-  return (EVENT_ONLY.has(d.action) ? { ...d, actor, event: { ...d.event, actor } } : { ...d, actor }) as unknown as GameUpdateData;
+  const own = { ...actor }; // a copy: `step` moves on with each save of the tap
+  return (EVENT_ONLY.has(d.action) ? { ...d, actor: own, event: { ...d.event, actor: own } } : { ...d, actor: own }) as unknown as GameUpdateData;
 }
 
 // Where /play undoes an entry with something other than upstream's UNDO
@@ -62,11 +67,17 @@ function undoInstead(e: ActionLogEntry<GameUpdateData>, group: ActionLog, log: A
 
 // What the phone saw when it was tapped, for the writes two phones tend to make
 // together (the server refuses a write whose game has moved on).
-function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, tfCards: StoredGameData, sent: GameUpdateData[], follow?: FactionId) {
+function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas: Partial<Record<AgendaId, Agenda>>, cards: Partial<Record<StrategyCardId, StrategyCard>>, objectives: Partial<Record<ObjectiveId, Objective>>, game: StoredGameData, sent: GameUpdateData[], follow?: FactionId): Optional<Expect> {
   const turn: ActionLog = [];
   for (const x of log) { if (ACTION_TURN_BOUNDARIES.includes(x.data.action)) break; turn.push(x); }
   // The server's turn: since the last turn boundary (an action-phase turn in the action phase).
   const since = () => (state.phase === "ACTION" ? turn : [...getCurrentTurnLogEntries(log)].reverse());
+  // The agenda this phone shows on the table (and not yet resolved): what a vote, a rider or a card on it belongs to.
+  const agenda = () => { const on = onTable(since()); return on ? { agenda: on, ...(agendas[on]?.resolved ? {} : { unresolved: on }) } : undefined; };
+  // The saves this phone shows that say exactly the same, and how many saves the game had: src/fork/actions/sameSave.ts.
+  // From the phone's newest log, not a sheet's from when it opened: a second tap in an open sheet has seen the first.
+  const newest = game.actionLog ?? log;
+  const same = () => ({ same: shownSame(newest, e), seq: (game.sequenceNum ?? 0) + sent.length, top: newest[0] ? entryKey(newest[0]) : null, ...(showsTaken(newest, e) ? { takesBack: true } : {}) });
   switch (e.action) {
     case "ADVANCE_PHASE":
       return { phase: state.phase, round: state.round };
@@ -85,7 +96,8 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "LEAVE_SPLICE": {
       // The splice's own switches: on or off for the answer the phone shows.
       const card = cardOf(log);
-      return card ? { answer: { faction: e.event.factionId, state: answerOf(log, e.event.factionId), card } } : undefined;
+      if (card) return { answer: { faction: e.event.factionId, state: answerOf(log, e.event.factionId), card }, ...(showsTaken(newest, e) ? { takesBack: true } : {}) };
+      break;
     }
     case "CAST_VOTES":
     case "PLAY_RIDER": {
@@ -93,7 +105,21 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       const ev = e.event as { faction?: string; rider?: string };
       const now = since().find((x) => x.data.action === e.action && (e.action === "CAST_VOTES"
         ? (x.data.event as { faction?: string }).faction === ev.faction : (x.data.event as { rider?: string }).rider === ev.rider));
-      return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null };
+      return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null, ...agenda() };
+    }
+    case "REVEAL_AGENDA":
+      // A second reveal, from a phone that still shows nothing on the table, would put two agendas there.
+      return { agenda: onTable(since()) };
+    case "START_VOTING":
+      return { ...agenda(), ...(state.votingStarted ? {} : { noVoting: true }) };
+    case "HIDE_AGENDA":
+    case "SELECT_ELIGIBLE_OUTCOMES":
+    case "PLAY_ACTION_CARD":
+    case "PLAY_PROMISSORY_NOTE": {
+      // With an agenda on the table these belong to it; with none only the rule below. A card in the action phase
+      // never does: an Executive Order's agenda may be on the table and the card be about something else.
+      const card = e.action === "PLAY_ACTION_CARD" || e.action === "PLAY_PROMISSORY_NOTE";
+      return { ...(card && state.phase !== "AGENDA" ? {} : agenda()), ...same() };
     }
     case "REVEAL_OBJECTIVE":
       // A reveal tapped in one phase that arrives after the game moved on is refused.
@@ -111,12 +137,19 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     case "ADD_TECH": {
       // From a follow sheet: the follow must still stand (saved just before this, or already shown).
       const card = e.action === "ADD_TECH" && follow === e.event.faction ? cardOf(log) : undefined;
-      if (card) return { answer: { faction: follow, state: "DONE", card } };
+      if (card) return { answer: { faction: follow!, state: "DONE", card } };
       const picks = splicePicks(since(), e);
       // Who the phone showed holding the card: nobody, or the player it is taken from.
-      if (e.action === "GAIN_TF_CARD") return { picks, owner: tfCard(e.event, tfCards).owner ?? null };
-      return picks === undefined ? undefined : { picks };
+      // And whether it showed the card face up in this turn's splice: put back meanwhile, it isn't there to take.
+      const id = e.action === "GAIN_TF_CARD" ? tfCard(e.event).id : undefined;
+      const faceUp = !!id && since().some((x) => x.data.action === "REVEAL_TF_CARD" && tfCard(x.data.event).id === id);
+      if (e.action === "GAIN_TF_CARD") return { picks, owner: tfCard(e.event, game).owner ?? null, ...(faceUp ? { faceUp } : {}) };
+      if (picks !== undefined) return { picks };
+      break;
     }
+    case "GAIN_RELIC":
+      // Who the phone showed holding the relic: given to two players at once, it goes to the first.
+      return { owner: game.relics?.[e.event.relic]?.owner ?? null, ...same() };
     case "START_COMBAT":
       return { noCombat: true };
     case "END_COMBAT":
@@ -130,13 +163,19 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
     }
     case "SWAP_STRATEGY_CARDS":
       // The same swap from two phones would swap the cards back.
-      return { holders: Object.fromEntries([e.event.cardOne, e.event.cardTwo].map((id) => [id, cards[id]?.faction ?? "None"])) };
+      // And in the phase it was tapped in: the next phase has worked out who is up from the cards as they were.
+      return { phase: state.phase, round: state.round, holders: Object.fromEntries([e.event.cardOne, e.event.cardTwo].map((id) => [id, cards[id]?.faction ?? "None"])) };
+    case "UNPASS":
+      // Unpass puts that player up: after the action phase it would put them up in the wrong phase.
+      return { phase: state.phase, round: state.round, ...same() };
     case "RESOLVE_AGENDA":
       // The agenda number moves on in the agenda phase; an Executive Order's doesn't, so also the
       // agenda the phone showed unresolved (a law shown already resolved can be resolved again).
-      return { phase: state.phase, agendaNum: state.agendaNum, ...(agendas[e.event.agenda]?.resolved ? {} : { unresolved: e.event.agenda }) };
+      // And the votes the phone showed: the outcome it sends was worked out from those.
+      return { phase: state.phase, agendaNum: state.agendaNum, ...(agendas[e.event.agenda]?.resolved ? {} : { unresolved: e.event.agenda }), votes: votesIn(since()) };
   }
-  return undefined;
+  // Every save with no guard of its own: the same one from another phone that this phone hasn't shown yet is refused.
+  return same();
 }
 
 // Saves that only open the next step of an action: a phone helping with it stays until that step is saved.
@@ -178,6 +217,8 @@ function useCheckedUpdate() {
       if (res.status === 200) return { ok: true };
       const body = await res.json().catch(() => ({}));
       databaseFns.reset();
+      // This very save is on the server already (it was sent before, and only its answer was slow or lost).
+      if (res.status === 409 && body?.message === SAVED_ALREADY) return { ok: true };
       return { ok: false, conflict: res.status === 409 && typeof body?.message === "string" ? body.message : undefined };
     } catch {
       databaseFns.reset();
@@ -232,7 +273,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const agendas = useAgendas();
   const cards = useStrategyCards();
   const objectives = useObjectives();
-  const tfCards = { abilities: useAbilities(), genomes: useGenomes(), paradigms: useParadigms(), upgrades: useUpgrades() } as unknown as StoredGameData; // all tfCard() reads
+  const sequenceNum = useGameDataValue<number>("sequenceNum", 0);
+  const tfCards = { abilities: useAbilities(), genomes: useGenomes(), paradigms: useParadigms(), upgrades: useUpgrades(), relics: useRelics(), actionLog: log, sequenceNum } as unknown as StoredGameData; // what expectFor reads of the game: tfCard()'s, who holds a relic, the newest log, the save count
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<Optional<Toast>>();
@@ -302,13 +344,16 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     // The same tap again after a lost connection sends only the steps the server doesn't have, with the
     // same actor: a step whose answer was lost may have saved anyway. Steps someone undid since go again.
     let from = 0;
-    let id = `${seat ?? "nobody"}:${Date.now()}`;
+    // Unlike any other tap's, also another phone's in the same millisecond: the server takes a save with an id and step it has for a repeat.
+    let id = `${seat ?? "nobody"}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
     const half = partial.current;
     partial.current = undefined;
     if (half && half.key === key && Date.now() - half.at < RETRY_MS) {
       try {
         const there = (await serverNewest()).filter((e) => actorOf(e)?.id === half.id).length;
-        if (there) { from = Math.min(events.length, Math.max(half.done, there)); id = half.id; }
+        // The same id either way: a save of the first try that is only slow is then the same save to the server, not a second one.
+        id = half.id;
+        if (there) from = Math.min(events.length, Math.max(half.done, there));
       } catch {
         // Can't check, so it isn't sent: it might be saved twice.
         partial.current = half;
@@ -317,7 +362,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       }
     }
     ids.current.add(id);
-    const actor: Actor = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
+    const actor: Actor & { step?: number } = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}) };
     let ok = true;
     let conflict: Optional<string>;
     let done = from;
@@ -326,7 +371,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     const resolve = events.find((e) => e.action === "RESOLVE_AGENDA");
     // Joining or leaving a splice belongs to the answer it is sent with, and is refused with it too.
     const answer = events.find((e) => e.action === "MARK_SECONDARY");
-    for (const event of events.slice(from)) {
+    for (const [step, event] of [...events.entries()].slice(from)) {
+      actor.step = step; // which of the tap's saves this is (src/fork/actions/repeat.ts)
       const lead = event.action === "SPEAKER_TIE_BREAK" || event.action === "SELECT_SUB_AGENDA" ? resolve : event.action === "JOIN_SPLICE" || event.action === "LEAVE_SPLICE" ? answer : undefined;
       const own = expectFor(lead ?? event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, tfCards, events.slice(from, done), opened?.follow);
       replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;
