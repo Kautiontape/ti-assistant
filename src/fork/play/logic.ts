@@ -327,11 +327,12 @@ export function secretsWarning(objectives: Objectives, relics: Partial<Record<Re
 }
 
 // A player who doesn't control all their home planets can't score publics
-// (Clan of Saar excepted; space stations don't count).
-export function missingHomePlanets(planets: Partial<Record<PlanetId, Planet>>, factionId: FactionId) {
-  if (factionId === "Clan of Saar") return [];
+// (Clan of Saar excepted; space stations don't count). Nor can one whose home system
+// was purged (The Silver Flame, which has no exception): `planets` with the purged ones in it.
+export function missingHomePlanets(planets: Partial<Record<PlanetId, Planet>>, factionId: FactionId, homePurged = false) {
+  if (factionId === "Clan of Saar" && !homePurged) return [];
   return Object.values(planets).filter((p): p is Planet =>
-    !!p && !!p.home && p.faction === factionId && p.owner !== factionId && !p.attributes.includes("space-station"));
+    !!p && !!p.home && p.faction === factionId && (homePurged || p.state === "PURGED" || p.owner !== factionId) && !p.attributes.includes("space-station"));
 }
 
 export const revealStage = (round: number) => (round < 4 ? "STAGE ONE" : "STAGE TWO");
