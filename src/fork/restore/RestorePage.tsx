@@ -17,6 +17,9 @@ const day = (ms: number) => (new Date(ms).toDateString() === new Date().toDateSt
 const when = (ms: number) => `${day(ms)}${time(ms)}`;
 const ago = (ms: number) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 90 ? `${s} seconds ago` : s < 5400 ? `${Math.round(s / 60)} minutes ago` : `${Math.round(s / 3600)} hours ago`; };
 const place = (m: { round?: number; phase?: string }) => (m.round !== undefined ? `Round ${m.round}, ${PHASES[m.phase ?? ""] ?? m.phase ?? "?"}` : "");
+// What a moment is after, in words. The sentences for a splice start with the player's name and the copy puts it before
+// them again ("Radiant Aur Radiant Aur joined the splice"): once is enough, also for the copies already made.
+const change = (m: { label: string }) => m.label.replace(/^(.+?) \1 /, "$1 ");
 
 type Done = { to: Moment; kind: "rewind" | "rebuild"; tookMs: number };
 
@@ -159,9 +162,9 @@ export default function RestorePage({ gameId }: { gameId: string }) {
             {moments.slice(0, shown).map((m) => (
               <div key={m.name} data-moment={m.name} data-kind={m.kind}>
                 <RowAction verb="Restore" disabled={busy || info?.game === null} onClick={() => { setError(undefined); setAsking(m); }}
-                  label={`Restore ${when(m.at)}: ${m.label}${m.damaged ? ". Looks damaged" : ""}`}
+                  label={`Restore ${when(m.at)}: ${change(m)}${m.damaged ? ". Looks damaged" : ""}`}
                   title={<span className={kit.line} style={{ flexWrap: "wrap", gap: 6 }}><span className={kit.num}>{when(m.at)}</span>{m.kind === "before" ? <Tag tone="now">Before a restore</Tag> : null}{m.damaged ? <Tag tone="now">Looks damaged</Tag> : null}</span>}
-                  detail={`${m.label}${place(m) ? ` · ${place(m)}` : ""}${m.entries !== undefined ? ` · ${m.entries} log entries` : ""}`} />
+                  detail={`${change(m)}${place(m) ? ` · ${place(m)}` : ""}${m.entries !== undefined ? ` · ${m.entries} log entries` : ""}`} />
               </div>
             ))}
           </Rows>
@@ -173,7 +176,7 @@ export default function RestorePage({ gameId }: { gameId: string }) {
         <Sheet title="Put the game back?" close={() => { if (!busy) setAsking(undefined); }}>
           <p>
             {missing ? "This rebuilds the game in the database" : "This puts the game back to"} how it was at <b>{when(asking.at)}</b>
-            {place(asking) ? ` (${place(asking)})` : ""}, right after: <b>{asking.label}</b>.
+            {place(asking) ? ` (${place(asking)})` : ""}, {asking.kind === "before" ? <b>{asking.label.charAt(0).toLowerCase() + asking.label.slice(1)}</b> : <>right after: <b>{change(asking)}</b></>}.
           </p>
           {asking.damaged ? <p role="alert"><b>This moment looks damaged:</b> it has {asking.entries} log entries, far fewer than the ones before it. Pick one from before that, unless this is the one you want.</p> : null}
           {missing ? <p>Its seats, notes and messages come back too, as they were last copied.</p>
