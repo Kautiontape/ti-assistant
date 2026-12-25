@@ -5,7 +5,6 @@
 // show what the card gives (trade goods aren't tracked).
 import { useEffect, useState } from "react";
 import { useActionCards, useActionLog, useAgendas, useAttachments, useComponents, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
-import { useGameState } from "../../context/stateDataHooks";
 import { getLogEntries, getResearchedTechs } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { hasTech } from "../../util/api/techs";
@@ -83,7 +82,6 @@ function Gains({ played, active, ctx }: { played: string; active: FactionId; ctx
   const planets = usePlanets();
   const attachments = useAttachments();
   const log = useActionLog();
-  const speaker = useGameState().speaker;
   const f = ctx.factions[active];
   const mine = applyAllPlanetAttachments(Object.values(planets).filter((p): p is Planet => !!p && p.owner === active), attachments);
   let text = "";
@@ -92,8 +90,11 @@ function Gains({ played, active, ctx }: { played: string; active: FactionId; ctx
   if (played === "Mining Initiative") { const best = [...mine].sort((a, b) => b.resources - a.resources)[0]; text = best ? `Gain ${best.resources} trade goods (${best.name}).` : "No planet to count."; }
   if (played === "Total War") text = "Scored Total War: +1 point (recorded with the component).";
   if (played === "Book of Latvinia") {
-    const e = getLogEntries<PlayComponentData>(log, "PLAY_COMPONENT").find((x) => x.data.event.name === "Book of Latvinia");
-    text = e?.data.event.prevFaction ? `${ctx.short(speaker)} is the new speaker (no 4 technology specialties).` : "Scored Book of Latvinia: +1 point (4 technology specialties).";
+    // The entry says which of the two it gave; neither: used before the app did this, or planets aren't tracked (actions/latvinia.ts).
+    const e = getLogEntries<PlayComponentData>(log, "PLAY_COMPONENT").find((x) => x.data.event.name === "Book of Latvinia")?.data.event;
+    text = e?.scored ? "Scored Book of Latvinia: +1 point (4 technology specialties)."
+      : e?.prevFaction ? `Not all 4 technology specialties, so ${ctx.short(e.factionId)} ${e.prevFaction === e.factionId ? "keeps" : "now has"} the speaker token.`
+      : "Purged Book of Latvinia. Add its point, or set the speaker in Game settings, by hand.";
   }
   return <p className={kit.sub} style={{ margin: 0 }}>{text}</p>;
 }

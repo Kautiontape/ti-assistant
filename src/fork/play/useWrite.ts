@@ -14,6 +14,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
+import { markLatvinia } from "../actions/latvinia";
 import { onTable, revealedIn, votesIn } from "../actions/onTable";
 import { SAVED_ALREADY } from "../actions/repeat";
 import { entryKey, shownSame, showsTaken } from "../actions/sameSave";
@@ -207,6 +208,7 @@ function useCheckedUpdate() {
     const sent = fetch(`/api/${gameId}/dataUpdate`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ ...data, timestamp: now, gameTime }), signal: AbortSignal.timeout(SAVE_MS) });
     try {
       databaseFns.update((stored) => {
+        markLatvinia(stored, data); // as the server is about to
         const handler = getHandler(stored, data);
         if (!handler || !handler.validate()) return stored;
         updateGameData(stored, handler.getUpdates());

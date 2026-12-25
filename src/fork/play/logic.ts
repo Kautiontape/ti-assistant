@@ -95,7 +95,8 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "MARK_PRIMARY": return ev.completed ? "finished the primary" : null;
     case "MARK_SECONDARY": return ev.state === "DONE" ? "followed the secondary" : ev.state === "SKIPPED" ? "skipped the secondary" : null;
     case "SET_SPEAKER": return "became speaker";
-    case "PLAY_COMPONENT": return `used ${ev.name}`;
+    // Only Book of Latvinia has prevFaction: the speaker before it gave the token (actions/latvinia.ts).
+    case "PLAY_COMPONENT": return `used ${ev.name}${ev.prevFaction ? ` and ${ev.prevFaction === ev.factionId ? "kept" : "took"} the speaker token` : ""}${pointSuffix(e.data, name)}`;
     case "GAIN_RELIC": return `gained ${ev.relic}${pointSuffix(e.data, name)}`;
     case "COMMIT_TO_EXPEDITION": return ev.factionId ? `committed to the ${EXPEDITION_NAMES[ev.expedition] ?? ev.expedition} expedition` : `took back the ${EXPEDITION_NAMES[ev.expedition] ?? ev.expedition} expedition`;
     case "REVEAL_AGENDA": return `Agenda revealed: ${ev.agenda}`;
