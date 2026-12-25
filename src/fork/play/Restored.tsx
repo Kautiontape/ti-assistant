@@ -14,24 +14,32 @@ import { Button, kit } from "../ui/kit";
 
 export const clock = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "an earlier moment");
 
+// The last restore whose notice this device has closed. A page can come back with an older game first (Forward, or a
+// phase change undone, which puts the older mark back too), and then the same restore looks new.
+const closedKey = (gameId: string) => `play-restored-${gameId}`;
+const closedOn = (gameId: string) => { try { return Number(localStorage.getItem(closedKey(gameId))) || 0; } catch { return 0; } };
+const rememberClosed = (gameId: string, id: number) => { try { localStorage.setItem(closedKey(gameId), String(id)); } catch { /* private mode: it may be shown again */ } };
+
 export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeSheets: () => void }) {
   const state = useGameState() as GameState & { forkRestore?: Restoring; forkRestored?: Restored };
   const id = restoreSeen(state);
-  const shown = useRef(id); // the restore this screen last showed
+  const newest = useRef(id); // the newest restore this screen has seen; the ids are times
   const [told, setTold] = useState<Restored>();
   const running = state.forkRestore?.running ? state.forkRestore : undefined;
   const [, tick] = useState(0);
   const since = useRef<{ id: number; at: number }>(undefined); // when this phone first saw the restore that runs
   useEffect(() => {
-    if (id === shown.current) return;
-    shown.current = id;
+    if (id === newest.current) return;
     closeSheets();
+    if (id <= Math.max(newest.current, closedOn(gameId))) return; // an older one, or one this device has closed
+    newest.current = id;
     closeWindows(); // a splice, an edict's list, a card's text: windows PlayApp doesn't know of
     setTold(state.forkRestored);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+  const close = () => { if (told) rememberClosed(gameId, told.id); setTold(undefined); };
   // Back closes the notice, as OK does. While a restore runs there is nothing to close, and the phone stays in the game.
-  useBackCloses(() => { if (!running) setTold(undefined); }, !!running || !!told);
+  useBackCloses(() => { if (!running) close(); }, !!running || !!told);
   useEffect(() => {
     if (!running) return;
     closeSheets();
@@ -65,7 +73,7 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
         <header><h2>The game was put back</h2></header>
         <p>{told.by} put the game back to how it was at {clock(momentAt(told.to))}. Anything entered after that is gone from the game. Check the table, then carry on.</p>
         <p className={kit.sub}>Not what the table wanted? The Table tab has “Restore an earlier moment”: {told.kind === "rebuild" ? "pick another moment from its list" : "the game from just before this is near the top of its list, marked “Before a restore”"}.</p>
-        <Button kind="primary" block onClick={() => setTold(undefined)}>OK</Button>
+        <Button kind="primary" block onClick={close}>OK</Button>
       </section>
     </div>
   );
