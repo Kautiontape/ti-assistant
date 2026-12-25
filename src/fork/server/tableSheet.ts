@@ -68,7 +68,7 @@ export async function sheetHtml(copy: SaveCopy): Promise<string> {
     const res = planets.reduce((n, p) => n + (p.resources ?? 0), 0), inf = planets.reduce((n, p) => n + (p.influence ?? 0), 0);
     const mine = relics.filter((r) => r.owner === f.id).map((r) => esc(r.name));
     const leaders = Object.values(gd.leaders ?? {}).filter((l): l is Leader => !!l && l.faction === f.id && !!l.state && l.state !== "locked").map((l) => `${esc(l.name)} (${esc(l.type.toLowerCase())}, ${esc(l.state)})`);
-    return `<div class="player"><h3>${esc(who(f.id))}${f.commandCounters !== undefined ? ` · ${esc(f.commandCounters)} command tokens noted` : ""}</h3>`
+    return `<div class="player"><h3>${esc(who(f.id))}</h3>`
       + `<p><b>Technologies (${techs.length}):</b> ${techs.join(", ") || "none"}</p>`
       + `<p><b>Planets (${planets.length}; ${res} resources, ${inf} influence):</b> ${planetText.join(", ") || "none"}</p>`
       + (mine.length ? `<p><b>Relics:</b> ${mine.join(", ")}</p>` : "")
@@ -82,6 +82,7 @@ export async function sheetHtml(copy: SaveCopy): Promise<string> {
     + `<body data-made="${made}"><h1>Twilight Imperium: table sheet for game ${esc(copy.gameId)}</h1>`
     + `<p class="sub">The game as it was saved at <b><span id="at">${made.slice(0, 16).replace("T", " ")} UTC</span></b>. Last change: ${esc(copy.label)}.</p>`
     + `<p><b>Round ${esc(state.round)}, ${esc(phase)}.</b> Speaker: <b>${esc(who(state.speaker))}</b>.${state.phase !== "END" && state.activeplayer && state.activeplayer !== "None" ? ` Up now: <b>${esc(who(state.activeplayer))}</b>.` : ""} Playing to ${esc(goal)} points.</p>`
+    + `<p><b>Seats round the table, clockwise from the speaker:</b> ${[...factions].sort((a, b) => seat(a) - seat(b)).map((f) => esc(who(f.id))).join(", ")}.</p>`
     + `<h2>Players, in order of play</h2><table><tr><th>#</th><th>Player</th><th>Points</th><th>Strategy cards</th><th>Where the points come from</th></tr>${rows}</table>`
     + `<h2>Public objectives in play</h2>${objRows ? `<table><tr><th>Stage</th><th>Objective</th><th>Scored by</th></tr>${objRows}</table>` : "<p>None revealed yet.</p>"}`
     + `<h2>Laws in play</h2>${lawRows || "<p>None.</p>"}`

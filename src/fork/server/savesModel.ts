@@ -58,16 +58,34 @@ export function batches<T>(items: T[], size: number): T[][] {
 
 // Two marks in the game document's `state`, both the fork's own. In `state` because
 // that is the one part of the game the phone's store hands to the screens untouched
-// (buildCompleteState), and upstream only ever writes single fields of it.
+// (buildCompleteState), and upstream writes single fields of it, but for one case: undoing a phase change puts
+// the whole state back as it was then, and with it the forkRestored of that time (or none).
 // - state.forkRestore, while a restore runs (and after one that was cut short, until
 //   it is run again): saves are refused, and the phones say so.
 // - state.forkRestored, from the last restore that finished: its id is what a
 //   phone's save says it has seen (`restored`, beside the action), so a screen from before it
 //   can't save onto the restored game.
-export type Restoring = { id: number; to: string; by: string; at: number; running: true; kind: "rewind" | "rebuild"; before?: string };
+export type Restoring = { id: number; to: string; by: string; at: number; running: true; kind: "rewind" | "rebuild"; before?: string; writing?: true };
 export type Restored = { id: number; to: string; by: string; at: number; kind: "rewind" | "rebuild"; before?: string };
 type Marked = { forkRestore?: Partial<Restoring>; forkRestored?: Partial<Restored> };
 type Game = Record<string, unknown> & { state?: Record<string, unknown> };
+
+// The mark a restore starts with. `writing` is set just before the log is touched (restore.ts), together
+// with `before`; a try after one that got that far has both from its first moment, since the log may be half old.
+export function restoringMark(prev: Partial<Restoring> | undefined, { id, to, by }: { id: number; to: string; by: string }): Restoring {
+  const cut = prev?.running ? prev : undefined;
+  return { id, to, by, at: id, running: true, kind: "rewind", ...(cut?.before ? { before: cut.before } : {}), ...(cut?.writing || cut?.before ? { writing: true } : {}) };
+}
+// Until then nothing in the game has changed, so the restore can simply be dropped.
+export const canCancel = (mark: Partial<Restoring> | undefined) => !!mark?.running && !mark.writing && !mark.before; // both are set in one write
+
+// What a restore's last write (the game document) finds. It is tried again when its answer didn't come, and
+// by then it may have landed: the mark is gone and the game names this restore. That is done, not failed.
+export function lastWrite(state: object | undefined, id: number, marked: boolean): "write" | "done" | "lost" {
+  const { forkRestore, forkRestored } = (state ?? {}) as Marked;
+  if (forkRestored?.id === id) return "done";
+  return !marked || forkRestore?.id === id ? "write" : "lost";
+}
 
 // A copy never says "being restored": that is about the database, not the game.
 export function stripMarks<T extends Game>(game: T): T {
@@ -94,11 +112,54 @@ export const restoreSeen = (state: object | undefined) => Number((state as Marke
 // A save that says nothing about restores (upstream's own screens) is taken, as before.
 export function restoreRefusal(game: { state?: object }, data: { restored?: unknown }): string | undefined {
   const state = game.state as Marked | undefined;
-  if (state?.forkRestore?.running) return "the game is being put back to an earlier moment. If this stays, open Restore and run it again";
+  if (state?.forkRestore?.running) return "the game is being put back to an earlier moment. If this stays, open Restore: it can be finished or cancelled there";
   const seen = data.restored;
   if (seen === undefined || seen === null) return;
   const last = state?.forkRestored;
   if (seen !== restoreSeen(state)) return `the game was put back to an earlier moment${last?.by ? ` by ${last.by}` : ""}, and this screen was from before that`;
+}
+
+// When the database deletes a document by itself (its `deleteAt`, set when the game was made). A copy
+// keeps the game's own, which has passed when an expired game is rebuilt: written back as it is, the
+// game would be gone again within a day. So what a restore writes expires no sooner than `until`.
+// `data` and `until` are in the copy's form (enc). A document without a deleteAt never expires.
+export const KEEP_MS = 30 * 24 * 60 * 60 * 1000; // as long as a new game (create-game)
+export type EncStamp = { __ts: [number, number] };
+export function expiresNoSooner<T extends Record<string, unknown>>(data: T, until: EncStamp | undefined): T {
+  const own = (data.deleteAt as EncStamp | undefined)?.__ts;
+  if (!own || !until) return data;
+  const sooner = own[0] !== until.__ts[0] ? own[0] < until.__ts[0] : own[1] < until.__ts[1];
+  return sooner ? { ...data, deleteAt: until } : data;
+}
+
+// Which moments look damaged: the log only grows, except that Undo takes entries off one by one, choosing another
+// action takes a turn's off at once, and a restore puts a shorter log back. So a moment with far fewer entries (a quarter gone) than the last good one is marked,
+// and so are the ones after it, until the entries are back or another moment is put back (`restored`: that
+// restore's id, `restoredTo`: the moment, whose own mark the game then has). `list` is newest first.
+type Counted = { name: string; entries?: number; restored?: string; restoredTo?: string };
+export function markDamaged<T extends Counted>(list: T[]): (T & { damaged?: true })[] {
+  const bad = new Set<string>();
+  let good: number | undefined; // the entries of the last good moment
+  let restored: string | undefined;
+  for (const m of [...list].reverse()) {
+    if (m.entries === undefined) continue;
+    const putBack = m.restored !== restored;
+    restored = m.restored;
+    const lost = (good ?? 0) - m.entries;
+    if (putBack ? bad.has(m.restoredTo ?? "") : lost >= 20 && lost >= (good ?? 0) / 4) bad.add(m.name);
+    else good = m.entries;
+  }
+  return list.map((m) => (bad.has(m.name) ? { ...m, damaged: true } : m));
+}
+
+// What a restore on a game that is still there may not expire sooner than: the game's own date. But a game whose
+// day has passed, or nearly, is being deleted piece by piece, and one whose date is damaged has none to go by:
+// those get 30 days like a rebuilt one, and `extend` says its private things need them too.
+export function expiryFor(live: unknown, now: number): { until: EncStamp; extend: boolean } {
+  const ts = (live as { __ts?: unknown } | undefined)?.__ts;
+  const own = Array.isArray(ts) && ts.length === 2 && ts.every(Number.isFinite) ? (live as EncStamp) : undefined;
+  if (own && own.__ts[0] * 1000 > now + 2 * 24 * 60 * 60 * 1000) return { until: own, extend: false };
+  return { until: { __ts: [Math.floor((now + KEEP_MS) / 1000), 0] }, extend: true };
 }
 
 // Which copies to delete: those older than `keepMs`, by the time in their name, except
@@ -127,6 +188,25 @@ export const restoredTimers = (timers: Record<string, unknown>, id: number) => (
 // document) carries. Such a clock doesn't count, however far ahead it is.
 export const timersFromBefore = (ours: object | undefined, theirs: object | undefined) =>
   ((ours as { restored?: unknown } | undefined)?.restored ?? 0) !== ((theirs as { restored?: unknown } | undefined)?.restored ?? 0);
+
+// One answer per key for everybody who asks while it is being made and for `ms` after. `drop` when it is out
+// of date: the next one to ask gets a new run, never one that started before. A failure isn't kept.
+export function sharedFor<T>(ms: number, run: (key: string) => Promise<T>, now: () => number = Date.now) {
+  const kept = new Map<string, { done?: number; answer: Promise<T> }>();
+  return {
+    get(key: string): Promise<T> {
+      for (const [k, e] of kept) if (e.done !== undefined && now() - e.done > ms) kept.delete(k);
+      const hit = kept.get(key);
+      if (hit) return hit.answer;
+      const e: { done?: number; answer: Promise<T> } = { answer: run(key) };
+      kept.set(key, e);
+      e.answer.then(() => { e.done = now(); }, () => { if (kept.get(key) === e) kept.delete(key); });
+      return e.answer;
+    },
+    drop: (key: string) => void kept.delete(key),
+    size: () => kept.size,
+  };
+}
 
 // One run at a time per key. A request that arrives during a run asks for one more
 // run after it and gets that run's result, so the last run always starts after the

@@ -20,6 +20,7 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
   const [told, setTold] = useState<Restored>();
   const running = state.forkRestore?.running ? state.forkRestore : undefined;
   const [, tick] = useState(0);
+  const since = useRef<{ id: number; at: number }>(undefined); // when this phone first saw the restore that runs
   useEffect(() => {
     if (id === shown.current) return;
     shown.current = id;
@@ -32,19 +33,23 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
   useEffect(() => {
     if (!running) return;
     closeSheets();
-    const t = setInterval(() => tick((n) => n + 1), 5000);
+    since.current = { id: running.id, at: Date.now() };
+    const t = setInterval(() => tick((n) => n + 1), 3000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running?.id]);
 
   if (running) {
-    const stuck = Date.now() - running.at > 60_000;
+    // A restore takes a few seconds. By this phone's own watch, since its clock and the server's can differ;
+    // by the mark's time only when that is long ago (a phone that opened the game later).
+    const seen = since.current?.id === running.id ? Date.now() - since.current.at : 0;
+    const stuck = seen > 15_000 || Date.now() - running.at > 60_000;
     return (
       <div className={kit.scrim}>
         <section className={kit.sheet} role="alertdialog" aria-modal="true" aria-label="The game is being put back">
           <header><h2>{stuck ? "A restore didn't finish" : "Putting the game back…"}</h2></header>
           <p>{running.by} is putting the game back to how it was at {clock(momentAt(running.to))}. Nothing can be saved until that is done.</p>
-          {stuck ? <p>It started at {clock(running.at)} and seems to have stopped. Open Restore and run it again: it picks up where it stopped.</p> : <p className={kit.sub}>This takes a few seconds.</p>}
+          {stuck ? <p>It started at {clock(running.at)} and seems to have stopped. Open Restore to finish it, or to cancel it if it hadn't changed anything yet.</p> : <p className={kit.sub}>This takes a few seconds.</p>}
           {stuck ? <Button kind="primary" block href={`/restore/${gameId}`}>Open Restore</Button> : null}
         </section>
       </div>
@@ -56,7 +61,7 @@ export function RestoreWatch({ gameId, closeSheets }: { gameId: string; closeShe
       <section className={kit.sheet} role="alertdialog" aria-modal="true" aria-label="The game was put back">
         <header><h2>The game was put back</h2></header>
         <p>{told.by} put the game back to how it was at {clock(momentAt(told.to))}. Anything entered after that is gone from the game. Check the table, then carry on.</p>
-        <p className={kit.sub}>Not what the table wanted? The Table tab has “Restore an earlier moment”: the game from just before this is at the top of its list.</p>
+        <p className={kit.sub}>Not what the table wanted? The Table tab has “Restore an earlier moment”: {told.kind === "rebuild" ? "pick another moment from its list" : "the game from just before this is near the top of its list, marked “Before a restore”"}.</p>
         <Button kind="primary" block onClick={() => setTold(undefined)}>OK</Button>
       </section>
     </div>

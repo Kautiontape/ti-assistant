@@ -1,4 +1,4 @@
-import { listMoments, readMoment } from "../../../../../../src/fork/server/saves";
+import { readMoment, recentMoments } from "../../../../../../src/fork/server/saves";
 import { validMoment } from "../../../../../../src/fork/server/savesModel";
 import { storageReady, validGameId } from "../../../../../../src/fork/server/storage";
 import { sheetHtml } from "../../../../../../src/fork/server/tableSheet";
@@ -16,7 +16,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ gameId: 
   try {
     const at = new URL(req.url).searchParams.get("at");
     if (at !== null && !validMoment(at)) return page(404, "There is no copy of this game from that moment.");
-    const name = at ?? (await listMoments(gameId))[0]?.name;
+    const name = at ?? (await recentMoments(gameId))[0]?.name;
     const copy = name ? await readMoment(gameId, name) : undefined;
     if (!copy) return page(404, "There is no copy of this game yet. A copy is made after every change.");
     return new Response(await sheetHtml(copy), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
