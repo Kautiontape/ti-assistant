@@ -180,7 +180,7 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   if (used) throw new ForkConflict(`${used} was already used this turn`);
   if (ex.noCombat && (await combatOpen(t, gameRef, turn))) throw new ForkConflict("a combat is already open");
   if (ex.openCombat && !(await combatOpen(t, gameRef, turn))) throw new ForkConflict("no combat is open");
-  if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(`agenda ${s.agendaNum} is on now`);
+  if (ex.agendaNum !== undefined && s.agendaNum !== ex.agendaNum) throw new ForkConflict(s.agendaNum && s.agendaNum > 2 ? "both agendas are already resolved" : `agenda ${s.agendaNum} is on now`);
   if (ex.unresolved && gameData.agendas?.[ex.unresolved]?.resolved) throw new ForkConflict(`${ex.unresolved} is already resolved`);
   if (ex.agenda !== undefined) {
     // Saved after its agenda was resolved, vetoed or taken back, it would count for the next agenda, or for none.
