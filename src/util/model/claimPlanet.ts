@@ -1,5 +1,6 @@
 import { createIntl, createIntlCache } from "react-intl";
 import { buildPlanets } from "../../data/GameData";
+import { tokenGone } from "../../fork/actions/custodians"; // ktn seam S21
 import { getCurrentTurnLogEntries } from "../api/actionLog";
 import { Optional } from "../types/types";
 import { UpdateBreakthroughStateHandler } from "./updateBreakthroughState";
@@ -49,7 +50,8 @@ export class ClaimPlanetHandler implements Handler {
 
     if (
       !this.data.event.prevOwner &&
-      this.data.event.planet === "Mecatol Rex"
+      this.data.event.planet === "Mecatol Rex" &&
+      !tokenGone(this.gameData, this.data.event) // ktn seam S21: the token is given once.
     ) {
       updates[`objectives.Custodians Token.scorers`] = [
         this.data.event.faction,
@@ -144,7 +146,8 @@ export class UnclaimPlanetHandler implements Handler {
       const action = this.getActionLogAction(entry);
       if (action === "DELETE") {
         prevOwner = (entry.data as ClaimPlanetData).event.prevOwner;
-        claimedThisTurn = true;
+        // ktn seam S21: a claim that didn't give the Custodians token doesn't take it back.
+        claimedThisTurn = (entry.data as ClaimPlanetData).event.custodians !== false;
       }
     }
 

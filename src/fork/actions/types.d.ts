@@ -44,6 +44,11 @@ interface KeepCardEvent {
 }
 interface KeepCardData { action: "KEEP_CARD"; event: KeepCardEvent }
 
+// Merged into upstream's event: a claim of Mecatol Rex from nobody that didn't give the Custodians token (custodians.ts).
+interface ClaimPlanetEvent {
+  custodians?: false;
+}
+
 // Sent by /play's undo only, never logged (src/fork/actions/agendaUndo.ts).
 interface UnresolveAgendaEvent {
   agenda: AgendaId;
