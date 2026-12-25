@@ -4,8 +4,7 @@
 //
 // /play's resolve of Miscount Disclosed therefore first repeals the elected law (NowAgenda.tsx): what came with it
 // (a point, an attachment) goes until the new vote is resolved, and that vote's own resolve puts the new result in
-// force. The repeal has to come before Miscount Disclosed's resolve, which ends the turn: a resolve that finds a
-// repeal of its agenda in its own turn is taken by upstream for the undo of that repeal, and is not logged.
+// force. The repeal comes before Miscount Disclosed's resolve, which ends the turn: that is where sentBack() looks for it.
 //
 // From the log (newest first), for the agenda phase that is on: how many laws were sent back (each is one resolve
 // more than the phase's two), and the law whose vote is still to come: the newest agenda settled was the Miscount

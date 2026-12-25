@@ -374,6 +374,7 @@ export class ResolveAgendaHandler implements Handler {
 
   getActionLogAction(entry: ActionLogEntry<GameUpdateData>): ActionLogAction {
     if (
+      this.data.event.resolvedBy === "UNDO" && // ktn seam S19: a new vote on a repealed law is logged.
       entry.data.action === "REPEAL_AGENDA" &&
       entry.data.event.agenda === this.data.event.agenda
     ) {
@@ -656,6 +657,7 @@ export class RepealAgendaHandler implements Handler {
 
   getActionLogAction(entry: ActionLogEntry<GameUpdateData>): ActionLogAction {
     if (
+      this.data.event.repealedBy === "UNDO" && // ktn seam S19: a law repealed by hand is logged, and its resolve stays.
       entry.data.action === "RESOLVE_AGENDA" &&
       entry.data.event.agenda === this.data.event.agenda
     ) {
