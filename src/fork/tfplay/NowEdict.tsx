@@ -2,7 +2,7 @@
 // The edict phase (Twilight's Fall's replacement for the agenda phase): the
 // tyrant draws 3 edicts and resolves 1; Radiant Aur may resolve 1 more; then
 // the next round starts. Upstream's screen is main/phase/edict/EdictPhase.tsx.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCurrentPhase, useCurrentTurn, useEdicts } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useTyrant } from "../../context/stateDataHooks";
@@ -17,6 +17,8 @@ import { gainedIn, TYPE_NAMES, type SpliceType, type TfType } from "./tf";
 import { useTfCards } from "./TfThings";
 
 const AUR = "Radiant Aur" as FactionId;
+// The edicts with something to record, but for Splice: that one asks before the next edict is drawn.
+const RECORDS = new Set<TFEdictId>(["Arbitrate", "Convene", "Artifice", "Legacy of Ixth"]);
 
 export default function NowEdict(ctx: Ctx) {
   const { factions, short, w, controls, setHelping } = ctx;
@@ -40,6 +42,15 @@ export default function NowEdict(ctx: Ctx) {
   const spliceBy = aurEdict ? (aurEdict === "Splice" ? AUR : undefined) : tyrantEdict === "Splice" ? tyrant : undefined;
   const spliceType = spliceBy ? getLogEntries<RevealTFCardData>(currentTurn, "REVEAL_TF_CARD")[0]?.data.event.type as Optional<SpliceType> : undefined;
   const spliceGuard = useSpliceGuard(spliceBy, undefined, ctx, { type: spliceType });
+  // What the tyrant's edict records belongs to the turn that Radiant Aur's edict ends, so its controls go, with a window
+  // open in them. A phone that was still recording is told, and the card says how to record the rest.
+  const cut = !!aurEdict && !!tyrantEdict && RECORDS.has(tyrantEdict);
+  const wasCut = useRef(cut);
+  useEffect(() => {
+    const now = cut && !wasCut.current && !w.pending; // not on the phone that is saving Radiant Aur's edict itself
+    wasCut.current = cut;
+    if (now) w.setToast((t) => (t?.tone === "error" ? t : { id: Date.now(), text: `Radiant Aur's edict was drawn on another phone, which ends the recording of ${edicts[tyrantEdict]?.name ?? tyrantEdict}. The tyrant's card says how to add what is missing.` }));
+  }, [cut]);
   const nextRound = () => w.write([Events.AdvancePhaseEvent()], "The next round has started");
 
   return (
@@ -51,7 +62,9 @@ export default function NowEdict(ctx: Ctx) {
           {tyrantEdict ? (
             <>
               <h2 className={kit.title}><Cite thing={{ kind: "tfEdict", id: tyrantEdict }}>{edicts[tyrantEdict]?.name ?? tyrantEdict}</Cite></h2>
-              {aurEdict ? <p className={kit.sub}>Resolved.</p> : (
+              {aurEdict ? (
+                <p className={kit.sub}>Resolved.{cut ? ` Radiant Aur's edict came next, so nothing more is recorded here. Something missing? Under “Race to…”, tap the player it is for: “Change … cards”${tyrantEdict === "Artifice" ? ", or “Change something” for the relic" : ""}.` : ""}</p>
+              ) : (
                 <>
                   <EdictControls edict={tyrantEdict} resolver={tyrant} ctx={ctx} />
                   <Button kind="quiet" disabled={w.pending} onClick={() => w.write([Events.HideEdictEvent(tyrantEdict, true)], `${short(tyrant)} took back ${edicts[tyrantEdict]?.name ?? tyrantEdict}`, tyrant)}>Choose a different edict</Button>
