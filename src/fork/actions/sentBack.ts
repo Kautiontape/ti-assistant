@@ -46,4 +46,4 @@ export const sendsBack = (agenda: string | undefined, phase: string) => agenda =
 
 // So there the table does it by hand, and these are the words for it: the taps that give the law its second vote.
 export const voteByHand = (agenda: string | undefined, phase: string, law: string | undefined) => agenda === MISCOUNT && phase !== "AGENDA" && law
-  ? `${law} is voted on again now, before the turn ends. The app has no second vote here, so do it by hand: on the Table tab, tap ${law}, then Repeal it. Then Take another action, Component, Executive Order, and reveal ${law}. Vote and resolve it as usual.` : undefined;
+  ? `${law} is voted on again now, before the turn ends. The app has no second vote here, so do it by hand. Read this to the end first, as this note goes when the next action starts. On the Table tab, tap ${law}, then Repeal it. Then Take another action, Component, Executive Order, and reveal ${law}. Vote and resolve it as usual.` : undefined;
