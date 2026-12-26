@@ -8,7 +8,7 @@ import { getTargets } from "../../components/VoteBlock/VoteBlock";
 import { getPlayedRiders } from "../../util/actionLog";
 import { hasTech } from "../../util/api/techs";
 import { Events } from "../../util/api/events";
-import { sendsBack, sentBack } from "../actions/sentBack";
+import { sendsBack, sentBack, voteByHand } from "../actions/sentBack";
 import { outcomeString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
 import type { Seen } from "./useWrite";
@@ -463,6 +463,7 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
   // Miscount Disclosed (also as the hidden agenda) sends the elected law back to be voted on again: it is repealed
   // first, in this turn, and its own vote comes next (sentBack.ts).
   const law = pick && sendsBack(d.covert ? hidden : agenda.id, d.state.phase) ? d.agendas[pick as AgendaId] : undefined;
+  const byHand = pick && voteByHand(d.covert ? hidden : agenda.id, d.state.phase, d.agendas[pick as AgendaId]?.name); // an Executive Order's
   // What the outcome calls for and isn't recorded yet (Incentive Program's objective, a planet, a relic): Confirm
   // says so once and a second Confirm resolves anyway. `warned` is what it was said about.
   const owed = pick && ready ? followUpOwed(d, d.covert ? hidden : agenda.id, pick, ctx) : undefined;
@@ -499,6 +500,7 @@ function ResolveSheet({ d, as, close, ctx }: { d: AgendaData; as?: FactionId; cl
       {pick && ready ? (
         <>
           <p className={kit.confirm}>{passes(d.covert ? hiddenName ?? agenda.name : agenda.name)}{payouts ? ` ${payouts}.` : ""}{law ? ` ${law.name} is voted on again next, as if it were just revealed. Until then it is out of play, with anything it gave.` : ""}</p>
+          {byHand ? <p className={kit.confirm} role="note">After Confirm: {byHand}</p> : null}
           {missing && warned === missing ? <p className={kit.confirm} role="alert">Not recorded yet: {owed}. Record it above, or tap Confirm again to resolve without it.</p> : null}
           <Button kind="primary" size="tall" block disabled={w.pending} onClick={resolve}>Confirm</Button>
         </>

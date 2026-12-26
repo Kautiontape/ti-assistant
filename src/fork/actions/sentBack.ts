@@ -43,3 +43,7 @@ export function sentBack(log: Entry[]): { count: number; owed?: AgendaId } {
 // Whether resolving this agenda sends the elected law back. Not for an Executive Order's agenda: the action phase
 // has no second vote to give it.
 export const sendsBack = (agenda: string | undefined, phase: string) => agenda === MISCOUNT && phase === "AGENDA";
+
+// So there the table does it by hand, and these are the words for it: the taps that give the law its second vote.
+export const voteByHand = (agenda: string | undefined, phase: string, law: string | undefined) => agenda === MISCOUNT && phase !== "AGENDA" && law
+  ? `${law} is voted on again now, before the turn ends. The app has no second vote here, so do it by hand: on the Table tab, tap ${law}, then Repeal it. Then Take another action, Component, Executive Order, and reveal ${law}. Vote and resolve it as usual.` : undefined;
