@@ -289,6 +289,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   const partial = useRef<Optional<{ key: string; done: number; id: string; at: number }>>(undefined);
   const saving = useRef<Optional<string>>(undefined); // the save under way
   const ids = useRef(new Set<string>()); // the actor ids of this phone's saves
+  const putBack = useRef<Optional<Parameters<typeof write>>>(undefined); // what Undo in the message saves instead (undoWith)
   const missed = useRef<Optional<string>>(undefined); // another change tapped while it ran
 
   const show = (t: Omit<Toast, "id">) => setToast({ ...t, id: Date.now() });
@@ -373,6 +374,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       }
     }
     ids.current.add(id);
+    putBack.current = undefined;
     const choice = step ? choiceOf(step) : undefined;
     const actor: Actor & { step?: number } = { seat, as: as && as !== seat ? as : undefined, id, ...(table ? { table: true } : {}), ...(choice ? { choice } : {}) };
     let ok = true;
@@ -448,10 +450,14 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
     return { entries: fresh.map((e) => log.find((l) => l.timestampMillis === e.timestampMillis && l.data.action === e.data.action) ?? e), times: fresh.map((e) => e.timestampMillis) };
   }
 
+  // A take-back leaves no line in the log, so the newest one isn't it: after such a save, Undo in its message saves these events.
+  const undoWith = (...tap: Parameters<typeof write>) => { putBack.current = tap; setToast((t) => (t?.saved ? { ...t, undo: true } : t)); };
+
   // Undo this phone's last action (from the toast), or the action a button was
   // drawn with (`shown`, from groupKey). Only if it is still the server's newest
   // action; otherwise say what the newest action is and leave it.
   async function undoNewest(shown?: string) {
+    if (!shown && putBack.current) { await write(...putBack.current); return; }
     const target = shown ?? lastId.current;
     if (viewOnly) { refuse(); return; }
     if (!target) return;
@@ -497,5 +503,5 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   // Whether this phone saved that entry (a refused save leaves none).
   const saidHere = (e: ActionLogEntry<GameUpdateData>) => ids.current.has(actorOf(e)?.id ?? "");
 
-  return { write, choose, undoNewest, pending, toast, setToast, seen, savedFor, saidHere };
+  return { write, choose, undoWith, undoNewest, pending, toast, setToast, seen, savedFor, saidHere };
 }

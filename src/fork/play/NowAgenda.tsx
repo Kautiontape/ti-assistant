@@ -180,17 +180,25 @@ export function CovertOutcomes({ d, ctx }: { d: AgendaData; ctx: Ctx }) {
   // One that another phone saved just before or after the change is still there: Confirm stays for it.
   const fits = pick && d.agenda ? getTargets({ ...d.agenda, elect: pick }, ctx.factions, d.strategyCards, d.planets, d.agendas, d.objectives, d.options, d.intl).map((t) => t.id as string) : [];
   const off = pick ? getPlayedRiders(d.currentTurn).filter((r) => r.faction && r.outcome && !fits.includes(r.outcome)) : [];
+  const change = pick !== d.outcomes;
   const offNames = off.map((r) => `${short(r.faction)}'s ${riderString(r.rider, d.intl)} on ${outcomeLabel(d, ctx, r.outcome)}`).join(", ");
+  // That Confirm sends only the removal: the outcomes sent again would undo a "Start voting" from another phone, with the votes since.
+  const takeOff = async () => {
+    const { log, ...seen } = w.seen(), events = off.map((r) => Events.PlayRiderEvent(r.rider, r.faction, r.outcome));
+    if (!(await w.choose("covert-outcomes", off.map((r) => Events.UnplayRiderEvent(r.rider)), `Taken off, play it again if it still applies: ${offNames}`, d.speaker))) return;
+    // Undo plays it as it was, and is refused if it was played again since: it says this phone showed it off.
+    w.undoWith(events, `Put back: ${offNames}`, d.speaker, { ...seen, log: log.filter((e) => e.data.action !== "PLAY_RIDER") });
+  };
   return (
     <section className={kit.card} aria-label="Covert Legislation">
       <p className={kit.eyebrow}><span>Covert Legislation</span></p>
       <p className={kit.sub}>{helpSpeaker ? `${short(d.speaker)} draws the next agenda without showing anyone, then reads out its outcomes.` : "Draw the next agenda without showing anyone, then read out its outcomes."} Everyone votes on those. The hidden agenda is shown when this one resolves.</p>
       <Choices label="The hidden agenda's outcomes" value={pick} onChange={setPick} options={types.map((t) => ({ value: t, label: name(t) }))} />
-      {pick && (pick !== d.outcomes || off.length) ? (
+      {pick && (change || off.length) ? (
         <>
-          <p className={kit.confirm}>The hidden agenda is {pick === "For/Against" ? "voted for or against" : `an election: ${name(pick).toLowerCase()}`}?{offNames ? ` A prediction it has no outcome for is taken off, and Undo won't bring it back: ${offNames}.` : ""}</p>
+          <p className={kit.confirm}>{!change ? `The hidden agenda has no outcome for this prediction. Take it off: ${offNames}?` : <>The hidden agenda is {pick === "For/Against" ? "voted for or against" : `an election: ${name(pick).toLowerCase()}`}?{offNames ? ` A prediction it has no outcome for is taken off, and Undo won't bring it back: ${offNames}.` : ""}</>}</p>
           <Button kind="primary" block forOther={helpSpeaker} disabled={w.pending}
-            onClick={() => w.choose("covert-outcomes", [Events.SelectEligibleOutcomesEvent(pick), ...off.map((r) => Events.UnplayRiderEvent(r.rider))], `Covert Legislation's outcomes: ${name(pick)}${offNames ? `; taken off, play it again if it still applies: ${offNames}` : ""}`, d.speaker)}>Confirm</Button>
+            onClick={() => !change ? takeOff() : w.choose("covert-outcomes", [Events.SelectEligibleOutcomesEvent(pick), ...off.map((r) => Events.UnplayRiderEvent(r.rider))], `Covert Legislation's outcomes: ${name(pick)}${offNames ? `; taken off, play it again if it still applies: ${offNames}` : ""}`, d.speaker)}>Confirm</Button>
         </>
       ) : null}
     </section>
