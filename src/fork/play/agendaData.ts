@@ -76,6 +76,8 @@ export function outcomeLabel(d: AgendaData, ctx: Ctx, target: Optional<string>) 
   if (!target) return "";
   if (ctx.isFaction(target)) return ctx.short(target);
   if (target === "Abstain") return "Abstain";
+  // A rider left from another kind of outcome (Covert Legislation's changed): upstream would say "Loading Faction...".
+  if (d.ballot?.elect === "Player") return target;
   const factions = ctx.factions;
   return translateOutcome(target, d.ballot?.elect, d.planets, factions, d.objectives, d.agendas, d.strategyCards, d.intl) ?? target;
 }
