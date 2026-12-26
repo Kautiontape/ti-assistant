@@ -9,7 +9,7 @@ import { getPlayedRiders } from "../../util/actionLog";
 import { hasTech } from "../../util/api/techs";
 import { Events } from "../../util/api/events";
 import { sendsBack, sentBack, voteByHand } from "../actions/sentBack";
-import { outcomeString } from "../../util/strings";
+import { outcomeString, riderString } from "../../util/strings";
 import { Optional } from "../../util/types/types";
 import type { Seen } from "./useWrite";
 import { bonusOffered, fmtDuration, hackedElection, riderPayoutText, ridersPaid, VOTE_BONUSES, votingOrder } from "./logic";
@@ -171,11 +171,15 @@ export function CovertOutcomes({ d, ctx }: { d: AgendaData; ctx: Ctx }) {
   const { w, short, seat } = ctx;
   const types = [...new Set(Object.values(d.agendas).filter((a): a is Agenda => !!a && !a.target && a.elect !== "???").map((a) => a.elect))];
   const [pick, setPick] = useState<Optional<OutcomeType>>(d.outcomes);
-  // Another phone's answer replaces a pick not confirmed here: confirming it would overwrite theirs and drop the riders played since.
+  // Another phone's answer replaces a pick not confirmed here: confirming it would overwrite theirs and take off the riders it rules out.
   const [seen, setSeen] = useState(d.outcomes);
   if (seen !== d.outcomes && !w.pending) { setSeen(d.outcomes); setPick(d.outcomes); }
   const helpSpeaker = d.speaker !== seat;
   const name = (t: OutcomeType) => (t === "For/Against" ? "For or against" : outcomeString(t, d.intl));
+  // The cards recorded before a change stay (seam S24), but for a rider on an outcome the new kind doesn't have: this tap takes it off and says so.
+  const fits = pick && d.agenda ? getTargets({ ...d.agenda, elect: pick }, ctx.factions, d.strategyCards, d.planets, d.agendas, d.objectives, d.options, d.intl).map((t) => t.id as string) : [];
+  const off = pick ? getPlayedRiders(d.currentTurn).filter((r) => r.faction && r.outcome && !fits.includes(r.outcome)) : [];
+  const offNames = off.map((r) => `${short(r.faction)}'s ${riderString(r.rider, d.intl)} on ${outcomeLabel(d, ctx, r.outcome)}`).join(", ");
   return (
     <section className={kit.card} aria-label="Covert Legislation">
       <p className={kit.eyebrow}><span>Covert Legislation</span></p>
@@ -183,9 +187,9 @@ export function CovertOutcomes({ d, ctx }: { d: AgendaData; ctx: Ctx }) {
       <Choices label="The hidden agenda's outcomes" value={pick} onChange={setPick} options={types.map((t) => ({ value: t, label: name(t) }))} />
       {pick && pick !== d.outcomes ? (
         <>
-          <p className={kit.confirm}>The hidden agenda is {pick === "For/Against" ? "voted for or against" : `an election: ${name(pick).toLowerCase()}`}?</p>
+          <p className={kit.confirm}>The hidden agenda is {pick === "For/Against" ? "voted for or against" : `an election: ${name(pick).toLowerCase()}`}?{offNames ? ` A prediction it has no outcome for is taken off: ${offNames}.` : ""}</p>
           <Button kind="primary" block forOther={helpSpeaker} disabled={w.pending}
-            onClick={() => w.choose("covert-outcomes", [Events.SelectEligibleOutcomesEvent(pick)], `Covert Legislation's outcomes: ${name(pick)}`, d.speaker)}>Confirm</Button>
+            onClick={() => w.choose("covert-outcomes", [Events.SelectEligibleOutcomesEvent(pick), ...off.map((r) => Events.UnplayRiderEvent(r.rider))], `Covert Legislation's outcomes: ${name(pick)}${offNames ? `; taken off, play it again if it still applies: ${offNames}` : ""}`, d.speaker)}>Confirm</Button>
         </>
       ) : null}
     </section>
