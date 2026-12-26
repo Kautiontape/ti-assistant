@@ -130,7 +130,7 @@ export function ComponentControls({ active, ctx }: { active: FactionId; ctx: Ctx
       {info?.description ? <p className={kit.sub} style={{ whiteSpace: "pre-line", margin: 0 }}>{info.description}</p> : null}
       {id === "Ssruu" ? <SsruuAgent active={active} copied={copied} ctx={ctx} /> : null}
       {effective && RESEARCH.has(effective) && ctx.tracks("TECHS") ? <>
-        <Button block disabled={w.pending} onClick={() => open({ kind: "research", faction: active })}>Record the technology</Button>
+        <Button block disabled={w.pending} onClick={() => open({ kind: "research", faction: active, step: "component-tech" })}>Record the technology</Button>
         <ResearchAgreements ctx={ctx} />
       </> : null}
       {effective && RELIC.has(effective) && ctx.tracks("RELICS") ? <Button block disabled={w.pending} onClick={() => open({ kind: "relic", faction: active })}>Record the relic</Button> : null}

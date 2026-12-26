@@ -312,7 +312,8 @@ export function SetupChoiceSheet({ faction: id, close, ctx }: { faction: Faction
             <Rows label="Can choose">
               {c.choices.map((t) => (
                 <RowAction key={t.id} verb="Choose" disabled={w.pending} title={t.name} detail={TECH_TYPE[t.type] ?? t.type}
-                  onClick={() => w.write([Events.ChooseStartingTechEvent(id, t.id)], `${short(id)} chose ${t.name}`, id)} />
+                  onClick={() => (c.one ? w.choose(["starting-tech", id], [Events.ChooseStartingTechEvent(id, t.id)], `${short(id)} chose ${t.name}`, id)
+                    : w.write([Events.ChooseStartingTechEvent(id, t.id)], `${short(id)} chose ${t.name}`, id))} />
               ))}
             </Rows>
           ) : c.chosen.length ? <p className={kit.sub}>All chosen. Take one back to change it.</p>

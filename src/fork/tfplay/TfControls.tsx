@@ -132,7 +132,7 @@ function AeternaPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   const mecatol = planets["Mecatol Rex"]?.owner === active;
   return (
     <div style={{ display: "grid", gap: 8 }}>
-      <Button kind={scored.length || gotParadigm.length ? "secondary" : "primary"} block onClick={() => open({ kind: "score", faction: active, which: "public", anyPhase: true })}
+      <Button kind={scored.length || gotParadigm.length ? "secondary" : "primary"} block onClick={() => open({ kind: "score", faction: active, which: "public", anyPhase: true, step: "aeterna" })}
         detail={scored.length ? "Change it" : "If they meet its requirements"}>{scored.length ? `Scored ${scored.map((id) => objectives[id]?.name ?? id).join(", ")}` : "Score a public objective"}</Button>
       {!scored.length ? (
         <Button block onClick={() => setParadigm(true)} detail={gotParadigm.length ? undefined : "If they can't score one"}>

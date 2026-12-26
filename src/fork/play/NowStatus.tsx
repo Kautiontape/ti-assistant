@@ -21,6 +21,7 @@ import { StatusAbilities } from "./StatusAbilities";
 import { TurnClock } from "./turnClock";
 import { HelpBack, type Ctx, type Sheet } from "./ui";
 import { Button, Chip, Choices, cx, kit, More, pcolor, RowAction, RowLink, Rows, Sheet as KitSheet, Tag } from "../ui/kit";
+import type { StepRef } from "../actions/steps";
 import { TfStatusFinish } from "../tfplay/TfTable";
 
 // Scoring goes in initiative order: by strategy card, then anyone without one.
@@ -184,7 +185,7 @@ function ThroneRow({ giver, ctx }: { giver: FactionId; ctx: Ctx }) {
 // ---------- sheets ----------
 
 export function StatusSheet({ sheet, close, ctx }: { sheet: Extract<Sheet, { kind: "score" | "give" | "reveal" }>; close: () => void; ctx: Ctx }) {
-  if (sheet.kind === "score") return <ScoreSheet faction={sheet.faction} which={sheet.which} anyPhase={sheet.anyPhase} phase={sheet.phase} tactical={sheet.tactical} exclude={sheet.exclude} close={close} ctx={ctx} />;
+  if (sheet.kind === "score") return <ScoreSheet faction={sheet.faction} which={sheet.which} anyPhase={sheet.anyPhase} phase={sheet.phase} tactical={sheet.tactical} exclude={sheet.exclude} step={sheet.step} close={close} ctx={ctx} />;
   if (sheet.kind === "give") return <GiveSheet giver={sheet.giver} close={close} ctx={ctx} />;
   return <RevealSheet as={sheet.as} close={close} ctx={ctx} />;
 }
@@ -195,7 +196,7 @@ function Search({ q, setQ, placeholder }: { q: string; setQ: (q: string) => void
 
 const matches = (o: Objective, q: string) => !q || o.name.toLowerCase().includes(q.toLowerCase());
 
-export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactical, exclude, close, ctx }: { faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; tactical?: boolean; exclude?: string[]; close: () => void; ctx: Ctx }) {
+export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactical, exclude, step, close, ctx }: { faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; tactical?: boolean; exclude?: string[]; step?: StepRef; close: () => void; ctx: Ctx }) {
   const { short, w } = ctx;
   const objectives = useObjectives();
   const currentTurn = useCurrentTurn();
@@ -210,7 +211,8 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactica
   const missing = which === "public" ? missingHomePlanets(planets, faction, !!home && !!systems[home]?.purged) : [];
   const full = secretsWarning(objectives, useRelics(), faction, short(faction));
   const score = async (o: Objective) => {
-    if (await w.write([Events.ScoreObjectiveEvent(faction, o.id)], `${short(faction)} scored ${o.name}`, faction)) close();
+    const events = [Events.ScoreObjectiveEvent(faction, o.id)], label = `${short(faction)} scored ${o.name}`;
+    if (await (step ? w.choose(step, events, label, faction) : w.write(events, label, faction))) close();
   };
   const takeBack = async (id: ObjectiveId) => {
     const o = objectives[id];

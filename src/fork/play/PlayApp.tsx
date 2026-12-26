@@ -646,7 +646,7 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
     case "objectives":
       return <ObjectivesSheet close={close} ctx={ctx} />;
     case "research":
-      return <ResearchSheet faction={sheet.faction} follow={sheet.follow} close={close} ctx={ctx} />;
+      return <ResearchSheet faction={sheet.faction} follow={sheet.follow} step={sheet.step} close={close} ctx={ctx} />;
     case "combat":
       return <StartCombatSheet attacker={sheet.attacker} close={close} ctx={ctx} />;
     case "endCombat":

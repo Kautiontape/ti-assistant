@@ -23,7 +23,7 @@ export const STEPS = {
   "repeal-law": { name: "Repeal Law", kinds: ["REPEAL_AGENDA"] },
   "component-planet": { name: "the card's planet", kinds: ["UPDATE_PLANET_STATE", "ADD_ATTACHMENT"] }, // Stellar Converter, Conventions of War Abandoned, Nano-Forge, Terraform
   "share-knowledge": { name: "Share Knowledge", kinds: ["ADD_TECH"] },
-  "component-tech": { name: "the card's technology", kinds: ["ADD_TECH"] }, // Plagiarize, UNIT.DSGN.FLAYESH
+  "component-tech": { name: "the card's technology", kinds: ["ADD_TECH"] }, // Plagiarize, UNIT.DSGN.FLAYESH, Focused Research, Enigmatic Device
   "divert-return": { name: "Divert Funding", kinds: ["REMOVE_TECH"] },
   "vaults-purge": { name: "Vaults of the Heir", kinds: ["PURGE_TECH"] },
   "ta-zern": { name: "Ta Zern", kinds: ["PURGE_TECH"] },
@@ -39,6 +39,8 @@ export const STEPS = {
   "radical-return": { name: "Radical Advancement", kinds: ["REMOVE_TECH"] }, // key: the player
   "radical-gain": { name: "Radical Advancement", kinds: ["ADD_TECH"] }, // key: the player
   "research-agreement": { name: "Research Agreement", kinds: ["ADD_TECH"] }, // key: the technology
+  "imperial": { name: "Imperial", kinds: ["SCORE_OBJECTIVE"] },
+  "aeterna": { name: "Aeterna", kinds: ["SCORE_OBJECTIVE"] },
   "politics-speaker": { name: "the new speaker", kinds: ["SET_SPEAKER"] },
   "naalu-token": { name: "Naalu's 0 token", kinds: ["GIFT_OF_PRESCIENCE"] },
   "baal": { name: "Adjudicator Ba'al", kinds: ["PLAY_ADJUDICATOR_BAAL"] },
@@ -55,6 +57,7 @@ export const STEPS = {
   "dictate-policy": { name: "Dictate Policy", kinds: ["SCORE_OBJECTIVE"] }, // only while it is a secret
   "covert-outcomes": { name: "Covert Legislation's outcomes", kinds: ["SELECT_ELIGIBLE_OUTCOMES"] },
   "keleres-home": { name: "Keleres's home system", kinds: ["CHOOSE_SUB_FACTION"] },
+  "starting-tech": { name: "the starting technology", kinds: ["CHOOSE_STARTING_TECH"] }, // key: the player; only a faction that chooses one
   "tf-speaker": { name: "the new speaker", kinds: ["SET_SPEAKER"] },
   "tf-tyrant": { name: "the tyrant", kinds: ["SET_TYRANT"] },
   "genophage": { name: "Genophage", kinds: ["LOSE_TF_CARD"] },
@@ -103,6 +106,7 @@ export function chosenAlready(e: Entry): string {
       case "UPDATE_PLANET_STATE": return `${ev.planet} was already chosen`;
       case "ADD_ATTACHMENT": return `${ev.attachment} is already on ${ev.planet}`;
       case "ADD_TECH": return `${ev.faction} already gained ${ev.tech}`;
+      case "CHOOSE_STARTING_TECH": return `${ev.faction} already chose ${ev.tech}`;
       case "REMOVE_TECH": return `${ev.faction} already returned ${ev.tech}`;
       case "PURGE_TECH": return `${ev.techId} was already purged`;
       case "SELECT_FACTION": return `${ev.faction} was already chosen`;

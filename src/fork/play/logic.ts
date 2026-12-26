@@ -410,7 +410,7 @@ const byTechOrder = (a: Tech, b: Tech) => TECH_ORDER.indexOf(a.type) - TECH_ORDE
 export function startingTechChoices(faction: Faction, techs: Partial<Record<TechId, Tech>>, options: Options) {
   const startswith = faction.startswith ?? { units: {} };
   const chosen = (startswith.techs ?? []).map((id) => techs[id]).filter((t): t is Tech => !!t).sort(byTechOrder);
-  if (!startswith.choice) return { chosen, choices: [] as Tech[], left: 0 };
+  if (!startswith.choice) return { chosen, choices: [] as Tech[], left: 0, one: false };
   let ids = startswith.choice.options ?? [];
   if (faction.id === "Deepwrought Scholarate") {
     const prereqs = getFactionPreReqs(faction, techs, options, [], {});
@@ -422,7 +422,7 @@ export function startingTechChoices(faction: Faction, techs: Partial<Record<Tech
     .filter((t) => !t.faction || t.faction === faction.id)
     .sort(byTechOrder);
   const required = faction.id === "Deepwrought Scholarate" ? 2 : startswith.choice.select;
-  return { chosen, choices, left: Math.min(Math.max(0, required - chosen.length), choices.length) };
+  return { chosen, choices, left: Math.min(Math.max(0, required - chosen.length), choices.length), one: required === 1 };
 }
 
 // ---------- setup: Rapid Mobilization (Thunder's Edge event) ----------

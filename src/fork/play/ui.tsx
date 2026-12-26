@@ -6,6 +6,7 @@ import { useObjectives } from "../../context/objectiveDataHooks";
 import { pointsBySource } from "./logic";
 import { ActionLog, Optional } from "../../util/types/types";
 import { Button, kit, Sheet as KitSheet } from "../ui/kit";
+import type { StepRef } from "../actions/steps";
 import type { useWrite } from "./useWrite";
 import type { AgendaCardKind } from "./AgendaCards";
 import type { StatusAbility } from "./StatusAbilities";
@@ -52,10 +53,11 @@ export type Sheet =
   | { kind: "card"; card: StrategyCardId; pickFor?: FactionId }
   // tactical: a tactical action's secrets, without Become a Martyr and Prove Endurance (upstream's ActionPhase.tsx).
   // exclude: objective ids the sheet leaves out (Dannel's combat secrets, componentRules.ts).
-  | { kind: "score"; faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; tactical?: boolean; exclude?: string[] }
+  // step: the card that opened the sheet gives one choice (steps.ts).
+  | { kind: "score"; faction: FactionId; which: "public" | "secret"; anyPhase?: boolean; phase?: string; tactical?: boolean; exclude?: string[]; step?: StepRef }
   | { kind: "points" }
   | { kind: "expedition"; faction: FactionId }
-  | { kind: "research"; faction: FactionId; follow?: boolean }
+  | { kind: "research"; faction: FactionId; follow?: boolean; step?: StepRef }
   | { kind: "component"; faction: FactionId }
   // planet: the relic comes from first taking that planet (upstream ties it with GainRelicEvent's planet).
   | { kind: "relic"; faction: FactionId; planet?: PlanetId; fix?: boolean }

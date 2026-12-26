@@ -14,6 +14,7 @@ import { hasTech } from "../../util/api/techs";
 import { applyAllPlanetAttachments } from "../../util/planets";
 import { canResearchTech, getFactionPreReqs, sortTechsByPreReqAndExpansion } from "../../util/techs";
 import { ActionLog, Optional } from "../../util/types/types";
+import type { StepRef } from "../actions/steps";
 import { scoredThisPhase } from "./logic";
 import styles from "./play.module.scss";
 import type { Ctx } from "./ui";
@@ -175,7 +176,7 @@ function ImperialPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   return (
     <div style={{ display: "grid", gap: 8 }}>
       {ctx.tracks("OBJECTIVES") ? (
-        <Button kind={scored.length ? "secondary" : "primary"} block disabled={w.pending} onClick={() => open({ kind: "score", faction: active, which: "public", anyPhase: true })}
+        <Button kind={scored.length ? "secondary" : "primary"} block disabled={w.pending} onClick={() => open({ kind: "score", faction: active, which: "public", anyPhase: true, step: "imperial" })}
           detail={scored.length ? "Change it" : "If they meet its requirements"}>
           {scored.length ? `Scored ${scored.map((id) => objectives[id]?.name ?? id).join(", ")}` : "Score a public objective"}
         </Button>
@@ -282,7 +283,7 @@ export function ResearchList({ faction: factionId, research, ctx }: { faction: F
   );
 }
 
-export function ResearchSheet({ faction: factionId, follow, close, ctx }: { faction: FactionId; follow?: boolean; close: () => void; ctx: Ctx }) {
+export function ResearchSheet({ faction: factionId, follow, step, close, ctx }: { faction: FactionId; follow?: boolean; step?: StepRef; close: () => void; ctx: Ctx }) {
   const { short, w } = ctx;
   // A follow says whose turn and card it answers as the sheet showed them when it opened, so a sheet
   // left open across End turn can't follow the next player's card (src/fork/server/guard.ts).
@@ -296,7 +297,7 @@ export function ResearchSheet({ faction: factionId, follow, close, ctx }: { fact
     const events: GameUpdateData[] = [Events.AddTechEvent(factionId, tech.id)];
     if (follow && !followed) events.unshift(Events.MarkSecondaryEvent(factionId, "DONE"));
     const label = follow && !followed ? `${short(factionId)} followed Technology and researched ${tech.name}` : `${short(factionId)} researched ${tech.name}`;
-    if (await w.write(events, label, factionId, follow ? opened : undefined)) close();
+    if (await (step ? w.choose(step, events, label, factionId) : w.write(events, label, factionId, follow ? opened : undefined))) close();
   };
   return (
     <KitSheet title={follow ? `${short(factionId)} follows Technology` : `${short(factionId)} researches`} close={close}>
