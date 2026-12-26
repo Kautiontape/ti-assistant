@@ -132,7 +132,7 @@ function ResearchAgreement({ id, holder, candidates, tech, ctx }: { id: TechId; 
         options={candidates.map((f) => ({ value: f as string, name: short(f), label: <Chip faction={f} factions={factions} short={short} small player={false} /> }))} />
       {pick ? (
         <Button kind="primary" block disabled={w.pending}
-          onClick={() => w.write([Events.AddTechEvent(pick, id, undefined, true)], `${short(pick)} gained ${name} (Research Agreement)`, pick)}>
+          onClick={() => w.choose(["research-agreement", id], [Events.AddTechEvent(pick, id, undefined, true)], `${short(pick)} gained ${name} (Research Agreement)`, pick)}>
           {short(pick)} gains {name}
         </Button>
       ) : null}
@@ -156,7 +156,7 @@ function PoliticsPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
       <Choices label={chosen ? `New speaker: ${short(chosen)}` : "Who is the new speaker?"} value={pick} onChange={(v) => setPick(v as FactionId)}
         options={order.map((id) => ({ value: id as string, disabled: id === before, note: id === before ? "speaker" : undefined, label: <Chip faction={id} factions={factions} short={short} small player={false} /> }))} />
       {pick && pick !== chosen ? (
-        <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetSpeakerEvent(pick)], `${short(pick)} is the new speaker`, active)}>
+        <Button kind="primary" block disabled={w.pending} onClick={() => w.choose("politics-speaker", [Events.SetSpeakerEvent(pick)], `${short(pick)} is the new speaker`, active)}>
           Make {short(pick)} the speaker
         </Button>
       ) : null}

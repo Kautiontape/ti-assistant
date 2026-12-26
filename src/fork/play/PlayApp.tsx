@@ -46,6 +46,7 @@ import { seatHeaders, useSeatKey, useSeatMap } from "../notes/seatClient";
 import { TechTreeSheet } from "./TechTreeSheet";
 import { FrontierSheet } from "./Frontier";
 import { OfflineBanner } from "./Offline";
+import { RestoreWatch } from "./Restored";
 import { ClockCard, PausedBanner, useUpstreamTimers } from "./Clock";
 import { ResearchSheet } from "./NowCards";
 import { ComponentSheet, RelicSheet } from "./NowComponent";
@@ -214,7 +215,7 @@ export default function PlayApp() {
   // The turn's own controls: what they open and save belongs to the turn on screen. A system's sheet
   // (attachments) is about the board, so it stays.
   const inTurn = (turn: TurnShown): Ctx => ({ ...ctx, open: (s) => setOpened({ sheet: s, phase: phaseKey, turn: s.kind === "system" ? undefined : turn }),
-    w: { ...w, write: (events, label, as, seen) => w.write(events, label, as, seen, true) } });
+    w: { ...w, write: (events, label, as, seen) => w.write(events, label, as, seen, true), choose: (step, events, label, as, seen) => w.choose(step, events, label, as, seen, true) } });
   const turnCtx = inTurn(turnShown(state, log));
   const sheetCtx = opened?.turn ? inTurn(opened.turn) : ctx;
   const docked = !!sheet && dockInfo && INFO_SHEETS.has(sheet.kind);
@@ -291,6 +292,7 @@ export default function PlayApp() {
 
       {/* A sheet closes when its save is answered: by then the player may have opened another one, which stays. */}
       {sheet ? <Sheets sheet={sheet} close={() => setOpened((o) => (o?.sheet === sheet ? undefined : o))} {...sheetCtx} setSeat={setSeat} prefs={prefs} setPrefs={setPrefs} wide={wide} /> : null}
+      <RestoreWatch gameId={gameId} closeSheets={() => setOpened(undefined)} />
     </PlayPopouts>
     </div>
     </DockContext.Provider>
@@ -458,6 +460,7 @@ function TableTab(ctx: Ctx) {
         <RowLink onClick={() => open({ kind: "results" })} title="How the game went" detail="Points and technology by round, the map by round, time per player" />
         <RowLink href={`/api/${ctx.gameId}/download`} download={`ti-game-${ctx.gameId}.json`} title="Download the game" detail="The setup, timers and full log as a JSON file" />
         {state.phase === "END" ? <ExportRow gameId={ctx.gameId} /> : null}
+        <RowLink href={`/restore/${ctx.gameId}`} external title="Restore an earlier moment" detail="Put the game back to how it was after any change, or get the table sheet to carry on on paper" />
       </Rows>
     </section>
   );
@@ -659,7 +662,7 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
     case "component":
       return <ComponentSheet faction={sheet.faction} close={close} ctx={ctx} />;
     case "relic":
-      return <RelicSheet faction={sheet.faction} planet={sheet.planet} close={close} ctx={ctx} />;
+      return <RelicSheet faction={sheet.faction} planet={sheet.planet} fix={sheet.fix} close={close} ctx={ctx} />;
     case "agenda":
     case "vote":
     case "resolve":
@@ -710,7 +713,7 @@ function Sheets({ sheet, close, setSeat, prefs, setPrefs, wide, ...ctx }: Ctx & 
         if (!(await w.write([Events.ClaimPlanetEvent(sheet.faction, p.id)], `${short(sheet.faction)} took control of ${p.name}${p.owner ? ` from ${short(p.owner)}` : ""}`, sheet.faction))) return;
         // First to take a relic planet (Cocytus, Lethe, Phlegethon, Styx) gains a relic, as upstream's ClaimPlanetsSection.
         const relicPlanet = !p.owner && (p.attributes ?? []).includes("relic");
-        if (relicPlanet && ctx.tracks("RELICS") && Object.values(relics).some((r) => r && !r.owner)) ctx.open({ kind: "relic", faction: sheet.faction, planet: p.id });
+        if (relicPlanet && ctx.tracks("RELICS") && Object.values(relics).some((r) => r && !r.owner)) ctx.open({ kind: "relic", faction: sheet.faction, planet: p.id, fix: sheet.free });
         else close();
       };
       return (

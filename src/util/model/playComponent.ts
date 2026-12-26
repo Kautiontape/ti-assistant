@@ -1,4 +1,5 @@
 import { createIntl, createIntlCache } from "react-intl";
+import { latviniaGives, latviniaTakesBack } from "../../fork/actions/latvinia"; // ktn seam S23
 import {
   buildActionCards,
   buildAttachments,
@@ -67,6 +68,7 @@ export class PlayComponentHandler implements Handler {
             updates[`relics.${this.data.event.name}.state`] = "exhausted";
             break;
         }
+        Object.assign(updates, latviniaGives(this.gameData, this.data.event)); // ktn seam S23
         return updates;
       }
       return updates;
@@ -413,6 +415,7 @@ export class UnplayComponentHandler implements Handler {
       const relic = relics[this.data.event.name as RelicId];
       if (relic) {
         updates[`relics.${this.data.event.name}.state`] = "DELETE";
+        Object.assign(updates, latviniaTakesBack(this.gameData, this.data.event)); // ktn seam S23
         return updates;
       }
       return updates;

@@ -3,11 +3,12 @@
 // tracked; the rest of the phase happens on the board. Rules follow upstream's
 // main/phase/status/StatusPhase.tsx (see logic.ts).
 import { useState } from "react";
-import { useCurrentTurn, useOptions, usePlanets, useRelics, useStrategyCards } from "../../context/dataHooks";
+import { useAllPlanets, useCurrentTurn, useOptions, useRelics, useStrategyCards, useSystems } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useAgendaUnlocked, useRound, useSpeaker } from "../../context/stateDataHooks";
 import { Events } from "../../util/api/events";
+import { getFactionSystemId } from "../../util/map";
 import { sortStrategyCards } from "../../util/strategyCards";
 import { Optional } from "../../util/types/types";
 import {
@@ -198,14 +199,15 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactica
   const { short, w } = ctx;
   const objectives = useObjectives();
   const currentTurn = useCurrentTurn();
-  const planets = usePlanets();
+  const planets = useAllPlanets(), systems = useSystems();
   const [q, setQ] = useState("");
   const now = scoredThisPhase(currentTurn, objectives, faction);
   const done = which === "public" ? now.publics : now.secrets;
   const list = (which === "public" ? scorablePublics(objectives, faction, anyPhase) : scorableSecrets(objectives, phase))
     .filter((o) => matches(o, q) && !(tactical && (o.id === "Become a Martyr" || o.id === "Prove Endurance")) && !exclude?.includes(o.id))
     .sort((a, b) => a.points - b.points || a.name.localeCompare(b.name));
-  const missing = which === "public" ? missingHomePlanets(planets, faction) : [];
+  const home = ctx.factions[faction] && getFactionSystemId(ctx.factions[faction]!);
+  const missing = which === "public" ? missingHomePlanets(planets, faction, !!home && !!systems[home]?.purged) : [];
   const full = secretsWarning(objectives, useRelics(), faction, short(faction));
   const score = async (o: Objective) => {
     if (await w.write([Events.ScoreObjectiveEvent(faction, o.id)], `${short(faction)} scored ${o.name}`, faction)) close();
@@ -313,6 +315,7 @@ function RevealSheet({ as, close, ctx }: { as?: FactionId; close: () => void; ct
   const objectives = useObjectives();
   const round = useRound();
   const [q, setQ] = useState("");
+  const [opened] = useState(w.seen); // this list hides what another phone reveals meanwhile, so a reveal says what it showed when it opened
   const stage = revealStage(round) === "STAGE ONE" ? "Stage I" : "Stage II";
   const list = revealableObjectives(objectives, round).filter((o) => matches(o, q)).sort((a, b) => a.name.localeCompare(b.name));
   return (
@@ -323,7 +326,7 @@ function RevealSheet({ as, close, ctx }: { as?: FactionId; close: () => void; ct
         {list.map((o) => (
           <RowAction key={o.id} verb="Reveal" disabled={w.pending} title={o.name} detail={o.description} end={<span className={kit.num}>{o.points} pt</span>}
             onClick={async () => {
-              if (await w.write([Events.RevealObjectiveEvent(o.id)], `${stage} objective revealed: ${o.name}`, as)) close();
+              if (await w.write([Events.RevealObjectiveEvent(o.id)], `${stage} objective revealed: ${o.name}`, as, opened)) close();
             }} />
         ))}
       </Rows>

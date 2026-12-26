@@ -63,13 +63,24 @@ export async function seatFromRequest(gameId: string, req: Request): Promise<str
   return (await seatsForRequest(gameId, req)).faction;
 }
 
+// The game's seats, if this request's key still opens the one stored under `kept`; read inside the
+// caller's transaction. Whatever a phone writes to a seat (a note, a message) is checked with this next
+// to the write: seatsForRequest answers before it, and the owner may give the seat up in between.
+export async function stillHolds(tx: FirebaseFirestore.Transaction, gameId: string, kept: string, req: Request): Promise<Record<string, SeatRecord> | undefined> {
+  const seats = seatsOf((await tx.get(await privateRef(gameId))).data()), key = req.headers.get("x-seat-key");
+  return key && seats[kept] && hasKey(seats[kept], key) ? seats : undefined;
+}
+
 export type ReleaseResult = { ok: true } | { ok: false; status: number; error: string };
 
 // A phone gives up its seat. A phone that joined with the PIN drops only its
 // own key (it loses nothing, so notes and messages don't stop it). The owner
 // frees the whole seat, every joined key too, and is refused while the seat
-// has notes or messages, checked in the same transaction so a save landing
-// meanwhile can't be left on a freed seat. `faction` is the name it is stored under.
+// has notes or messages. A save landing meanwhile can't be left on a freed seat
+// either: this checks for one in its own transaction, and a note or a message is
+// written only in a transaction that finds the writer's key on the seat (stillHolds)
+// and, for a message, the receiver's seat set up. So whichever comes second sees the
+// first. `faction` is the name it is stored under.
 export async function releaseSeat(gameId: string, faction: string, key: string): Promise<ReleaseResult> {
   const ref = await privateRef(gameId);
   const notes = await noteRef(gameId, faction);

@@ -3,6 +3,8 @@ import {
   canEditGame,
   getGameDataInTransaction,
 } from "../../../../server/util/fetch";
+import { saveLine } from "../../../../src/fork/server/saveLine"; // ktn seam S17
+import { settingRefused } from "../../../../src/fork/server/settingGuard"; // ktn seam S17
 import { Optional } from "../../../../src/util/types/types";
 import { NextResponse } from "next/server";
 import { getFirestoreAdmin } from "../../../../src/util/server";
@@ -32,17 +34,21 @@ export async function POST(
 
   const data = (await req.json()) as UpdateFactionData;
 
-  // If only changing player name, no need to use a transaction.
-  if (data.playerName) {
-    await db
-      .collection("games")
-      .doc(gameId)
-      .update({ [`factions.${data.factionId}.playerName`]: data.playerName });
-    return NextResponse.json({});
-  }
-
-  await db.runTransaction(async (t) => {
+  // ktn seam S17: the name is saved in the transaction too, and both can be refused.
+  const save = () => db.runTransaction(async (t) => {
     const gameData = await getGameDataInTransaction(gameRef, t);
+
+    const refused = settingRefused(gameData, data.factionId);
+    if (refused) {
+      return refused;
+    }
+
+    if (data.playerName) {
+      t.update(gameRef, {
+        [`factions.${data.factionId}.playerName`]: data.playerName,
+      });
+      return false;
+    }
 
     const factionColor = gameData.factions[data.factionId]?.color;
     if (!factionColor) {
@@ -75,6 +81,7 @@ export async function POST(
 
     return false;
   });
+  const refused = await saveLine(gameId)(save); // ktn seam S17
 
-  return NextResponse.json({});
+  return refused || NextResponse.json({});
 }

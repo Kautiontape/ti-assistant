@@ -5,7 +5,7 @@
 // gets Thunder's Edge. Upstream's handler (src/util/model/commitToExpedition.ts)
 // does all of that; this records who committed where, as upstream's
 // ExpeditionSelector (src/components/Expedition/) does.
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useCurrentTurn, useExpedition, useOptions, usePlanet } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { getLatestExpedition, getNewOwner } from "../../util/actionLog";
@@ -33,11 +33,22 @@ export function leaders(expedition: Expedition): FactionId[] {
   return (Object.keys(count) as FactionId[]).filter((f) => count[f] === max);
 }
 
+// Every slot is taken, nobody is ahead and Thunder's Edge has no owner: the table still has to say who gets it.
+const tieIn = (expedition: Expedition) => Object.keys(expedition).length >= 6 && leaders(expedition).length > 1;
+export function useExpeditionTie() {
+  const on = useExpeditionOn();
+  const expedition = useExpedition();
+  const owner = usePlanet("Thunder's Edge")?.owner;
+  return on && !owner && tieIn(expedition);
+}
+
 export function ExpeditionButton({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   const on = useExpeditionOn();
   const expedition = useExpedition();
   const currentTurn = useCurrentTurn();
+  const tie = useExpeditionTie();
   if (!on) return null;
+  if (tie) return <RowLink onClick={() => ctx.open({ kind: "expedition", faction: active })} title="Thunder's Edge expedition" detail="All 6 slots are taken and it's a tie: choose who gets Thunder's Edge" />;
   const taken = Object.keys(expedition).length;
   const latest = getLatestExpedition(currentTurn, active);
   const mine = latest && expedition[latest.expedition] === active ? latest : undefined;
@@ -57,18 +68,23 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
   const complete = Object.keys(expedition).length >= 6;
   const tied = complete ? leaders(expedition) : [];
   const newOwner = getNewOwner(currentTurn, "Thunder's Edge");
+  const asksTie = complete && tied.length > 1 && (!thundersEdge?.owner || !!newOwner);
   const commit = async (id: ExpeditionId) => {
     const events: GameUpdateData[] = [];
     if (mine) events.push(Events.CommitToExpeditionEvent(mine.expedition, undefined));
     events.push(Events.CommitToExpeditionEvent(id, faction));
-    if (await w.write(events, `${short(faction)} committed to the ${nameOf(id)} expedition`, faction)) close();
+    // The last slot can leave a tie: the window then stays, with the question who gets Thunder's Edge.
+    const after: Expedition = { ...expedition, [id]: faction };
+    if (mine) delete after[mine.expedition];
+    const asks = tieIn(after) && !thundersEdge?.owner;
+    if (await w.choose(["expedition", faction], events, `${short(faction)} committed to the ${nameOf(id)} expedition`, faction) && !asks) close();
   };
   const takeBack = async () => {
     if (!mine) return;
     if (await w.write([Events.CommitToExpeditionEvent(mine.expedition, undefined)], `${short(faction)} took back the ${nameOf(mine.expedition)} expedition`, faction)) close();
   };
   const give = async (to: FactionId) => {
-    if (await w.write([Events.ClaimPlanetEvent(to, "Thunder's Edge")], `${short(to)} took control of Thunder's Edge`, to)) close();
+    if (await w.choose("expedition-tie", [Events.ClaimPlanetEvent(to, "Thunder's Edge")], `${short(to)} took control of Thunder's Edge`, to)) close();
   };
   return (
     <KitSheet title="Thunder's Edge expedition" close={close}>
@@ -79,6 +95,8 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
           <Button size="small" disabled={w.pending} onClick={takeBack}>Take it back</Button>
         </div>
       ) : null}
+      {/* Above the slots, which are all taken by then: below them it is off a phone's screen. */}
+      {asksTie ? <TieBreak tied={tied} current={thundersEdge?.owner} give={give} ctx={ctx} /> : null}
       <Rows>
         {EXPEDITIONS.map(([id, label]) => {
           const who = expedition[id];
@@ -88,9 +106,7 @@ export function ExpeditionSheet({ faction, close, ctx }: { faction: FactionId; c
           );
         })}
       </Rows>
-      {complete && tied.length > 1 && (!thundersEdge?.owner || newOwner) ? (
-        <TieBreak tied={tied} current={thundersEdge?.owner} give={give} ctx={ctx} />
-      ) : complete && thundersEdge?.owner ? <p className={kit.sub}>{short(thundersEdge.owner)} controls Thunder's Edge.</p> : null}
+      {!asksTie && complete && thundersEdge?.owner ? <p className={kit.sub}>{short(thundersEdge.owner)} controls Thunder's Edge.</p> : null}
     </KitSheet>
   );
 }
@@ -100,8 +116,11 @@ function TieBreak({ tied, current, give, ctx }: { tied: FactionId[]; current: Op
   // The holder is the planet's owner now, not this turn's first claim: the tie can be settled again.
   const [picked, setPicked] = useState<Optional<FactionId>>();
   const to = picked ?? current;
+  // It appears with the last slot tapped, when a small phone has the window scrolled down.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.scrollIntoView({ block: "center" }); }, []); // in braces: a new Chromium returns a promise, which React would call as the cleanup
   return (
-    <div className={kit.section}>
+    <div className={kit.section} ref={box}>
       <p className={kit.eyebrow}><span>Tied for the most</span></p>
       <Choices label="Who gets Thunder's Edge?" value={to} onChange={(v) => setPicked(v as FactionId)}
         options={tied.map((id) => ({ value: id as string, label: <Chip faction={id} factions={factions} short={short} small player={false} /> }))} />

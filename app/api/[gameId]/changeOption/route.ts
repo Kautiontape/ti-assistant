@@ -1,6 +1,8 @@
 import { getFirestore } from "firebase-admin/firestore";
 import { NextResponse } from "next/server";
 import { canEditGame } from "../../../../server/util/fetch";
+import { saveLine } from "../../../../src/fork/server/saveLine"; // ktn seam S17
+import { settingRefused } from "../../../../src/fork/server/settingGuard"; // ktn seam S17
 import { getFirestoreAdmin } from "../../../../src/util/server";
 
 interface ChangeOptionData {
@@ -22,23 +24,31 @@ export async function POST(
 
   const db = await getFirestoreAdmin();
 
-  const game = await db.collection("games").doc(gameId).get();
-
-  if (!game.exists) {
-    return new Response("Game not found", {
-      status: 404,
-    });
-  }
-
   const data = (await req.json()) as ChangeOptionData;
 
-  await db
-    .collection("games")
-    .doc(gameId)
-    .update({
+  // ktn seam S17: read and saved in one transaction, which can refuse it.
+  const gameRef = db.collection("games").doc(gameId);
+  const save = () => db.runTransaction(async (t) => {
+    const game = await t.get(gameRef);
+
+    if (!game.exists) {
+      return new Response("Game not found", {
+        status: 404,
+      });
+    }
+
+    const refused = settingRefused(game.data()!);
+    if (refused) {
+      return refused;
+    }
+
+    t.update(gameRef, {
       [`options.${data.option}`]: data.value,
     });
 
-  // TODO: Consider returning something else.
-  return NextResponse.json({ success: true });
+    // TODO: Consider returning something else.
+    return NextResponse.json({ success: true });
+  });
+
+  return saveLine(gameId)(save); // ktn seam S17
 }

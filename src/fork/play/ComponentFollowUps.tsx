@@ -3,9 +3,8 @@
 // records it (main/phase/action/ComponentAction.tsx ComponentDetails and
 // ComponentActions/*.tsx). Each records with upstream's own events; some only
 // show what the card gives (trade goods aren't tracked).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useActionCards, useActionLog, useAgendas, useAttachments, useComponents, useCurrentTurn, useOptions, usePlanets, useStrategyCards, useTechs } from "../../context/dataHooks";
-import { useGameState } from "../../context/stateDataHooks";
 import { getLogEntries, getResearchedTechs } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
 import { hasTech } from "../../util/api/techs";
@@ -83,7 +82,6 @@ function Gains({ played, active, ctx }: { played: string; active: FactionId; ctx
   const planets = usePlanets();
   const attachments = useAttachments();
   const log = useActionLog();
-  const speaker = useGameState().speaker;
   const f = ctx.factions[active];
   const mine = applyAllPlanetAttachments(Object.values(planets).filter((p): p is Planet => !!p && p.owner === active), attachments);
   let text = "";
@@ -92,8 +90,11 @@ function Gains({ played, active, ctx }: { played: string; active: FactionId; ctx
   if (played === "Mining Initiative") { const best = [...mine].sort((a, b) => b.resources - a.resources)[0]; text = best ? `Gain ${best.resources} trade goods (${best.name}).` : "No planet to count."; }
   if (played === "Total War") text = "Scored Total War: +1 point (recorded with the component).";
   if (played === "Book of Latvinia") {
-    const e = getLogEntries<PlayComponentData>(log, "PLAY_COMPONENT").find((x) => x.data.event.name === "Book of Latvinia");
-    text = e?.data.event.prevFaction ? `${ctx.short(speaker)} is the new speaker (no 4 technology specialties).` : "Scored Book of Latvinia: +1 point (4 technology specialties).";
+    // The entry says which of the two it gave; neither: used before the app did this, or planets aren't tracked (actions/latvinia.ts).
+    const e = getLogEntries<PlayComponentData>(log, "PLAY_COMPONENT").find((x) => x.data.event.name === "Book of Latvinia")?.data.event;
+    text = e?.scored ? "Scored Book of Latvinia: +1 point (4 technology specialties)."
+      : e?.prevFaction ? `Not all 4 technology specialties, so ${ctx.short(e.factionId)} ${e.prevFaction === e.factionId ? "keeps" : "now has"} the speaker token.`
+      : "Purged Book of Latvinia. Add its point, or set the speaker in Game settings, by hand.";
   }
   return <p className={kit.sub} style={{ margin: 0 }}>{text}</p>;
 }
@@ -119,7 +120,7 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
       <Rows label="Share Knowledge">
         {researched.map((t) => <RowAction key={t} verb="Take back" disabled={w.pending} title={`Gained ${name(t)}`} onClick={() => w.write([Events.RemoveTechEvent(active, t)], `${short(active)} took back ${name(t)}`, active)} />)}
         {!researched.length ? list.map((t) => <RowAction key={t.id} verb="Gain" disabled={w.pending} title={t.name} detail="Deepwrought's"
-          onClick={() => w.write([Events.AddTechEvent(active, t.id, undefined, false, true)], `${short(active)} gained ${t.name} (Share Knowledge)`, active)} />) : null}
+          onClick={() => w.choose("share-knowledge", [Events.AddTechEvent(active, t.id, undefined, false, true)], `${short(active)} gained ${t.name} (Share Knowledge)`, active)} />) : null}
       </Rows>
     );
   }
@@ -134,7 +135,7 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
       </Rows>
     ) : (
       <Rows label="Divert Funding: return a technology">
-        {returnable.map((t) => <RowAction key={t.id} verb="Return" disabled={w.pending} title={t.name} onClick={() => w.write([Events.RemoveTechEvent(active, t.id)], `${short(active)} returned ${t.name} (Divert Funding)`, active)} />)}
+        {returnable.map((t) => <RowAction key={t.id} verb="Return" disabled={w.pending} title={t.name} onClick={() => w.choose("divert-return", [Events.RemoveTechEvent(active, t.id)], `${short(active)} returned ${t.name} (Divert Funding)`, active)} />)}
       </Rows>
     );
   }
@@ -166,7 +167,7 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
     return (
       <Rows label="Vaults of the Heir">
         {purged.length ? <RowAction verb="Take back" disabled={w.pending} title={`Purged ${name(purged[0]!)}`} onClick={() => w.write([Events.UnpurgeTechEvent(purged[0]!, active)], `${short(active)} took back purging ${name(purged[0]!)}`, active)} />
-          : all.filter((t) => owns(active, t)).map((t) => <RowAction key={t.id} verb="Purge" disabled={w.pending} title={t.name} onClick={() => w.write([Events.PurgeTechEvent(t.id, active)], `${short(active)} purged ${t.name} (Vaults of the Heir)`, active)} />)}
+          : all.filter((t) => owns(active, t)).map((t) => <RowAction key={t.id} verb="Purge" disabled={w.pending} title={t.name} onClick={() => w.choose("vaults-purge", [Events.PurgeTechEvent(t.id, active)], `${short(active)} purged ${t.name} (Vaults of the Heir)`, active)} />)}
         {purged.length ? relic : null}
       </Rows>
     );
@@ -183,7 +184,7 @@ function TechFollowUp({ played, active, ctx }: { played: string; active: Faction
   ) : (
     <Rows label="Ta Zern: purge a technology">
       {purgeable.filter((t) => Object.values(factions).some((x) => !!x?.techs?.[t.id])).map((t) => (
-        <RowAction key={t.id} verb="Purge" disabled={w.pending} title={t.name} onClick={() => w.write([Events.PurgeTechEvent(t.id)], `${t.name} was purged (Ta Zern)`, active)} />
+        <RowAction key={t.id} verb="Purge" disabled={w.pending} title={t.name} onClick={() => w.choose("ta-zern", [Events.PurgeTechEvent(t.id)], `${t.name} was purged (Ta Zern)`, active)} />
       ))}
     </Rows>
   );
@@ -212,7 +213,7 @@ function TechGain({ played, active, ctx }: { played: string; active: FactionId; 
         {researched.map((t) => <RowAction key={t} verb="Take back" disabled={w.pending} title={`Gained ${name(t)}`}
           onClick={() => w.write([Events.RemoveTechEvent(active, t)], `${short(active)} took back ${name(t)}`, active)} />)}
         {!researched.length ? shown.map((t) => <RowAction key={t.id} verb="Gain" disabled={w.pending} title={t.name}
-          onClick={() => w.write([Events.AddTechEvent(active, t.id)], `${short(active)} gained ${t.name} (${title})`, active)} />) : null}
+          onClick={() => w.choose("component-tech", [Events.AddTechEvent(active, t.id)], `${short(active)} gained ${t.name} (${title})`, active)} />) : null}
       </Rows>
       {!researched.length && !list.length ? <p className={kit.sub} style={{ margin: 0 }}>No technology to gain.</p> : null}
     </div>
@@ -253,7 +254,7 @@ function PlanetFollowUp({ played, active, ctx }: { played: string; active: Facti
           <input className={kit.search} type="search" placeholder="Find a planet" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Find a planet for ${played}`} />
           <Rows label={purge ? "Planet to purge" : `Planet for ${played}`}>
             {shown.slice(0, 40).map((p) => <RowAction key={p.id} verb={purge ? "Purge" : "Attach"} disabled={w.pending} title={p.name} detail={p.owner ? `${short(p.owner)}'s` : undefined}
-              onClick={() => w.write([purge ? Events.UpdatePlanetStateEvent(p.id, "PURGED") : Events.AddAttachmentEvent(p.id, played as AttachmentId)], `${played}: ${p.name}`, active)} />)}
+              onClick={() => w.choose("component-planet", [purge ? Events.UpdatePlanetStateEvent(p.id, "PURGED") : Events.AddAttachmentEvent(p.id, played as AttachmentId)], `${played}: ${p.name}`, active)} />)}
           </Rows>
         </>
       )}
@@ -268,11 +269,13 @@ function Zeu({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   const chosen = getLogEntries<SelectFactionData>(currentTurn, "SELECT_FACTION").map((e) => e.data.event.faction)[0];
   const who = chosen && chosen !== "None" ? (chosen as FactionId) : undefined;
   const [pick, setPick] = useState<Optional<FactionId>>(who);
+  // Another phone's choice replaces a pick not confirmed here: the screen shows what is saved, and Confirm isn't left offering the old pick.
+  useEffect(() => setPick(who), [who]);
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <Choices label="Who takes the tactical action?" value={pick} onChange={(v) => setPick(v as FactionId)}
         options={Object.values(factions).filter((x): x is Faction => !!x).map((x) => ({ value: x.id as string, label: <Chip faction={x.id} factions={factions} short={short} small /> }))} />
-      {pick && pick !== who ? <Button block disabled={w.pending} onClick={() => w.write([Events.SelectFactionEvent(pick)], `${short(pick)} takes the tactical action (Z'eu)`, active)}>Confirm: {short(pick)}</Button> : null}
+      {pick && pick !== who ? <Button block disabled={w.pending} onClick={() => w.choose("zeu", [Events.SelectFactionEvent(pick)], `${short(pick)} takes the tactical action (Z'eu)`, active)}>Confirm: {short(pick)}</Button> : null}
       {who ? (
         <Rows>
           {ctx.tracks("PLANETS") ? <RowLink onClick={() => open({ kind: "claim", faction: who })} title={`${short(who)} takes a planet`} /> : null}
@@ -299,7 +302,7 @@ function CardFollowUp({ played, active, ctx }: { played: string; active: Faction
     return (
       <Rows label={secondary ? "Which card's secondary?" : "Which card's primary?"}>
         {cards.map((c) => <RowAction key={c.id} verb="Use" disabled={w.pending} title={<CardTag card={c} still />} label={`Use ${c.name}`}
-          onClick={() => w.write([Events.SelectSubComponentEvent(c.id)], `${short(active)} used ${c.name}'s ${secondary ? "secondary" : "primary"} (${played})`, active)} />)}
+          onClick={() => w.choose("card-choice", [Events.SelectSubComponentEvent(c.id)], `${short(active)} used ${c.name}'s ${secondary ? "secondary" : "primary"} (${played})`, active)} />)}
       </Rows>
     );
   }
@@ -331,9 +334,11 @@ function SilverFlame({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   return (
     <Rows label="The Silver Flame">
       {!purged ? <RowAction verb={scored ? "Take back" : "Score"} disabled={w.pending} title="Roll 10 or more: +1 point"
-        onClick={() => w.write([scored ? Events.UnscoreObjectiveEvent(active, "The Silver Flame") : Events.ScoreObjectiveEvent(active, "The Silver Flame")], scored ? `${short(active)} took back The Silver Flame's point` : `${short(active)} scored The Silver Flame`, active)} /> : null}
+        onClick={() => (scored ? w.write([Events.UnscoreObjectiveEvent(active, "The Silver Flame")], `${short(active)} took back The Silver Flame's point`, active)
+          : w.choose("silver-flame", [Events.ScoreObjectiveEvent(active, "The Silver Flame")], `${short(active)} scored The Silver Flame`, active))} /> : null}
       {!scored && home ? <RowAction verb={purged ? "Take back" : "Purge"} disabled={w.pending} title="Otherwise: purge your home system"
-        onClick={() => w.write([purged ? Events.UnpurgeSystemEvent(home) : Events.PurgeSystemEvent(home)], purged ? `${short(active)} took back purging their home system` : `${short(active)}'s home system was purged (The Silver Flame)`, active)} /> : null}
+        onClick={() => (purged ? w.write([Events.UnpurgeSystemEvent(home)], `${short(active)} took back purging their home system`, active)
+          : w.choose("silver-flame", [Events.PurgeSystemEvent(home)], `${short(active)}'s home system was purged (The Silver Flame)`, active))} /> : null}
     </Rows>
   );
 }
@@ -354,7 +359,7 @@ function RepealLaw({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   return (
     <Rows label="Which law is repealed?">
       {laws.map((a) => <RowAction key={a.id} verb="Repeal" disabled={w.pending} title={a.name} label={`Repeal ${a.name}`}
-        onClick={() => w.write([Events.RepealAgendaEvent(a.id, a.target!)], `Law repealed: ${a.name}`, active)} />)}
+        onClick={() => w.choose("repeal-law", [Events.RepealAgendaEvent(a.id, a.target!)], `Law repealed: ${a.name}`, active)} />)}
     </Rows>
   );
 }

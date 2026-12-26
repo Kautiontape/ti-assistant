@@ -58,7 +58,7 @@ export type Sheet =
   | { kind: "research"; faction: FactionId; follow?: boolean }
   | { kind: "component"; faction: FactionId }
   // planet: the relic comes from first taking that planet (upstream ties it with GainRelicEvent's planet).
-  | { kind: "relic"; faction: FactionId; planet?: PlanetId }
+  | { kind: "relic"; faction: FactionId; planet?: PlanetId; fix?: boolean }
   | { kind: "actionCard"; faction?: FactionId }
   | { kind: "combat"; attacker: FactionId }
   | { kind: "endCombat"; before?: string }
