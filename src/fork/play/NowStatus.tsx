@@ -3,7 +3,7 @@
 // tracked; the rest of the phase happens on the board. Rules follow upstream's
 // main/phase/status/StatusPhase.tsx (see logic.ts).
 import { useState } from "react";
-import { useAllPlanets, useCurrentTurn, useOptions, useRelics, useStrategyCards, useSystems } from "../../context/dataHooks";
+import { useAbilities, useAllPlanets, useCurrentTurn, useOptions, useRelics, useStrategyCards, useSystems } from "../../context/dataHooks";
 import { useOrderedFactionIds } from "../../context/gameDataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { useAgendaUnlocked, useRound, useSpeaker } from "../../context/stateDataHooks";
@@ -208,7 +208,8 @@ export function ScoreSheet({ faction, which, anyPhase, phase = "STATUS", tactica
     .filter((o) => matches(o, q) && !(tactical && (o.id === "Become a Martyr" || o.id === "Prove Endurance")) && !exclude?.includes(o.id))
     .sort((a, b) => a.points - b.points || a.name.localeCompare(b.name));
   const home = ctx.factions[faction] && getFactionSystemId(ctx.factions[faction]!);
-  const missing = which === "public" ? missingHomePlanets(planets, faction, !!home && !!systems[home]?.purged) : [];
+  const nomadic = useAbilities().Nomadic?.owner === faction;
+  const missing = which === "public" ? missingHomePlanets(planets, faction, !!home && !!systems[home]?.purged, ctx.factions[faction]?.startswith?.planetFaction, nomadic || undefined) : [];
   const full = secretsWarning(objectives, useRelics(), faction, short(faction));
   const score = async (o: Objective) => {
     const events = [Events.ScoreObjectiveEvent(faction, o.id)], label = `${short(faction)} scored ${o.name}`;
