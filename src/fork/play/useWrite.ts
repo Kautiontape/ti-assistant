@@ -412,7 +412,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       // Some writes cancel an earlier entry instead of adding one (taking back a
       // tech or an objective scored this turn, "Back to the game"). Offer Undo only
       // if the server's newest action is this one, whole: with another phone's save in the middle Undo would take
-      // back half of it, and a move (Support for the Throne, a changed vote) replaced an entry Undo can't bring back.
+      // back half of it, and a changed vote replaced an entry Undo can't bring back.
       let undoable = !replaced;
       ownLine.current = false;
       try {

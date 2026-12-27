@@ -107,7 +107,8 @@ function moved(e: Entry, h: Handover): -1 | 0 | 1 {
 }
 
 // The questions nobody has answered, newest first, one for each card and pair of players. `log` is newest first.
-export function openHandovers(log: ActionLog, game: Table): OpenHandover[] {
+export function openHandovers(whole: ActionLog, game: Table): OpenHandover[] {
+  const log = withoutPairs(whole);
   const out: OpenHandover[] = [];
   const done = new Set<string>(); // asked again since, or answered "Not this time"
   const later: Handover[] = []; // the cards of the newer questions, with who had them
@@ -126,6 +127,22 @@ export function openHandovers(log: ActionLog, game: Table): OpenHandover[] {
     later.push(...hands);
   }
   return out;
+}
+
+// A card that comes and goes in one turn leaves no line in the log (upstream drops both), and what is below counts on that.
+// Support for the Throne keeps both (seam S22), so its pairs are left out here: given back and given again in the same turn,
+// as Undo in the message does on a weak connection, it is where it was, and so is the question.
+function withoutPairs(log: ActionLog): ActionLog {
+  const out = new Set<Entry>();
+  let turn: Entry[] = []; // this turn's Support lines that nothing has cancelled yet
+  for (const e of [...log].reverse()) {
+    const d = e.data;
+    if (TURN_BOUNDARIES.includes(d.action)) turn = [];
+    if ((d.action !== "SCORE_OBJECTIVE" && d.action !== "UNSCORE_OBJECTIVE") || d.event.objective !== SUPPORT) continue;
+    const was = turn.find(({ data: o }) => (o.action === "SCORE_OBJECTIVE" || o.action === "UNSCORE_OBJECTIVE") && o.action !== d.action && o.event.faction === d.event.faction && o.event.key === d.event.key);
+    if (was) { out.add(e).add(was); turn = turn.filter((o) => o !== was); } else turn.push(e);
+  }
+  return out.size ? log.filter((e) => !out.has(e)) : log;
 }
 
 // Whether the give stopped half way: nobody has the card, and the last thing that happened to it is that this answer took
