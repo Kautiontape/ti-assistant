@@ -166,7 +166,7 @@ export const keptText = (ev: KeepCardEvent, name: NameOf) => cardName(keptBy(ev)
 // The rule, as far as it bears on this, and what the point does.
 export function ruleText(h: Handover, name: NameOf): string {
   if (h.card === SUPPORT) return `The card goes back when its holder activates a system with ${name(h.to)}'s units in it. If it does, ${name(h.from)} loses its point.`;
-  const how = h.card === CROWN ? "takes a planet in its holder's home system" : h.law ? "wins a combat against its holder" : "takes a legendary planet, or a planet in their home system, from its holder";
+  const how = h.card === CROWN ? "takes a planet in its holder's home system" : h.law ? "wins a combat against its holder" : "takes a legendary planet or a home planet from its holder";
   return `The card goes to a player who ${how}. If it does, its point goes from ${name(h.from)} to ${name(h.to)}.`;
 }
 // The line for the phone that recorded it, after what it recorded.
