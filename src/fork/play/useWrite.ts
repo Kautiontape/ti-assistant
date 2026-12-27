@@ -14,7 +14,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
-import { markHandover } from "../actions/handover";
+import { askedBy, markHandover } from "../actions/handover";
 import { markLatvinia } from "../actions/latvinia";
 import { onTable, revealedIn, votesIn } from "../actions/onTable";
 import { SAVED_ALREADY } from "../actions/repeat";
@@ -401,7 +401,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       const own = expectFor(lead ?? event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, tfCards, events.slice(from, done), opened?.follow);
       replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;
       // With a step named: the saves for that choice this phone's newest log shows (not a sheet's from when it opened).
-      const named = choice ? { ...own, step: stepShown(log, choice, sequenceNum + done - from) } : own;
+      const named = choice ? { ...own, step: { ...stepShown(log, choice, sequenceNum + done - from), ...askedBy(log, choice) } } : own;
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...named } : named;
       // `restored`: the restore this screen (or the sheet, when it opened) shows; one from before a restore is refused (savesModel.ts).
       const res = await send(withActor({ ...event, ...(expect ? { expect } : {}), restored: restoreSeen(opened?.state ?? state) } as unknown as GameUpdateData, actor));

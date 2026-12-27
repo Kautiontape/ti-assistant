@@ -15,6 +15,7 @@ import { applyPlanetAttachments } from "../../util/planets";
 import type { ActionLog } from "../../util/types/types";
 import { LogOnlyHandler } from "./combat";
 import { tapOf } from "./repeat";
+import { entryKey } from "./sameSave";
 
 const SUPPORT = "Support for the Throne", SHARD = "Shard of the Throne", CROWN = "The Crown of Emphidia";
 type Entry = ActionLogEntry<GameUpdateData>;
@@ -178,9 +179,13 @@ export function answeredLate(gameData: StoredGameData, data: GameUpdateData): st
   if (data.action !== "LOSE_RELIC" || data.event.relic !== SHARD || !tapOf(data)?.choice?.startsWith("hand-over:")) return undefined;
   return holds(gameData, { card: SHARD, from: data.event.faction, to: data.event.faction }) ? undefined : gone(data.event.faction, SHARD);
 }
-// Whether one of these entries is what the answer is about.
+// Whether one of these entries is what the answer is about. The phone names the one it shows (`asked`, by its entryKey),
+// and the guard looks whether that one is still there: it can have been undone meanwhile.
 export const asksFor = (entries: Entry[], choice: string) => entries.some((e) => handsOf(e).some((h) => choiceFor(h) === choice));
-export const ASKING = ["CLAIM_PLANET", "START_COMBAT", "END_COMBAT"];
+export function askedBy(log: ActionLog, choice: string): { asked?: string } {
+  const e = choice.startsWith("hand-over:") ? log.find((x) => asksFor([x], choice)) : undefined;
+  return e ? { asked: entryKey(e) } : {};
+}
 
 // "Not this time": the card stays where it is. Only a line in the log, which puts the question away.
 export class KeepCardHandler extends LogOnlyHandler<KeepCardData> {

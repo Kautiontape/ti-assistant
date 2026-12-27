@@ -74,7 +74,7 @@ export const choiceOf = (ref: StepRef): string => (typeof ref === "string" ? ref
 const rowOf = (choice: string): { name: string; kinds: readonly string[] } | undefined => (STEPS as Record<string, { name: string; kinds: readonly string[] }>)[choice.split(":")[0]!];
 
 type Entry = { timestampMillis?: number; data: unknown };
-export type StepShown = { shown: string[]; seq: number; top: string | null };
+export type StepShown = { shown: string[]; seq: number; top: string | null; asked?: string }; // `asked`: handover.ts
 
 // What the phone sends with a save for a choice: the saves for that same choice in its log, how many saves the game
 // had and its newest log entry (as `same`, `seq` and `top` in sameSave.ts: a phone that has seen everything is never refused).

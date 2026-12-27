@@ -10,7 +10,7 @@ import { buildObjectives } from "../../data/GameData";
 import { TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { getHandler } from "../../util/api/gameLog";
 import { ORPHANS } from "../actions/registry";
-import { answeredLate, asksFor, ASKING } from "../actions/handover";
+import { answeredLate, asksFor } from "../actions/handover";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
 import { onTable, revealedIn, votesIn } from "../actions/onTable";
@@ -112,7 +112,7 @@ function changesNothing(gameData: StoredGameData, data: GameUpdateData): boolean
 
 // The newest entries of the whole log, for a save that may have been made already: a slow save can land after the
 // turn it was tapped in has ended. Ordered by time only, like the newest-entry read for Undo below: no new index.
-const LATE = 25, ASKED = 50;
+const LATE = 25;
 async function newestEntries(t: Transaction, gameRef: DocumentReference<DocumentData>) {
   const newest = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").limit(LATE));
   return newest.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>);
@@ -245,10 +245,11 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     // A question about a card that changes hands stays through End turn, so its answer can be from an earlier turn.
     const chosen = unseenChoice(handOver ? await newestEntries(t, gameRef) : turn, data, Array.isArray(ex.step.shown) ? ex.step.shown : []);
     if (chosen) throw new ForkConflict(chosenAlready(chosen));
-    if (handOver) {
-      // What it was about can have been undone meanwhile. (One that is further back than this many isn't looked for.)
-      const asked = await t.get(gameRef.collection("actionLog").orderBy("timestampMillis", "desc").where("data.action", "in", ASKING).limit(ASKED));
-      if (asked.size < ASKED && !asksFor(asked.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>), choice)) throw new ForkConflict("what this was about was undone");
+    if (handOver && ex.step.asked) {
+      // What it was about can have been undone meanwhile.
+      const key = ex.step.asked, all = gameRef.collection("actionLog");
+      const asked = await t.get(key.startsWith("t:") ? all.where("timestampMillis", "==", Number(key.slice(2))) : all.where("data.actor.id", "==", key));
+      if (!asksFor(asked.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>), choice)) throw new ForkConflict("what this was about was undone");
     }
   }
   const upToDate = (ex.seq ?? 0) === (gameData.sequenceNum ?? 0) && ex.top === (turn[0] ? entryKey(turn[0]) : null);

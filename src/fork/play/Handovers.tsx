@@ -1,7 +1,7 @@
 "use client";
 // The question every phone shows when a card on the table should perhaps go to another player with its point
 // (src/fork/actions/handover.ts). The app never moves it: one tap here does, or says it stays.
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useActionLog, useRelics } from "../../context/dataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { Events } from "../../util/api/events";
@@ -25,10 +25,21 @@ function move(h: OpenHandover, from: FactionId, to: FactionId): GameUpdateData[]
   return [Events.LoseRelicEvent(from, "Shard of the Throne"), Events.GainRelicEvent(to, "Shard of the Throne")];
 }
 
+// A give is two saves, and between them every other phone shows that nobody has the card. "Not this time" there would
+// stop the second one, so it waits until this phone has shown that for longer than a save can still be under way (SAVE_MS in useWrite.ts, twice).
+const ON_ITS_WAY_MS = 45_000;
+
 function HandoverCard({ h, ctx }: { h: OpenHandover; ctx: Ctx }) {
   const { short, line, w } = ctx;
   const from = short(h.from), to = short(h.to), support = h.card === "Support for the Throne";
   const step = ["hand-over", handKey(h)] as const;
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    setStuck(false);
+    if (!h.half) return;
+    const t = setTimeout(() => setStuck(true), ON_ITS_WAY_MS);
+    return () => clearTimeout(t);
+  }, [h.half]);
   const subject = ctx.subject(h.entry);
   const answer = async () => {
     const label = support ? `${from} returned Support for the Throne to ${to}` : `${from} gave ${h.card} to ${to}`;
@@ -48,7 +59,7 @@ function HandoverCard({ h, ctx }: { h: OpenHandover; ctx: Ctx }) {
       <p className={kit.sub}>{h.half ? `${from} gave it away, but it hasn't reached ${to} yet: nobody has it now.` : ruleText(h, short)}</p>
       <div className={kit.buttons}>
         <Button kind="primary" disabled={w.pending} onClick={answer}>{support ? "Give it back" : `Give it to ${to}`}</Button>
-        <Button disabled={w.pending} onClick={keep}>Not this time</Button>
+        {h.half && !stuck ? null : <Button disabled={w.pending} onClick={keep}>Not this time</Button>}
       </div>
     </section>
   );
