@@ -30,7 +30,7 @@ const sameCard = (a: Handover, b: Handover) => a.card === b.card && (a.card !== 
 
 const holds = (game: Table, h: Handover) => {
   if (h.card === SUPPORT) return !!game.objectives?.[SUPPORT]?.keyedScorers?.[h.to]?.includes(h.from);
-  return h.law ? !!game.objectives?.[h.card]?.scorers?.includes(h.from) : game.relics?.[SHARD]?.owner === h.from;
+  return h.law ? !!game.objectives?.[h.card]?.scorers?.includes(h.from) : game.relics?.[SHARD]?.owner === h.from && game.relics[SHARD].state !== "purged"; // a purged card keeps its owner
 };
 const nobodyHas = (game: Table, h: Handover) => (h.law ? !game.objectives?.[h.card]?.scorers?.length : !game.relics?.[SHARD]?.owner);
 
@@ -72,7 +72,7 @@ function handsFor(gameData: StoredGameData, data: ClaimPlanetData | StartCombatD
   const from = gameData.planets[id]?.owner ?? lost?.event.faction;
   if (!from || from === by || !inGame(from) || !inGame(by)) return [];
   const shard: Handover = { card: SHARD, from, to: by };
-  const relic = holds(gameData, shard) && gameData.relics?.[SHARD]?.state !== "purged";
+  const relic = holds(gameData, shard);
   const crown = law(CROWN, from, by);
   if (!relic && !crown.length) return support(by, from);
   const intl = createIntl({ locale: "en" }, createIntlCache());
@@ -152,15 +152,20 @@ const choiceFor = (h: Handover) => `hand-over:${handKey(h)}`;
 
 // Whether an answer comes too late: the card isn't with that player any more. Said by the guard in these words.
 export function answeredLate(gameData: StoredGameData, data: GameUpdateData): string | undefined {
-  if (data.action === "KEEP_CARD") return holds(gameData, { ...keptBy(data.event), law: data.event.law }) ? undefined : `${data.event.faction} doesn't have ${data.event.card} any more`;
-  if (data.action !== "LOSE_RELIC" || !tapOf(data)?.choice?.startsWith("hand-over:")) return undefined;
-  return gameData.relics?.[data.event.relic]?.owner === data.event.faction ? undefined : `${data.event.faction} doesn't have ${data.event.relic} any more`;
+  const gone = (who: string, card: string) => `${who} doesn't have ${card} any more`;
+  if (data.action === "KEEP_CARD") {
+    const h = { ...keptBy(data.event), law: data.event.law };
+    if (data.event.nobody) return nobodyHas(gameData, h) ? undefined : `${h.card} is with a player again`;
+    return holds(gameData, h) ? undefined : gone(h.from, h.card);
+  }
+  if (data.action !== "LOSE_RELIC" || data.event.relic !== SHARD || !tapOf(data)?.choice?.startsWith("hand-over:")) return undefined;
+  return holds(gameData, { card: SHARD, from: data.event.faction, to: data.event.faction }) ? undefined : gone(data.event.faction, SHARD);
 }
 // Whether one of these entries is what the answer is about.
 export const asksFor = (entries: Entry[], choice: string) => entries.some((e) => handsOf(e).some((h) => choiceFor(h) === choice));
 export const ASKING = ["CLAIM_PLANET", "START_COMBAT", "END_COMBAT"];
 
-// "Not this time": the card stays. Only a line in the log, which puts the question away.
+// "Not this time": the card stays where it is. Only a line in the log, which puts the question away.
 export class KeepCardHandler extends LogOnlyHandler<KeepCardData> {
   getActionLogAction(): ActionLogAction {
     return "IGNORE";
@@ -172,7 +177,8 @@ export class KeepCardHandler extends LogOnlyHandler<KeepCardData> {
 type NameOf = (id: string) => string;
 const cardName = (h: Handover, name: NameOf) => (h.card === SUPPORT ? `${name(h.to)}'s Support for the Throne` : h.card === SHARD ? "the Shard of the Throne" : "The Crown of Emphidia");
 export const askText = (h: Handover, name: NameOf) => (h.card === SUPPORT ? `Does ${name(h.from)} give back ${cardName(h, name)}?` : `Does ${name(h.to)} get ${cardName(h, name)}?`);
-export const keptText = (ev: KeepCardEvent, name: NameOf) => cardName(keptBy(ev), name);
+export const keptText = (ev: KeepCardEvent, name: NameOf) => (ev.nobody ? `left ${cardName(keptBy(ev), name)} with nobody` : `kept ${cardName(keptBy(ev), name)}`);
+export const keepLabel = (ev: KeepCardEvent, name: NameOf) => (ev.nobody ? `${cardName(keptBy(ev), name).replace(/^the/, "The")} stays with nobody` : `${name(ev.faction)} keeps ${cardName(keptBy(ev), name)}`);
 // The rule, as far as it bears on this, and what the point does.
 export function ruleText(h: Handover, name: NameOf): string {
   if (h.card === SUPPORT) return `The card goes back when its holder activates a system with ${name(h.to)}'s units in it. If it does, ${name(h.from)} loses its point.`;

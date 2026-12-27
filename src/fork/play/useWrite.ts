@@ -294,6 +294,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   // Who the last good save was for, apart from the toast: a tap that came too early rewrites that one.
   const [savedFor, setSavedFor] = useState<{ as?: FactionId; more?: boolean }>();
   const lastId = useRef<Optional<string>>(undefined);
+  const ownLine = useRef(false); // the server's log has the last good save as its newest action
   const partial = useRef<Optional<{ key: string; done: number; id: string; at: number }>>(undefined);
   const saving = useRef<Optional<string>>(undefined); // the save under way
   const ids = useRef(new Set<string>()); // the actor ids of this phone's saves
@@ -413,9 +414,11 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       // if the server's newest action is this one, whole: with another phone's save in the middle Undo would take
       // back half of it, and a move (Support for the Throne, a changed vote) replaced an entry Undo can't bring back.
       let undoable = !replaced;
+      ownLine.current = false;
       try {
         const group = newestGroup(await serverNewest());
         undoable &&= groupKey(group) === actor.id && group.length >= Math.min(events.length, NEWEST);
+        ownLine.current = undoable;
       } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
       show({ text: label + (asks?.(events) ?? ""), saved: true, as: table ? undefined : actor.as, undo: undoable });
@@ -460,7 +463,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
 
   // A take-back leaves no line in the log, so the newest one isn't it: after such a save, Undo in its message saves these events.
   // Not where that save did leave a line that Undo can take back.
-  const undoWith = (...tap: Parameters<typeof write>) => { if (lastId.current) return; putBack.current = tap; setToast((t) => (t?.saved ? { ...t, undo: true } : t)); };
+  const undoWith = (...tap: Parameters<typeof write>) => { if (ownLine.current) return; putBack.current = tap; setToast((t) => (t?.saved ? { ...t, undo: true } : t)); };
 
   // Undo this phone's last action (from the toast), or the action a button was
   // drawn with (`shown`, from groupKey). Only if it is still the server's newest

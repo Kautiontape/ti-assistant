@@ -40,6 +40,7 @@ interface KeepCardEvent {
   card: Handover["card"];
   law?: boolean;
   to: FactionId; // who would have got it
+  nobody?: boolean; // it was with nobody by then: a give that stopped half way
 }
 interface KeepCardData { action: "KEEP_CARD"; event: KeepCardEvent }
 

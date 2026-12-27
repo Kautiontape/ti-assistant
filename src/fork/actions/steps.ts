@@ -115,7 +115,7 @@ export function chosenAlready(e: Entry): string {
       case "SCORE_OBJECTIVE": return `${ev.faction} already scored ${ev.objective}`;
       case "UNSCORE_OBJECTIVE": return ev.key ? `${ev.faction} already returned ${ev.key}'s ${ev.objective}` : `${ev.faction} already gave ${ev.objective} away`;
       case "LOSE_RELIC": return `${ev.faction} already gave ${ev.relic} away`;
-      case "KEEP_CARD": return `“Not this time” was already answered, so ${ev.faction} keeps ${ev.card}`;
+      case "KEEP_CARD": return `“Not this time” was already answered, so ${ev.card} stays ${ev.nobody ? "with nobody" : `with ${ev.faction}`}`;
       case "PURGE_SYSTEM": return `system ${ev.systemId} was already purged`;
       case "PURGE_RELIC": return `${ev.relic} was already purged`;
       case "GAIN_RELIC": return `${ev.faction} already gained ${ev.relic}`;

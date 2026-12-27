@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { useActionLog, useRelics } from "../../context/dataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { Events } from "../../util/api/events";
-import { askText, handKey, keptText, openHandovers, ruleText, type OpenHandover } from "../actions/handover";
+import { askText, handKey, keepLabel, openHandovers, ruleText, type OpenHandover } from "../actions/handover";
 import { Button, kit } from "../ui/kit";
 import type { Ctx } from "./ui";
 
@@ -38,17 +38,17 @@ function HandoverCard({ h, ctx }: { h: OpenHandover; ctx: Ctx }) {
     w.undoWith(move(h, h.to, h.from), `${from} has ${support ? `${to}'s Support for the Throne` : h.card} again`, undefined, undefined, undefined, step);
   };
   const keep = () => {
-    const event: KeepCardEvent = { faction: h.from, card: h.card, to: h.to, ...(h.law ? { law: true } : {}) };
-    return w.choose(step, [{ action: "KEEP_CARD", event }], `${from} keeps ${keptText(event, short)}`);
+    const event: KeepCardEvent = { faction: h.from, card: h.card, to: h.to, ...(h.law ? { law: true } : {}), ...(h.half ? { nobody: true } : {}) };
+    return w.choose(step, [{ action: "KEEP_CARD", event }], keepLabel(event, short));
   };
   return (
     <section className={kit.card} aria-label="Does a card change hands?">
       <p className={kit.eyebrow}><span>{subject ? `${short(subject)} ` : ""}{line(h.entry)}</span></p>
       <h2 className={kit.title}>{askText(h, short)}</h2>
-      <p className={kit.sub}>{h.half ? `${from} gave it away, but it hasn't reached ${to} yet.` : ruleText(h, short)}</p>
+      <p className={kit.sub}>{h.half ? `${from} gave it away, but it hasn't reached ${to} yet: nobody has it now.` : ruleText(h, short)}</p>
       <div className={kit.buttons}>
         <Button kind="primary" disabled={w.pending} onClick={answer}>{support ? "Give it back" : `Give it to ${to}`}</Button>
-        {h.half ? null : <Button disabled={w.pending} onClick={keep}>Not this time</Button>}
+        <Button disabled={w.pending} onClick={keep}>Not this time</Button>
       </div>
     </section>
   );
