@@ -10,6 +10,7 @@ import { buildObjectives } from "../../data/GameData";
 import { TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { getHandler } from "../../util/api/gameLog";
 import { ORPHANS } from "../actions/registry";
+import { answeredLate, asksFor } from "../actions/handover";
 import { hasTarget } from "../actions/target";
 import { eventKey } from "../actions/eventKey";
 import { onTable, revealedIn, votesIn } from "../actions/onTable";
@@ -42,7 +43,7 @@ export type Expect = {
   seq?: number; // with `same`: the game's sequenceNum when it was tapped, so a phone that has seen everything is never refused
   top?: string | null; // with `same`: the newest log entry the phone showed (a save that writes only the log doesn't move sequenceNum)
   takesBack?: boolean; // UNDO_GENOME / LEAVE_SPLICE / HIDE_EDICT: the phone showed the line this save takes back (sameSave.ts)
-  prior?: string | null; // CAST_VOTES / PLAY_RIDER / SWAP_MAP_TILES: the faction's vote (the rider, this turn's swap) the phone showed, as eventKey(), null for none
+  prior?: string | null; // CAST_VOTES / PLAY_RIDER / UNPLAY_RIDER / SWAP_MAP_TILES: the faction's vote (the rider, this turn's swap) the phone showed, as eventKey(), null for none
   noEdict?: boolean; // CHOOSE_EDICT: the phone showed no edict chosen yet for this slot (the tyrant's or Radiant Aur's)
   scored?: number; // SCORE_OBJECTIVE / UNSCORE_OBJECTIVE: how often the phone showed it scored (timesScored)
   picks?: number; // a splice pick: how many had been taken when the phone showed whose pick it is
@@ -151,6 +152,8 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   const ex = (data as { expect?: Expect }).expect;
   const already = data.action === "SCORE_OBJECTIVE" || data.action === "UNSCORE_OBJECTIVE" ? scoredAlready(gameData, data, ex?.scored) : undefined;
   if (already) throw new ForkConflict(already);
+  const late = answeredLate(gameData, data);
+  if (late) throw new ForkConflict(late);
   // The same Twilight's Fall card from two phones: a second take skips the next player's pick, a second
   // turn-up fills another card's place.
   if (data.action === "GAIN_TF_CARD" && tfCard(data.event, gameData).owner === data.event.faction) throw new ForkConflict(`${data.event.faction} already has ${tfCard(data.event).id}`);
@@ -225,11 +228,11 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     const now = turn.find((e) => e.data.action === "SWAP_MAP_TILES");
     if ((now ? eventKey((now.data as { event?: unknown }).event) : null) !== ex.prior) throw new ForkConflict("the map was just changed on another phone");
   }
-  if (ex.prior !== undefined && (data.action === "CAST_VOTES" || data.action === "PLAY_RIDER")) {
-    // Two phones writing the same faction's vote (or the same rider): the one that didn't see the other's is refused.
+  if (ex.prior !== undefined && (data.action === "CAST_VOTES" || data.action === "PLAY_RIDER" || data.action === "UNPLAY_RIDER")) {
+    // Two phones writing the same faction's vote (or the same rider, or one taking it off): the one that didn't see the other's is refused.
     const vote = data.action === "CAST_VOTES";
     const ev = data.event as { faction?: string; rider?: string };
-    const same = (e: ActionLogEntry<GameUpdateData>) => e.data.action === data.action
+    const same = (e: ActionLogEntry<GameUpdateData>) => e.data.action === (vote ? "CAST_VOTES" : "PLAY_RIDER")
       && (vote ? (e.data.event as { faction?: string }).faction === ev.faction : (e.data.event as { rider?: string }).rider === ev.rider);
     const now = turn.find(same); // the turn is newest first
     const key = now ? eventKey((now.data as { event?: unknown }).event) : null;
@@ -238,8 +241,16 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
   // One step, one choice: another phone made this choice for this step, and this phone hadn't shown it (steps.ts).
   // Only a save whose screen named the step; a phone that has seen everything is never refused.
   if (ex.step && !(ex.step.seq === (gameData.sequenceNum ?? 0) && ex.step.top === (turn[0] ? entryKey(turn[0]) : null))) {
-    const chosen = unseenChoice(turn, data, Array.isArray(ex.step.shown) ? ex.step.shown : []);
+    const choice = tapOf(data)?.choice ?? "", handOver = choice.startsWith("hand-over:");
+    // A question about a card that changes hands stays through End turn, so its answer can be from an earlier turn.
+    const chosen = unseenChoice(handOver ? await newestEntries(t, gameRef) : turn, data, Array.isArray(ex.step.shown) ? ex.step.shown : []);
     if (chosen) throw new ForkConflict(chosenAlready(chosen));
+    if (handOver && ex.step.asked) {
+      // What it was about can have been undone meanwhile.
+      const key = ex.step.asked, all = gameRef.collection("actionLog");
+      const asked = await t.get(key.startsWith("t:") ? all.where("timestampMillis", "==", Number(key.slice(2))) : all.where("data.actor.id", "==", key));
+      if (!asksFor(asked.docs.map((d) => d.data() as ActionLogEntry<GameUpdateData>), choice)) throw new ForkConflict("what this was about was undone");
+    }
   }
   const upToDate = (ex.seq ?? 0) === (gameData.sequenceNum ?? 0) && ex.top === (turn[0] ? entryKey(turn[0]) : null);
   if (ex.same !== undefined && !upToDate) {

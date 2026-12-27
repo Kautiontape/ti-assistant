@@ -9,7 +9,7 @@ const sameStart = (a: StartCombatEvent, b: StartCombatEvent) =>
 const sameEnd = (a: EndCombatEvent, b: EndCombatEvent) =>
   a.faction === b.faction && a.defender === b.defender && a.winner === b.winner;
 
-abstract class LogOnlyHandler<D extends ForkUpdateData> implements Handler {
+export abstract class LogOnlyHandler<D extends ForkUpdateData> implements Handler {
   constructor(public gameData: StoredGameData, public data: D) {}
   validate() {
     return true;

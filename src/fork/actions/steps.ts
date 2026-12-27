@@ -63,6 +63,7 @@ export const STEPS = {
   "genophage": { name: "Genophage", kinds: ["LOSE_TF_CARD"] },
   "mutate": { name: "Mutate", kinds: ["LOSE_TF_CARD"] },
   "thieve": { name: "Thieve", kinds: ["PLAY_ACTION_CARD"] },
+  "hand-over": { name: "one answer for each question", kinds: ["UNSCORE_OBJECTIVE", "SCORE_OBJECTIVE", "LOSE_RELIC", "GAIN_RELIC", "KEEP_CARD"] }, // key: the card and the two players (handover.ts)
   "tf-setup-choice": { name: "the setup choice", kinds: ["CHOOSE_TF_FACTION"] }, // key: the player and which choice (home system, starting units)
 } as const satisfies Record<string, { name: string; kinds: readonly GameUpdateData["action"][] }>;
 
@@ -73,7 +74,7 @@ export const choiceOf = (ref: StepRef): string => (typeof ref === "string" ? ref
 const rowOf = (choice: string): { name: string; kinds: readonly string[] } | undefined => (STEPS as Record<string, { name: string; kinds: readonly string[] }>)[choice.split(":")[0]!];
 
 type Entry = { timestampMillis?: number; data: unknown };
-export type StepShown = { shown: string[]; seq: number; top: string | null };
+export type StepShown = { shown: string[]; seq: number; top: string | null; asked?: string }; // `asked`: handover.ts
 
 // What the phone sends with a save for a choice: the saves for that same choice in its log, how many saves the game
 // had and its newest log entry (as `same`, `seq` and `top` in sameSave.ts: a phone that has seen everything is never refused).
@@ -112,6 +113,9 @@ export function chosenAlready(e: Entry): string {
       case "SELECT_FACTION": return `${ev.faction} was already chosen`;
       case "SELECT_SUB_COMPONENT": return `${ev.subComponent} was already chosen`;
       case "SCORE_OBJECTIVE": return `${ev.faction} already scored ${ev.objective}`;
+      case "UNSCORE_OBJECTIVE": return ev.key ? `${ev.faction} already returned ${ev.key}'s ${ev.objective}` : `${ev.faction} already gave ${ev.objective} away`;
+      case "LOSE_RELIC": return `${ev.faction} already gave ${ev.relic} away`;
+      case "KEEP_CARD": return `“Not this time” was already answered, so ${ev.card} stays ${ev.nobody ? "with nobody" : `with ${ev.faction}`}`;
       case "PURGE_SYSTEM": return `system ${ev.systemId} was already purged`;
       case "PURGE_RELIC": return `${ev.relic} was already purged`;
       case "GAIN_RELIC": return `${ev.faction} already gained ${ev.relic}`;

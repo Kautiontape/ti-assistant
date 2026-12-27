@@ -104,6 +104,8 @@ export class ScoreObjectiveHandler implements Handler {
   }
 
   getActionLogAction(entry: ActionLogEntry<GameUpdateData>): ActionLogAction {
+    // ktn seam S22: a Support for the Throne keeps both entries, so that a move can be undone.
+    if (this.data.event.key) return "IGNORE";
     if (
       entry.data.action === "UNSCORE_OBJECTIVE" &&
       entry.data.event.faction === this.data.event.faction &&
@@ -221,6 +223,8 @@ export class UnscoreObjectiveHandler implements Handler {
   }
 
   getActionLogAction(entry: ActionLogEntry<GameUpdateData>): ActionLogAction {
+    // ktn seam S22: a Support for the Throne keeps both entries, so that a move can be undone.
+    if (this.data.event.key) return "IGNORE";
     if (
       entry.data.action === "SCORE_OBJECTIVE" &&
       entry.data.event.faction === this.data.event.faction &&

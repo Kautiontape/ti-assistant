@@ -3,9 +3,11 @@
 // action is added here and in types.d.ts, never in upstream's files.
 import { UnresolveAgendaHandler, UnrevealSubAgendaHandler } from "./agendaUndo";
 import { EndCombatHandler, StartCombatHandler, UnendCombatHandler, UnstartCombatHandler } from "./combat";
+import { KeepCardHandler } from "./handover";
+import { UndoSupportHandler, UndoSupportLostHandler } from "./support";
 import { DropOrphanHandler } from "./target";
 
-const FORK_ACTIONS = new Set<string>(["START_COMBAT", "UNSTART_COMBAT", "END_COMBAT", "UNEND_COMBAT", "UNREVEAL_SUB_AGENDA", "UNRESOLVE_AGENDA"]);
+const FORK_ACTIONS = new Set<string>(["START_COMBAT", "UNSTART_COMBAT", "END_COMBAT", "UNEND_COMBAT", "UNREVEAL_SUB_AGENDA", "UNRESOLVE_AGENDA", "KEEP_CARD"]);
 
 // Undo-style actions, the fork's and upstream's, that delete the entry they take back. With no such entry
 // left (another phone took it back first, or an Executive Order's agenda was resolved since), they used to be
@@ -25,6 +27,7 @@ export function getForkHandler(gameData: StoredGameData, data: GameUpdateData): 
     case "UNSTART_COMBAT": return new UnstartCombatHandler(gameData, d);
     case "END_COMBAT": return new EndCombatHandler(gameData, d);
     case "UNEND_COMBAT": return new UnendCombatHandler(gameData, d);
+    case "KEEP_CARD": return new KeepCardHandler(gameData, d);
     case "UNREVEAL_SUB_AGENDA": return new UnrevealSubAgendaHandler(gameData, d);
     case "UNRESOLVE_AGENDA": return new UnresolveAgendaHandler(gameData, d);
   }
@@ -36,7 +39,12 @@ export function getForkOpposite(gameData: StoredGameData, data: GameUpdateData):
   switch (d.action) {
     case "START_COMBAT": return new UnstartCombatHandler(gameData, { action: "UNSTART_COMBAT", event: d.event });
     case "END_COMBAT": return new UnendCombatHandler(gameData, { action: "UNEND_COMBAT", event: d.event });
+    case "KEEP_CARD": return new DropOrphanHandler(gameData, d); // it wrote only its line, so only the line goes
   }
+  // Support for the Throne: both halves of a move are in the log, and each Undo takes one away (support.ts).
+  const p = data as ScoreObjectiveData | UnscoreObjectiveData;
+  if (p.action === "SCORE_OBJECTIVE" && p.event.key) return new UndoSupportHandler(gameData, { action: "UNSCORE_OBJECTIVE", event: p.event });
+  if (p.action === "UNSCORE_OBJECTIVE" && p.event.key) return new UndoSupportLostHandler(gameData, { action: "SCORE_OBJECTIVE", event: p.event });
   // "Lose planet" saved twice (two pages loaded before the guard knew the same save from two phones): undoing the
   // second would give the player a planet they hold again, which upstream refuses every time, so Undo could
   // never get past it. There is nothing to give back: only the line goes.

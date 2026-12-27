@@ -206,8 +206,8 @@ export function pointRounds(log: LogEntry[], factionId: FactionId, roundOf: Weak
       case "REPEAL_AGENDA": if (ev.agenda === "Political Censure" && ev.target === factionId) unscore(ev.agenda); break;
       case "CLAIM_PLANET":
         if (ev.planet === STYX) styx = moveTo(STYX, styx, ev.faction, round);
-        // Upstream gives the Custodians token to whoever claims Mecatol Rex from nobody.
-        if (ev.planet === MECATOL && !ev.prevOwner) custodians = moveTo("Custodians Token", custodians, ev.faction, round);
+        // The Custodians token goes to the first to claim Mecatol Rex; a later claim from nobody says it was gone (src/fork/actions/custodians.ts).
+        if (ev.planet === MECATOL && !ev.prevOwner && ev.custodians !== false) custodians = moveTo("Custodians Token", custodians, ev.faction, round);
         break;
       case "UNCLAIM_PLANET": if (ev.planet === STYX) styx = moveTo(STYX, styx, undefined, round); break;
       case "SELECT_ACTION":

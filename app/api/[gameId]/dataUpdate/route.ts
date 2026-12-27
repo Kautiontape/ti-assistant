@@ -1,3 +1,4 @@
+import { markHandover } from "../../../../src/fork/actions/handover"; // ktn seam S25
 import { markLatvinia } from "../../../../src/fork/actions/latvinia"; // ktn seam S23
 import { getForkHandler } from "../../../../src/fork/actions/registry"; // ktn seam S4
 import { forkAfterUpdate } from "../../../../src/fork/server/afterUpdate"; // ktn seam S9
@@ -412,6 +413,7 @@ function updateInTransaction(
     ]);
     gameData.actionLog = currentTurn;
     await forkGuard(t, gameRef, gameData, data); // ktn seam S9
+    markHandover(gameData, data); // ktn seam S25
 
     // TODO: Validate actions.
     let handler: Optional<Handler>;

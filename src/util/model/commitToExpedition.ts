@@ -1,3 +1,4 @@
+import { edgeStays } from "../../fork/actions/edge"; // ktn seam S20
 import { Optional } from "../types/types";
 import { objectEntries, objectKeys } from "../util";
 import { ClaimPlanetHandler, UnclaimPlanetHandler } from "./claimPlanet";
@@ -112,7 +113,7 @@ export class CommitToExpeditionHandler implements Handler {
         };
       }
       // TODO: If this was the 6th expedition, add ownership of Thunder's Edge based on rules.
-      if (total >= 6 && topFaction) {
+      if (total >= 6 && !edgeStays(this, expedition) && topFaction) { // ktn seam S20
         const handler = new ClaimPlanetHandler(this.gameData, {
           action: "CLAIM_PLANET",
           event: {
@@ -128,7 +129,7 @@ export class CommitToExpeditionHandler implements Handler {
     } else {
       updates[`expedition.${this.data.event.expedition}`] = "DELETE";
       // TODO: If this was the 6th expedition, remove ownership of Thunder's Edge.
-      if (total >= 5) {
+      if (total >= 5 && !edgeStays(this, expedition)) { // ktn seam S20
         const handler = new UnclaimPlanetHandler(this.gameData, {
           action: "UNCLAIM_PLANET",
           event: {

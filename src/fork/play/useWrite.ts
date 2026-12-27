@@ -14,6 +14,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
+import { askedBy, markHandover } from "../actions/handover";
 import { markLatvinia } from "../actions/latvinia";
 import { onTable, revealedIn, votesIn } from "../actions/onTable";
 import { SAVED_ALREADY } from "../actions/repeat";
@@ -108,6 +109,11 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
       const now = since().find((x) => x.data.action === e.action && (e.action === "CAST_VOTES"
         ? (x.data.event as { faction?: string }).faction === ev.faction : (x.data.event as { rider?: string }).rider === ev.rider));
       return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null, ...agenda() };
+    }
+    case "UNPLAY_RIDER": {
+      // The rider this phone means to take off: played again meanwhile, it stays.
+      const now = since().find((x) => x.data.action === "PLAY_RIDER" && x.data.event.rider === e.event.rider);
+      return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null, ...same() };
     }
     case "REVEAL_AGENDA":
       // A second reveal, from a phone that still shows nothing on the table, would put two agendas there.
@@ -209,6 +215,7 @@ function useCheckedUpdate() {
     try {
       databaseFns.update((stored) => {
         markLatvinia(stored, data); // as the server is about to
+        markHandover(stored, data);
         const handler = getHandler(stored, data);
         if (!handler || !handler.validate()) return stored;
         updateGameData(stored, handler.getUpdates());
@@ -266,8 +273,9 @@ export type Seen = { state: GameState; log: ActionLog; agendas: Partial<Record<A
 export interface Toast { id: number; head?: string; text: string; saved?: boolean; undo?: boolean; tone?: "error"; waiting?: boolean; as?: FactionId }
 
 // `locked` runs instead of a write while the game is view-only (it has a password
-// this device hasn't entered); /play opens its password sheet.
-export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLog) => string, table = false, locked?: () => void) {
+// this device hasn't entered); /play opens its password sheet. `asks`: what a good save's message adds about a card
+// that should perhaps change hands because of it (handover.ts marks the events as they are saved).
+export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLog) => string, table = false, locked?: () => void, asks?: (events: GameUpdateData[]) => string) {
   const dataUpdate = useDataUpdate();
   const send = useCheckedUpdate();
   const undo = useCheckedUndo();
@@ -286,6 +294,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   // Who the last good save was for, apart from the toast: a tap that came too early rewrites that one.
   const [savedFor, setSavedFor] = useState<{ as?: FactionId; more?: boolean }>();
   const lastId = useRef<Optional<string>>(undefined);
+  const ownLine = useRef(false); // the server's log has the last good save as its newest action
   const partial = useRef<Optional<{ key: string; done: number; id: string; at: number }>>(undefined);
   const saving = useRef<Optional<string>>(undefined); // the save under way
   const ids = useRef(new Set<string>()); // the actor ids of this phone's saves
@@ -392,7 +401,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       const own = expectFor(lead ?? event, opened?.state ?? state, opened?.log ?? log, opened?.agendas ?? agendas, cards, objectives, tfCards, events.slice(from, done), opened?.follow);
       replaced ||= (event.action === "CAST_VOTES" || event.action === "PLAY_RIDER") && !!own?.prior;
       // With a step named: the saves for that choice this phone's newest log shows (not a sheet's from when it opened).
-      const named = choice ? { ...own, step: stepShown(log, choice, sequenceNum + done - from) } : own;
+      const named = choice ? { ...own, step: { ...stepShown(log, choice, sequenceNum + done - from), ...askedBy(log, choice) } } : own;
       const expect = inTurn && event.action !== "ADVANCE_PHASE" ? { turn: turnShown(opened?.state ?? state, opened?.log ?? log), ...named } : named;
       // `restored`: the restore this screen (or the sheet, when it opened) shows; one from before a restore is refused (savesModel.ts).
       const res = await send(withActor({ ...event, ...(expect ? { expect } : {}), restored: restoreSeen(opened?.state ?? state) } as unknown as GameUpdateData, actor));
@@ -403,14 +412,16 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
       // Some writes cancel an earlier entry instead of adding one (taking back a
       // tech or an objective scored this turn, "Back to the game"). Offer Undo only
       // if the server's newest action is this one, whole: with another phone's save in the middle Undo would take
-      // back half of it, and a move (Support for the Throne, a changed vote) replaced an entry Undo can't bring back.
+      // back half of it, and a changed vote replaced an entry Undo can't bring back.
       let undoable = !replaced;
+      ownLine.current = false;
       try {
         const group = newestGroup(await serverNewest());
         undoable &&= groupKey(group) === actor.id && group.length >= Math.min(events.length, NEWEST);
+        ownLine.current = undoable;
       } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
-      show({ text: label, saved: true, as: table ? undefined : actor.as, undo: undoable });
+      show({ text: label + (asks?.(events) ?? ""), saved: true, as: table ? undefined : actor.as, undo: undoable });
       setSavedFor({ as: actor.as, more: events.every((e) => OPENS_NEXT_STEP.has(e.action)
         && (e.action !== "LOSE_TF_CARD" || e.event.faction === actor.as)) }); // Genophage discards another player's card, and is done
       return true;
@@ -451,7 +462,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   }
 
   // A take-back leaves no line in the log, so the newest one isn't it: after such a save, Undo in its message saves these events.
-  const undoWith = (...tap: Parameters<typeof write>) => { putBack.current = tap; setToast((t) => (t?.saved ? { ...t, undo: true } : t)); };
+  // Not where that save did leave a line that Undo can take back.
+  const undoWith = (...tap: Parameters<typeof write>) => { if (ownLine.current) return; putBack.current = tap; setToast((t) => (t?.saved ? { ...t, undo: true } : t)); };
 
   // Undo this phone's last action (from the toast), or the action a button was
   // drawn with (`shown`, from groupKey). Only if it is still the server's newest

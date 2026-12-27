@@ -3,6 +3,7 @@
 import { getActionCardTargets, getClaimedPlanets, getFactionVotes, getPlayedRiders, getPromissoryTargets } from "../../util/actionLog";
 import { canResearchTech, getFactionPreReqs } from "../../util/techs";
 import { ActionLog, Optional } from "../../util/types/types";
+import { keptText } from "../actions/handover";
 import { tfSentence } from "../tfplay/tf";
 import { moreSentence, pointSuffix, type ManualPoints } from "./logText";
 
@@ -76,7 +77,7 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
       return `played ${ev.action}`;
     case "UNSELECT_ACTION": return `changed their mind about ${ev.action === "Tactical" || ev.action === "Component" ? `a ${String(ev.action).toLowerCase()} action` : ev.action}`;
     // The first to take Mecatol Rex gets the Custodians token's point (upstream's TacticalAction).
-    case "CLAIM_PLANET": return `took control of ${ev.planet}${ev.prevOwner ? ` from ${name(ev.prevOwner)}` : ev.planet === "Mecatol Rex" ? " and the Custodians token (+1 point)" : ""}${pointSuffix(e.data, name)}`;
+    case "CLAIM_PLANET": return `took control of ${ev.planet}${ev.prevOwner ? ` from ${name(ev.prevOwner)}` : ev.planet === "Mecatol Rex" && ev.custodians !== false ? " and the Custodians token (+1 point)" : ""}${pointSuffix(e.data, name)}`;
     case "UNCLAIM_PLANET": return `lost ${ev.planet}${pointSuffix(e.data, name)}`;
     case "ADD_ATTACHMENT": return `attached ${ev.attachment} to ${ev.planet}`;
     case "REMOVE_ATTACHMENT": return `removed ${ev.attachment} from ${ev.planet}`;
@@ -139,6 +140,7 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "END_COMBAT":
       return ev.winner === "None" ? `ended the combat with ${name(ev.defender)} with no winner`
         : ev.winner === ev.faction ? `won the combat against ${name(ev.defender)}` : `lost the combat to ${name(ev.defender)}`;
+    case "KEEP_CARD": return keptText(ev as KeepCardEvent, name);
     case "CONTINUE_GAME": return "The game continued";
     default: { // logText.ts (with the Shard's point on LOSE_RELIC, PURGE_RELIC, UNPURGE_RELIC); Twilight's Fall (src/fork/tfplay/tf.ts)
       const more = moreSentence(e.data, who);

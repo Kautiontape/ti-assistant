@@ -144,11 +144,19 @@ export function settledByOrder({ variant, points, partners, target, secondary }:
   // The points each player had when the phase began.
   const before = { ...points };
   const add = (id: string, n: number) => { before[id] = (before[id] ?? 0) + n; };
+  // Support for the Throne logs both halves of a move (seam S22): only a card lost in all counts, not one given and taken back.
+  const lost = new Map<string, number>();
   for (const { data: d } of log) {
     if (d.action === "ADVANCE_PHASE") break;
     if (d.action === "MANUAL_VP_UPDATE") add(d.event.faction, Math.max(0, -d.event.vps));
     if (d.action !== "SCORE_OBJECTIVE" && d.action !== "UNSCORE_OBJECTIVE") continue;
     const o = objectives[d.event.objective];
+    if (d.event.key) {
+      const card = `${d.event.faction}/${d.event.key}`, was = lost.get(card) ?? 0, now = was + (d.action === "UNSCORE_OBJECTIVE" ? 1 : -1);
+      lost.set(card, now);
+      add(d.event.faction, (Math.max(0, now) - Math.max(0, was)) * (o?.points ?? 0));
+      continue;
+    }
     if (d.action === "UNSCORE_OBJECTIVE") add(d.event.faction, o?.points ?? 0);
     else if (o && scoredInOrder(o)) add(d.event.faction, -o.points);
   }
