@@ -2,7 +2,7 @@
 // The question every phone shows when a card on the table should perhaps go to another player with its point
 // (src/fork/actions/handover.ts). The app never moves it: one tap here does, or says it stays.
 import { useMemo } from "react";
-import { useActionLog, useCurrentTurn, useRelics } from "../../context/dataHooks";
+import { useActionLog, useRelics } from "../../context/dataHooks";
 import { useObjectives } from "../../context/objectiveDataHooks";
 import { Events } from "../../util/api/events";
 import { askText, handKey, keptText, openHandovers, ruleText, type OpenHandover } from "../actions/handover";
@@ -14,7 +14,8 @@ export function HandoverCards({ ctx }: { ctx: Ctx }) {
   const objectives = useObjectives();
   const relics = useRelics();
   const asked = useMemo(() => openHandovers(log, { objectives, relics }), [log, objectives, relics]);
-  return <>{asked.map((h) => <HandoverCard key={handKey(h)} h={h} ctx={ctx} />)}</>;
+  // The log keeps the name a player had (the Firmament once it is the Obsidian): nothing can be saved for one who isn't in the game.
+  return <>{asked.filter((h) => ctx.factions[h.from] && ctx.factions[h.to]).map((h) => <HandoverCard key={handKey(h)} h={h} ctx={ctx} />)}</>;
 }
 
 // What moving the card saves, as the table's own ways to do it by hand do (NowStatus.tsx, PlayerEdit.tsx, Objectives.tsx).
@@ -26,21 +27,15 @@ function move(h: OpenHandover, from: FactionId, to: FactionId): GameUpdateData[]
 
 function HandoverCard({ h, ctx }: { h: OpenHandover; ctx: Ctx }) {
   const { short, line, w } = ctx;
-  const turn = useCurrentTurn();
   const from = short(h.from), to = short(h.to), support = h.card === "Support for the Throne";
   const step = ["hand-over", handKey(h)] as const;
   const subject = ctx.subject(h.entry);
   const answer = async () => {
     const label = support ? `${from} returned Support for the Throne to ${to}` : `${from} gave ${h.card} to ${to}`;
     if (!(await w.choose(step, h.half ? move(h, h.from, h.to).slice(1) : move(h, h.from, h.to), label))) return;
-    // Upstream drops a card's coming and its going in one turn from the log together, so this has no line of its own for
-    // Undo to take back: then Undo in the message gives the card back to the player who had it.
-    const same = (e: ActionLogEntry<GameUpdateData>) => {
-      const d = e.data;
-      if (d.action === "SCORE_OBJECTIVE" || d.action === "UNSCORE_OBJECTIVE") return d.event.objective === h.card && (!support || d.event.key === h.to) && d.event.faction === (d.action === "SCORE_OBJECTIVE" ? h.from : h.to);
-      return (d.action === "GAIN_RELIC" || d.action === "LOSE_RELIC") && d.event.relic === h.card && d.event.faction === (d.action === "GAIN_RELIC" ? h.from : h.to);
-    };
-    if (!h.half && turn.some(same)) w.undoWith(move(h, h.to, h.from), support ? `${from} has ${to}'s Support for the Throne again` : `${from} has ${h.card} again`);
+    // Upstream drops a card's coming and its going in one turn from the log together, so then this has no line of its own
+    // for Undo to take back: Undo in the message gives the card back to the player who had it.
+    w.undoWith(move(h, h.to, h.from), `${from} has ${support ? `${to}'s Support for the Throne` : h.card} again`, undefined, undefined, undefined, step);
   };
   const keep = () => {
     const event: KeepCardEvent = { faction: h.from, card: h.card, to: h.to, ...(h.law ? { law: true } : {}) };

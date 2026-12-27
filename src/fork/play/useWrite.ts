@@ -459,7 +459,8 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
   }
 
   // A take-back leaves no line in the log, so the newest one isn't it: after such a save, Undo in its message saves these events.
-  const undoWith = (...tap: Parameters<typeof write>) => { putBack.current = tap; setToast((t) => (t?.saved ? { ...t, undo: true } : t)); };
+  // Not where that save did leave a line that Undo can take back.
+  const undoWith = (...tap: Parameters<typeof write>) => { if (lastId.current) return; putBack.current = tap; setToast((t) => (t?.saved ? { ...t, undo: true } : t)); };
 
   // Undo this phone's last action (from the toast), or the action a button was
   // drawn with (`shown`, from groupKey). Only if it is still the server's newest

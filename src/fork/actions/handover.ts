@@ -119,13 +119,23 @@ export function openHandovers(log: ActionLog, game: Table): OpenHandover[] {
       // Somebody else had the card by a newer question: it changed hands since.
       if (done.has(key) || later.some((l) => sameCard(l, h) && l.from !== h.from)) continue;
       done.add(key);
-      const half = nobodyHas(game, h) && h.card !== SUPPORT && log.slice(0, at).some((x) => moved(x, h) === -1 && tapOf(x.data)?.choice === choiceFor(h));
-      if (half ? log.slice(0, at).some((x) => x.data.action === "PURGE_RELIC" && moved(x, h)) : !holds(game, h) || left(log.slice(0, at), h)) continue;
+      const since = log.slice(0, at), half = onItsWay(since, game, h);
+      if (!half && (!holds(game, h) || left(since, h))) continue;
       out.push({ ...h, entry: e, ...(half ? { half } : {}) });
     }
     later.push(...hands);
   }
   return out;
+}
+
+// Whether the give stopped half way: nobody has the card, and the last thing that happened to it is that this answer took
+// it from the player who had it. (That line is missing if they had gained it in the same turn: upstream drops both.)
+function onItsWay(since: ActionLog, game: Table, h: Handover) {
+  if (h.card === SUPPORT || !nobodyHas(game, h)) return false;
+  const last = since.find(({ data: d }) => (h.law
+    ? ((d.action === "SCORE_OBJECTIVE" || d.action === "UNSCORE_OBJECTIVE") && d.event.objective === h.card) || ((d.action === "REPEAL_AGENDA" || d.action === "RESOLVE_AGENDA") && d.event.agenda === h.card)
+    : (d.action === "GAIN_RELIC" || d.action === "LOSE_RELIC" || d.action === "PURGE_RELIC") && d.event.relic === h.card));
+  return !last || (moved(last, h) === -1 && tapOf(last.data)?.choice === choiceFor(h));
 }
 
 // Whether the card left that player and came back since: given again, it isn't the card the question was about.
