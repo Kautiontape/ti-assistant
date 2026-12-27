@@ -43,7 +43,7 @@ export type Expect = {
   seq?: number; // with `same`: the game's sequenceNum when it was tapped, so a phone that has seen everything is never refused
   top?: string | null; // with `same`: the newest log entry the phone showed (a save that writes only the log doesn't move sequenceNum)
   takesBack?: boolean; // UNDO_GENOME / LEAVE_SPLICE / HIDE_EDICT: the phone showed the line this save takes back (sameSave.ts)
-  prior?: string | null; // CAST_VOTES / PLAY_RIDER / SWAP_MAP_TILES: the faction's vote (the rider, this turn's swap) the phone showed, as eventKey(), null for none
+  prior?: string | null; // CAST_VOTES / PLAY_RIDER / UNPLAY_RIDER / SWAP_MAP_TILES: the faction's vote (the rider, this turn's swap) the phone showed, as eventKey(), null for none
   noEdict?: boolean; // CHOOSE_EDICT: the phone showed no edict chosen yet for this slot (the tyrant's or Radiant Aur's)
   scored?: number; // SCORE_OBJECTIVE / UNSCORE_OBJECTIVE: how often the phone showed it scored (timesScored)
   picks?: number; // a splice pick: how many had been taken when the phone showed whose pick it is
@@ -228,11 +228,11 @@ export async function forkGuard(t: Transaction, gameRef: DocumentReference<Docum
     const now = turn.find((e) => e.data.action === "SWAP_MAP_TILES");
     if ((now ? eventKey((now.data as { event?: unknown }).event) : null) !== ex.prior) throw new ForkConflict("the map was just changed on another phone");
   }
-  if (ex.prior !== undefined && (data.action === "CAST_VOTES" || data.action === "PLAY_RIDER")) {
-    // Two phones writing the same faction's vote (or the same rider): the one that didn't see the other's is refused.
+  if (ex.prior !== undefined && (data.action === "CAST_VOTES" || data.action === "PLAY_RIDER" || data.action === "UNPLAY_RIDER")) {
+    // Two phones writing the same faction's vote (or the same rider, or one taking it off): the one that didn't see the other's is refused.
     const vote = data.action === "CAST_VOTES";
     const ev = data.event as { faction?: string; rider?: string };
-    const same = (e: ActionLogEntry<GameUpdateData>) => e.data.action === data.action
+    const same = (e: ActionLogEntry<GameUpdateData>) => e.data.action === (vote ? "CAST_VOTES" : "PLAY_RIDER")
       && (vote ? (e.data.event as { faction?: string }).faction === ev.faction : (e.data.event as { rider?: string }).rider === ev.rider);
     const now = turn.find(same); // the turn is newest first
     const key = now ? eventKey((now.data as { event?: unknown }).event) : null;

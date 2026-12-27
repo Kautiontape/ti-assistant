@@ -110,6 +110,11 @@ function expectFor(e: GameUpdateData, state: GameState, log: ActionLog, agendas:
         ? (x.data.event as { faction?: string }).faction === ev.faction : (x.data.event as { rider?: string }).rider === ev.rider));
       return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null, ...agenda() };
     }
+    case "UNPLAY_RIDER": {
+      // The rider this phone means to take off: played again meanwhile, it stays.
+      const now = since().find((x) => x.data.action === "PLAY_RIDER" && x.data.event.rider === e.event.rider);
+      return { prior: now ? eventKey((now.data as { event?: unknown }).event) : null, ...same() };
+    }
     case "REVEAL_AGENDA":
       // A second reveal, from a phone that still shows nothing on the table, would put two agendas there.
       return { agenda: onTable(since()) };
