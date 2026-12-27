@@ -3,6 +3,7 @@
 import { getActionCardTargets, getClaimedPlanets, getFactionVotes, getPlayedRiders, getPromissoryTargets } from "../../util/actionLog";
 import { canResearchTech, getFactionPreReqs } from "../../util/techs";
 import { ActionLog, Optional } from "../../util/types/types";
+import { keptText } from "../actions/handover";
 import { tfSentence } from "../tfplay/tf";
 import { moreSentence, pointSuffix, type ManualPoints } from "./logText";
 
@@ -139,6 +140,7 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "END_COMBAT":
       return ev.winner === "None" ? `ended the combat with ${name(ev.defender)} with no winner`
         : ev.winner === ev.faction ? `won the combat against ${name(ev.defender)}` : `lost the combat to ${name(ev.defender)}`;
+    case "KEEP_CARD": return `kept ${keptText(ev as KeepCardEvent, name)}`;
     case "CONTINUE_GAME": return "The game continued";
     default: { // logText.ts (with the Shard's point on LOSE_RELIC, PURGE_RELIC, UNPURGE_RELIC); Twilight's Fall (src/fork/tfplay/tf.ts)
       const more = moreSentence(e.data, who);

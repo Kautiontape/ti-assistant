@@ -14,6 +14,7 @@ import { useGameState } from "../../context/stateDataHooks";
 import { useDataUpdate } from "../../util/api/dataUpdate";
 import { ACTION_TURN_BOUNDARIES, getCurrentTurnLogEntries, TURN_BOUNDARIES } from "../../util/api/actionLog";
 import { eventKey } from "../actions/eventKey";
+import { markHandover } from "../actions/handover";
 import { markLatvinia } from "../actions/latvinia";
 import { onTable, revealedIn, votesIn } from "../actions/onTable";
 import { SAVED_ALREADY } from "../actions/repeat";
@@ -209,6 +210,7 @@ function useCheckedUpdate() {
     try {
       databaseFns.update((stored) => {
         markLatvinia(stored, data); // as the server is about to
+        markHandover(stored, data);
         const handler = getHandler(stored, data);
         if (!handler || !handler.validate()) return stored;
         updateGameData(stored, handler.getUpdates());
@@ -266,8 +268,9 @@ export type Seen = { state: GameState; log: ActionLog; agendas: Partial<Record<A
 export interface Toast { id: number; head?: string; text: string; saved?: boolean; undo?: boolean; tone?: "error"; waiting?: boolean; as?: FactionId }
 
 // `locked` runs instead of a write while the game is view-only (it has a password
-// this device hasn't entered); /play opens its password sheet.
-export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLog) => string, table = false, locked?: () => void) {
+// this device hasn't entered); /play opens its password sheet. `asks`: what a good save's message adds about a card
+// that should perhaps change hands because of it (handover.ts marks the events as they are saved).
+export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLog) => string, table = false, locked?: () => void, asks?: (events: GameUpdateData[]) => string) {
   const dataUpdate = useDataUpdate();
   const send = useCheckedUpdate();
   const undo = useCheckedUndo();
@@ -410,7 +413,7 @@ export function useWrite(seat: Optional<FactionId>, describe: (entries: ActionLo
         undoable &&= groupKey(group) === actor.id && group.length >= Math.min(events.length, NEWEST);
       } catch { /* offline: keep Undo; it re-checks */ }
       lastId.current = undoable ? actor.id : undefined;
-      show({ text: label, saved: true, as: table ? undefined : actor.as, undo: undoable });
+      show({ text: label + (asks?.(events) ?? ""), saved: true, as: table ? undefined : actor.as, undo: undoable });
       setSavedFor({ as: actor.as, more: events.every((e) => OPENS_NEXT_STEP.has(e.action)
         && (e.action !== "LOSE_TF_CARD" || e.event.faction === actor.as)) }); // Genophage discards another player's card, and is done
       return true;

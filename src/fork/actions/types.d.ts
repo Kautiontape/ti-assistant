@@ -6,12 +6,14 @@ interface StartCombatEvent {
   defender: FactionId;
   kind: "space" | "ground";
   planet?: PlanetId;
+  hands?: Handover[];
 }
 
 interface EndCombatEvent {
   faction: FactionId; // the attacker, matching its START_COMBAT
   defender: FactionId;
   winner: FactionId | "None";
+  hands?: Handover[];
 }
 
 interface StartCombatData { action: "START_COMBAT"; event: StartCombatEvent }
@@ -21,6 +23,25 @@ interface UnendCombatData { action: "UNEND_COMBAT"; event: EndCombatEvent }
 
 // Joins upstream's own (src/util/types/api.d.ts): Book of Latvinia gave its point (latvinia.ts, seam S23).
 interface PlayComponentEvent { scored?: boolean }
+
+// A card on the table that should perhaps go from one player to another with its point, because of what this entry
+// records (handover.ts, seam S25). Set by the server. `law`: the card is a law, not the relic of the same name.
+interface Handover {
+  card: "Support for the Throne" | "Shard of the Throne" | "The Crown of Emphidia";
+  law?: boolean;
+  from: FactionId; // who has it
+  to: FactionId; // who would get it
+}
+interface ClaimPlanetEvent { hands?: Handover[] }
+
+// "Not this time": the card stays with the player who has it.
+interface KeepCardEvent {
+  faction: FactionId;
+  card: Handover["card"];
+  law?: boolean;
+  to: FactionId; // who would have got it
+}
+interface KeepCardData { action: "KEEP_CARD"; event: KeepCardEvent }
 
 // Sent by /play's undo only, never logged (src/fork/actions/agendaUndo.ts).
 interface UnresolveAgendaEvent {
@@ -38,4 +59,4 @@ interface UnrevealSubAgendaEvent {
 }
 interface UnrevealSubAgendaData { action: "UNREVEAL_SUB_AGENDA"; event: UnrevealSubAgendaEvent }
 
-type ForkUpdateData = StartCombatData | UnstartCombatData | EndCombatData | UnendCombatData | UnrevealSubAgendaData | UnresolveAgendaData;
+type ForkUpdateData = StartCombatData | UnstartCombatData | EndCombatData | UnendCombatData | KeepCardData | UnrevealSubAgendaData | UnresolveAgendaData;

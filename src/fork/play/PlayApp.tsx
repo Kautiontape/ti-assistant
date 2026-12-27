@@ -16,12 +16,14 @@ import styles from "./play.module.scss";
 import { useWrite } from "./useWrite";
 import { useUndoKey } from "./undoKey";
 import { answerEntry, answerOf } from "../actions/secondary";
+import { askLine } from "../actions/handover";
 import { turnMoved, turnShown, type TurnShown } from "../actions/turnStart";
 import NowEdict from "../tfplay/NowEdict"; // Twilight's Fall (tfall)
 import { TfSetupCard, TyrantCard } from "../tfplay/TfTable";
 import { useRegisterTfNames } from "../tfplay/TfThings";
 import NowAction from "./NowAction";
 import { CombatBanner, EndCombatSheet, StartCombatSheet } from "./Combat";
+import { HandoverCards } from "./Handovers";
 import { ActionCardButton, ActionCardSheet } from "./NowActionCards";
 import { PointsButton, PointsSheet } from "./NowPoints";
 import { ExpeditionCard, ExpeditionSheet } from "./NowExpedition";
@@ -139,7 +141,7 @@ export default function PlayApp() {
     } catch { return; }
     setOpened((o) => o ?? { sheet: { kind: "seat" }, phase: `${state.phase}:${state.round}` });
   }, [gameId]);
-  const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }));
+  const w = useWrite(seat, describe, table, () => setSheet({ kind: "unlock" }), (events) => askLine(events, short));
   // A sheet that acts in one phase (reveal, vote, pass…) closes when the phase or round ends,
   // so it can't act on a phase that's over; sheets that only show or edit the game stay.
   // Not while this phone's own write is saving: its sheet may be what moved the phase on. Once it's done, the
@@ -252,6 +254,7 @@ export default function PlayApp() {
             {phase !== "END" ? <GameEndBanner {...ctx} /> : null}
             {phase === "SETUP" ? <TfSetupCard ctx={ctx} /> : null}
             <CombatBanner ctx={ctx} />
+            {phase !== "END" ? <HandoverCards ctx={ctx} /> : null}
             {phase === "END" ? <NowEnd {...ctx} /> : phase === "ACTION" ? <NowAction {...turnCtx} /> : phase === "STRATEGY" ? <NowStrategy {...turnCtx} /> : phase === "STATUS" ? <NowStatus {...ctx} /> : phase === "AGENDA" ? <NowAgenda {...ctx} /> : phase === "SETUP" ? <NowSetup {...ctx} /> : phase === "EDICT" ? <NowEdict {...ctx} /> : <NotNativeYet phase={phase} gameId={gameId} seat={seat} />}
             <PhotoReminder ctx={ctx} />
             {phase === "ACTION" || phase === "STATUS" || phase === "AGENDA" || phase === "STRATEGY" ? (
