@@ -19,6 +19,9 @@ interface UnstartCombatData { action: "UNSTART_COMBAT"; event: StartCombatEvent 
 interface EndCombatData { action: "END_COMBAT"; event: EndCombatEvent }
 interface UnendCombatData { action: "UNEND_COMBAT"; event: EndCombatEvent }
 
+// Joins upstream's own (src/util/types/api.d.ts): Book of Latvinia gave its point (latvinia.ts, seam S23).
+interface PlayComponentEvent { scored?: boolean }
+
 // Sent by /play's undo only, never logged (src/fork/actions/agendaUndo.ts).
 interface UnresolveAgendaEvent {
   agenda: AgendaId;

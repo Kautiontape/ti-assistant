@@ -12,6 +12,7 @@ import Link from "next/link";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import FactionIcon from "../../components/FactionIcon/FactionIcon";
 import { Optional } from "../../util/types/types";
+import { useBackCloses } from "./back";
 import kit from "./kit.module.scss";
 
 export { kit };
@@ -270,6 +271,7 @@ function Popout({ anchor, pinned, content, sheet, close }: PopState & { content:
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<Optional<{ top: number; left: number }>>();
   const titleId = useId();
+  useBackCloses(close, pinned);
   useLayoutEffect(() => {
     if (sheet || !box.current) return;
     const a = anchor.getBoundingClientRect(), b = box.current.getBoundingClientRect();
@@ -357,6 +359,7 @@ export function Sheet({ title, close, children, dock }: { title: string; close: 
   // A docked sheet stays when its subject changes, and `close` is then the new one's.
   const latest = useRef(close);
   useEffect(() => { latest.current = close; });
+  useBackCloses(close);
   useEffect(() => {
     const prev = document.activeElement as Optional<HTMLElement>;
     box.current?.focus({ preventScroll: true });

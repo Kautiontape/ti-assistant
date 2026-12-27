@@ -98,7 +98,7 @@ export function TyrannusPrimary({ active, ctx, allowSpeakerToBeTyrant }: { activ
       {speakerPick ? (
         <>
           <p className={kit.confirm}>{short(speakerBefore)} gives {short(speakerPick)} the speaker token?</p>
-          <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetSpeakerEvent(speakerPick)], `${short(speakerPick)} is the new speaker`, active)}>Make {short(speakerPick)} the speaker</Button>
+          <Button kind="primary" block disabled={w.pending} onClick={() => w.choose("tf-speaker", [Events.SetSpeakerEvent(speakerPick)], `${short(speakerPick)} is the new speaker`, active)}>Make {short(speakerPick)} the speaker</Button>
         </>
       ) : null}
       {allowSpeakerToBeTyrant && !speakerChange ? null : (
@@ -108,7 +108,7 @@ export function TyrannusPrimary({ active, ctx, allowSpeakerToBeTyrant }: { activ
           {tyrantPick ? (
             <>
               <p className={kit.confirm}>{tyrantBefore ? `${short(tyrantBefore)} gives ${short(tyrantPick)} the benediction token, making them the tyrant?` : `${short(tyrantPick)} takes the benediction token, becoming the tyrant?`}</p>
-              <Button kind="primary" block disabled={w.pending} onClick={() => w.write([Events.SetTyrantEvent(tyrantPick)], `${short(tyrantPick)} is the tyrant`, active)}>Make {short(tyrantPick)} the tyrant</Button>
+              <Button kind="primary" block disabled={w.pending} onClick={() => w.choose("tf-tyrant", [Events.SetTyrantEvent(tyrantPick)], `${short(tyrantPick)} is the tyrant`, active)}>Make {short(tyrantPick)} the tyrant</Button>
             </>
           ) : null}
         </>
@@ -132,7 +132,7 @@ function AeternaPrimary({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   const mecatol = planets["Mecatol Rex"]?.owner === active;
   return (
     <div style={{ display: "grid", gap: 8 }}>
-      <Button kind={scored.length || gotParadigm.length ? "secondary" : "primary"} block onClick={() => open({ kind: "score", faction: active, which: "public", anyPhase: true })}
+      <Button kind={scored.length || gotParadigm.length ? "secondary" : "primary"} block onClick={() => open({ kind: "score", faction: active, which: "public", anyPhase: true, step: "aeterna" })}
         detail={scored.length ? "Change it" : "If they meet its requirements"}>{scored.length ? `Scored ${scored.map((id) => objectives[id]?.name ?? id).join(", ")}` : "Score a public objective"}</Button>
       {!scored.length ? (
         <Button block onClick={() => setParadigm(true)} detail={gotParadigm.length ? undefined : "If they can't score one"}>

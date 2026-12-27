@@ -1,3 +1,4 @@
+import { markLatvinia } from "../../../../src/fork/actions/latvinia"; // ktn seam S23
 import { getForkHandler } from "../../../../src/fork/actions/registry"; // ktn seam S4
 import { forkAfterUpdate } from "../../../../src/fork/server/afterUpdate"; // ktn seam S9
 import { ForkConflict, forkGuard } from "../../../../src/fork/server/guard"; // ktn seam S9
@@ -580,6 +581,7 @@ function updateInTransaction(
         break;
       }
       case "PLAY_COMPONENT": {
+        markLatvinia(gameData, data); // ktn seam S23
         handler = new PlayComponentHandler(gameData, data);
         break;
       }

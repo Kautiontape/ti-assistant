@@ -120,7 +120,7 @@ export function BaalSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
         <>
           <p className={kit.confirm}>Replace system {pick}{systems[pick as SystemId]?.planets.length ? ` and purge ${label(pick)}` : ""}? Ba'al is purged too.</p>
           <Button kind="primary" block disabled={w.pending} onClick={async () => {
-            if (await w.write([Events.PlayAdjudicatorBaalEvent(pick as SystemId)], `${short(MUAAT)} replaced system ${pick} with the supernova (Adjudicator Ba'al)`, MUAAT)) close();
+            if (await w.choose("baal", [Events.PlayAdjudicatorBaalEvent(pick as SystemId)], `${short(MUAAT)} replaced system ${pick} with the supernova (Adjudicator Ba'al)`, MUAAT)) close();
           }}>Replace system {pick}</Button>
         </>
       ) : null}
@@ -156,7 +156,7 @@ function martyrWrite(id: FactionId, scored: boolean, ctx: Ctx) {
   const { w, short } = ctx;
   return scored
     ? w.write([Events.UnscoreObjectiveEvent(id, MARTYR)], `${short(id)} took back ${MARTYR}`, id)
-    : w.write([Events.ScoreObjectiveEvent(id, MARTYR)], `${short(id)} scored ${MARTYR}`, id);
+    : w.choose("martyr", [Events.ScoreObjectiveEvent(id, MARTYR)], `${short(id)} scored ${MARTYR}`, id);
 }
 
 export function MartyrRows({ actor, ctx }: { actor: FactionId; ctx: Ctx }) {

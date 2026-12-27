@@ -12,6 +12,7 @@ import {
 import { use, useEffect } from "react";
 import DBConnection from "../../src/data/DBConnection";
 import { ActionLog, Optional } from "../../src/util/types/types";
+import { timersFromBefore } from "../fork/server/savesModel"; // ktn seam S15
 import { DatabaseFnsContext } from "./contexts";
 
 export default function DBListener({
@@ -36,6 +37,7 @@ export default function DBListener({
     // ahead of the server. Whether the clock is paused is the server's to say.
     function withServerTimers(timers: Timers): Timers {
       if (!serverTimers) return timers;
+      if (timersFromBefore(serverTimers, timers)) return serverTimers; // a restore put the clock back (docs/ktn/recovery.md)
       return (timers.game ?? 0) > (serverTimers.game ?? 0)
         ? { ...timers, paused: serverTimers.paused }
         : serverTimers;
@@ -79,7 +81,10 @@ export default function DBListener({
 
     unlistenFns.push(
       onSnapshot(doc(db, gameCollection, gameId), (doc) => {
-        const storedData = doc.data() as StoredGameData;
+        // ktn seam S15: the game is gone from the database. The phone keeps what it
+        // shows, and takes the game again once it is rebuilt (docs/ktn/recovery.md).
+        const storedData = doc.data() as Optional<StoredGameData>;
+        if (!storedData) return;
 
         databaseFns.update((oldData) => {
           const actionLog = serverLog ?? oldData.actionLog ?? []; // ktn seam S15

@@ -75,14 +75,16 @@ export function useMessages(gameId: string, seat: string | undefined, open: bool
     try { localStorage.setItem(seenKey(gameId, seat), JSON.stringify(next)); window.dispatchEvent(new Event(SEEN_EVENT)); } catch { setSeen(next); }
   }, [gameId, seat]);
 
-  // Sends, then adds the line at once; the next poll confirms it.
-  const send = useCallback(async (to: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+  // Sends, then adds the line at once (unless a poll has already brought it); the next poll confirms it.
+  // The same id again is the same message: the server stores it once.
+  const send = useCallback(async (to: string, text: string, id: string): Promise<{ ok: true } | { ok: false; error: string }> => {
     const stop = new AbortController(), late = setTimeout(() => stop.abort(), SEND_WAIT_MS);
     try {
-      const r = await fetch(url(gameId), { method: "POST", headers: { "Content-Type": "application/json", ...seatHeaders(gameId) }, body: JSON.stringify({ to, text }), signal: stop.signal });
+      const r = await fetch(url(gameId), { method: "POST", headers: { "Content-Type": "application/json", ...seatHeaders(gameId) }, body: JSON.stringify({ to, text, id }), signal: stop.signal });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return { ok: false, error: j.error ?? "That didn't send." };
-      if (j.line && alive.current) setSt((s) => ({ ...s, lines: [...s.lines, j.line] }));
+      const line = j.line as Line | undefined;
+      if (line && alive.current) setSt((s) => (s.lines.some((l) => l.at === line.at && l.from === line.from && l.to === line.to) ? s : { ...s, lines: [...s.lines, line] }));
       return { ok: true };
     } catch { return { ok: false, error: "Couldn't reach the server. Your message is still in the box." }; }
     finally { clearTimeout(late); }

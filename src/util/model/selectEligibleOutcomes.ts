@@ -29,7 +29,8 @@ export class SelectEligibleOutcomesHandler implements Handler {
       if (this.data.event.outcomes === "None") {
         return "REWIND_AND_DELETE";
       }
-      return "REWIND_AND_REPLACE";
+      // ktn seam S24: a changed choice keeps the cards recorded since the first one. Votes cast on the old outcomes still go.
+      return this.gameData.state.votingStarted ? "REWIND_AND_REPLACE" : "REPLACE";
     }
     return "IGNORE";
   }

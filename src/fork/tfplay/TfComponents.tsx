@@ -97,7 +97,7 @@ function Genophage({ active, ctx }: { active: FactionId; ctx: Ctx }) {
   const held = Object.values(byType.GENOME).filter((c): c is NonNullable<typeof c> => !!c && !!c.owner && c.owner !== active)
     .sort((a, b) => short(a.owner).localeCompare(short(b.owner)) || a.name.localeCompare(b.name));
   const discard = async (d: { id: string; owner: FactionId }) => {
-    if (await w.write([Events.LoseTFCardEvent(d.owner, cardEvent("GENOME", d.id), true)], `${short(active)} made ${short(d.owner)} discard ${name("GENOME", d.id)}`, active)) setAsking(undefined);
+    if (await w.choose("genophage", [Events.LoseTFCardEvent(d.owner, cardEvent("GENOME", d.id), true)], `${short(active)} made ${short(d.owner)} discard ${name("GENOME", d.id)}`, active)) setAsking(undefined);
   };
   return (
     <div style={{ display: "grid", gap: 8 }}>
@@ -152,7 +152,7 @@ function Mutate({ active, ctx }: { active: FactionId; ctx: Ctx }) {
           ))
           : mine.map((c) => (
             <RowAction key={c.id} verb="Discard" disabled={w.pending} title={c.name}
-              onClick={() => w.write([Events.LoseTFCardEvent(active, ability(c.id), true)], `${short(active)} discarded ${c.name}`, active)} />
+              onClick={() => w.choose("mutate", [Events.LoseTFCardEvent(active, ability(c.id), true)], `${short(active)} discarded ${c.name}`, active)} />
           ))}
       </Rows>
       {done.length || !mine.length ? <Button block kind={got.length ? "secondary" : "primary"} onClick={() => setOpen(true)}>{got.length ? "Change" : "Record"} the ability drawn</Button> : null}

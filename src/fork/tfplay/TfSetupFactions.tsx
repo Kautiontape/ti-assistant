@@ -88,7 +88,7 @@ function TfSetupFactionSheet({ faction, kind, ctx, close }: { faction: FactionId
     const events = [...(current ? [Events.ChooseTFFactionEvent(faction, undefined, kind)] : []), Events.ChooseTFFactionEvent(faction, id, kind)];
     // Undo removes only the new choice (the clear already deleted the old one).
     const text = current ? `${short(faction)} now uses the ${name(id)} ${WHAT[kind]}` : `${short(faction)} uses the ${name(id)} ${WHAT[kind]}`;
-    if (await w.write(events, text, faction)) close();
+    if (await w.choose(["tf-setup-choice", `${faction}:${kind}`], events, text, faction)) close();
   };
   return (
     <Sheet title={`${short(faction)}'s ${WHAT[kind]}`} close={close}>

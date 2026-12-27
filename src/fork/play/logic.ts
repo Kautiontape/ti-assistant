@@ -15,6 +15,7 @@ export interface Actor {
   as?: FactionId; // the faction the action was for, when it isn't the seat's
   id: string; // shared by every entry of one action, for grouped undo
   table?: boolean; // sent from a shared screen ("Always show actions")
+  choice?: string; // the one-choice step this was saved for (src/fork/actions/steps.ts)
 }
 
 export function actorOf(e: Optional<Entry>): Optional<Actor> {
@@ -94,7 +95,8 @@ export function sentence(e: Entry, name: NameOf, isFaction: (id: string) => bool
     case "MARK_PRIMARY": return ev.completed ? "finished the primary" : null;
     case "MARK_SECONDARY": return ev.state === "DONE" ? "followed the secondary" : ev.state === "SKIPPED" ? "skipped the secondary" : null;
     case "SET_SPEAKER": return "became speaker";
-    case "PLAY_COMPONENT": return `used ${ev.name}`;
+    // Only Book of Latvinia has prevFaction: the speaker before it gave the token (actions/latvinia.ts).
+    case "PLAY_COMPONENT": return `used ${ev.name}${ev.prevFaction ? ` and ${ev.prevFaction === ev.factionId ? "kept" : "took"} the speaker token` : ""}${pointSuffix(e.data, name)}`;
     case "GAIN_RELIC": return `gained ${ev.relic}${pointSuffix(e.data, name)}`;
     case "COMMIT_TO_EXPEDITION": return ev.factionId ? `committed to the ${EXPEDITION_NAMES[ev.expedition] ?? ev.expedition} expedition` : `took back the ${EXPEDITION_NAMES[ev.expedition] ?? ev.expedition} expedition`;
     case "REVEAL_AGENDA": return `Agenda revealed: ${ev.agenda}`;
@@ -326,11 +328,14 @@ export function secretsWarning(objectives: Objectives, relics: Partial<Record<Re
 }
 
 // A player who doesn't control all their home planets can't score publics
-// (Clan of Saar excepted; space stations don't count).
-export function missingHomePlanets(planets: Partial<Record<PlanetId, Planet>>, factionId: FactionId) {
-  if (factionId === "Clan of Saar") return [];
+// (Clan of Saar excepted; space stations don't count). Nor can one whose home system
+// was purged (The Silver Flame, which has no exception): `planets` with the purged ones in it.
+// Twilight's Fall: a King's home planets are those of the faction whose home system they took (`home`), and
+// Saar's exception is a card, Nomadic (`nomadic`: they hold it).
+export function missingHomePlanets(planets: Partial<Record<PlanetId, Planet>>, factionId: FactionId, homePurged = false, home = factionId, nomadic = factionId === "Clan of Saar") {
+  if (nomadic && !homePurged) return [];
   return Object.values(planets).filter((p): p is Planet =>
-    !!p && !!p.home && p.faction === factionId && p.owner !== factionId && !p.attributes.includes("space-station"));
+    !!p && !!p.home && p.faction === home && (homePurged || p.state === "PURGED" || p.owner !== factionId) && !p.attributes.includes("space-station"));
 }
 
 export const revealStage = (round: number) => (round < 4 ? "STAGE ONE" : "STAGE TWO");
@@ -407,7 +412,7 @@ const byTechOrder = (a: Tech, b: Tech) => TECH_ORDER.indexOf(a.type) - TECH_ORDE
 export function startingTechChoices(faction: Faction, techs: Partial<Record<TechId, Tech>>, options: Options) {
   const startswith = faction.startswith ?? { units: {} };
   const chosen = (startswith.techs ?? []).map((id) => techs[id]).filter((t): t is Tech => !!t).sort(byTechOrder);
-  if (!startswith.choice) return { chosen, choices: [] as Tech[], left: 0 };
+  if (!startswith.choice) return { chosen, choices: [] as Tech[], left: 0, one: false };
   let ids = startswith.choice.options ?? [];
   if (faction.id === "Deepwrought Scholarate") {
     const prereqs = getFactionPreReqs(faction, techs, options, [], {});
@@ -419,7 +424,7 @@ export function startingTechChoices(faction: Faction, techs: Partial<Record<Tech
     .filter((t) => !t.faction || t.faction === faction.id)
     .sort(byTechOrder);
   const required = faction.id === "Deepwrought Scholarate" ? 2 : startswith.choice.select;
-  return { chosen, choices, left: Math.min(Math.max(0, required - chosen.length), choices.length) };
+  return { chosen, choices, left: Math.min(Math.max(0, required - chosen.length), choices.length), one: required === 1 };
 }
 
 // ---------- setup: Rapid Mobilization (Thunder's Edge event) ----------

@@ -3,7 +3,7 @@
 // the start of the phase, and the swaps once everyone has picked (Naalu's Gift
 // of Prescience, Quantum Datahub Node, Imperial Arbiter). Swaps hand cards between
 // players, so each asks to confirm in a sentence.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAbilities, useActionLog, useAgenda, useStrategyCards } from "../../context/dataHooks";
 import { useFactionHasTech } from "../../context/factionDataHooks";
 import { useRound } from "../../context/stateDataHooks";
@@ -82,6 +82,8 @@ export function GiftSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
   const strategyCards = useStrategyCards();
   const current = Object.values(strategyCards).find((c) => c?.order === 0 && c.faction && c.faction !== "Naalu Collective")?.faction;
   const [to, setTo] = useState<Optional<FactionId>>(current);
+  // Another phone's choice replaces a pick not confirmed here: the screen shows what is saved, and Confirm isn't left offering the old pick.
+  useEffect(() => setTo(current), [current]);
   const others = Object.values(factions).filter((f): f is Faction => !!f && f.id !== "Naalu Collective").sort((a, b) => a.order - b.order).map((f) => f.id);
   return (
     <KitSheet title="Gift of Prescience" close={close}>
@@ -92,7 +94,7 @@ export function GiftSheet({ close, ctx }: { close: () => void; ctx: Ctx }) {
         <>
           <p className={kit.confirm}>Naalu gives the 0 token to {short(to)}{current ? ` instead of ${short(current)}` : ""}?</p>
           <Button kind="primary" block disabled={w.pending} onClick={async () => {
-            if (await w.write([Events.GiftOfPrescienceEvent(to)], `Naalu gave the 0 token to ${short(to)}`, "Naalu Collective")) close();
+            if (await w.choose("naalu-token", [Events.GiftOfPrescienceEvent(to)], `Naalu gave the 0 token to ${short(to)}`, "Naalu Collective")) close();
           }}>Confirm</Button>
         </>
       ) : null}

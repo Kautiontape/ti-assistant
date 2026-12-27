@@ -182,7 +182,7 @@ export function SpliceSheet({ type, initiator, allPlayers, close, ctx }: { type:
               <Rows>
                 {thieves.map((id) => (
                   <RowAction key={id} verb="Played it" disabled={w.pending} title={short(id)}
-                    onClick={() => w.write([Events.PlayActionCardEvent("Thieve", id)], `${short(id)} played Thieve`, id)} />
+                    onClick={() => w.choose("thieve", [Events.PlayActionCardEvent("Thieve", id)], `${short(id)} played Thieve`, id)} />
                 ))}
               </Rows>
             </>

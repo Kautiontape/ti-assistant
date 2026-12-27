@@ -1,17 +1,20 @@
 import "server-only";
 // Runs after every save through upstream's dataUpdate route (seam S9), once
-// the phone has its answer: Discord posts, and the permanent export when the
-// game has ended or its direct messages opened or closed. Failures are logged
+// the phone has its answer: Discord posts, the permanent export when the
+// game has ended or its direct messages opened or closed, and the copy of the
+// game that a restore can go back to (saves.ts). Failures are logged
 // and never reach the phone.
 import { DM_OPEN_GRACE_MS } from "../dms/model";
 import { reconcile } from "./discord";
 import { exportGame, exportStale } from "./exportGame";
 import { endState } from "./messages";
+import { copyGame } from "./saves";
 
 export async function forkAfterUpdate(gameId: string) {
   await Promise.all([
     reconcile(gameId).catch((e) => console.log(`discord: ${gameId}`, e)),
     exportIfNeeded(gameId).catch((e) => console.log(`export: ${gameId}`, e)),
+    copyGame(gameId), // never fails: it logs, and the next save tries again
   ]);
 }
 

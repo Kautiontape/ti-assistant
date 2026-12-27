@@ -95,7 +95,7 @@ export function moreSentence(data: GameUpdateData, name: (id: string) => string)
 
 // ---------- points upstream scores without a log line of their own ----------
 
-const SHARD = "Shard of the Throne", STYX = "Styx", MECATOL = "Mecatol Rex";
+const BOOK = "Book of Latvinia", SHARD = "Shard of the Throne", STYX = "Styx", MECATOL = "Mecatol Rex";
 // Agendas whose elected player scores the agenda as an objective (upstream's
 // resolveAgenda.ts); the Crown relic is "Tomb + Crown of Emphidia", said by PLAY_RELIC's line.
 const POINT_AGENDAS = new Set([SHARD, "The Crown of Emphidia", "Political Censure"]);
@@ -107,11 +107,12 @@ const IMPERIAL_COMPONENTS = new Set(["Mathis Mathinus", "Overrule", "Sins of the
 const TURN_BOUNDARIES = new Set(["ASSIGN_STRATEGY_CARD", "ADVANCE_PHASE", "END_TURN", "HIDE_AGENDA", "RESOLVE_AGENDA", "END_GAME", "CHOOSE_EDICT"]);
 
 // What a line's points did, appended to its sentence: "" when it scored nothing.
-// Shard of the Throne (gainRelic.ts, purgeRelic.ts), Styx (claimPlanet.ts), the
-// point agendas. Mecatol Rex's Custodians point is already in CLAIM_PLANET's sentence.
+// Shard of the Throne (gainRelic.ts, purgeRelic.ts), Styx (claimPlanet.ts), Book of
+// Latvinia (fork/actions/latvinia.ts), the point agendas. Mecatol Rex's Custodians point is already in CLAIM_PLANET's sentence.
 export function pointSuffix(data: GameUpdateData, name: (id: string) => string): string {
   const ev = ((data as { event?: Record<string, unknown> }).event ?? {}) as Record<string, any>;
   switch (data.action) {
+    case "PLAY_COMPONENT": return ev.scored ? " (+1 point)" : "";
     case "GAIN_RELIC": return ev.relic === SHARD ? " (+1 point)" : "";
     case "LOSE_RELIC": return ev.relic === SHARD ? " (−1 point)" : "";
     // The owner isn't in the event: purgeRelic.ts reads it from the game.
@@ -187,6 +188,7 @@ export function pointRounds(log: LogEntry[], factionId: FactionId, roundOf: Weak
     switch (e.data.action) {
       case "SCORE_OBJECTIVE": if (mine) score(ev.objective, round); break;
       case "UNSCORE_OBJECTIVE": if (mine) unscore(ev.objective); break;
+      case "PLAY_COMPONENT": if (ev.scored && ev.factionId === factionId) score(BOOK, round); break;
       case "GAIN_RELIC":
         if (ev.relic !== SHARD) break;
         shardRelic = ev.faction;

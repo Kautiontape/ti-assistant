@@ -43,6 +43,7 @@ import { PurgeTechHandler, UnpurgeTechHandler } from "../model/purgeTech";
 import {
   RepealAgendaHandler,
   ResolveAgendaHandler,
+  withoutRiders, // ktn seam S19
 } from "../model/resolveAgenda";
 import { HideAgendaHandler, RevealAgendaHandler } from "../model/revealAgenda";
 import {
@@ -323,11 +324,12 @@ export function getOppositeHandler(
       return new RepealAgendaHandler(gameData, repealData);
     }
     case "REPEAL_AGENDA": {
+      // ktn seam S18: putting a repealed law back is not a new resolve.
       const resolveData: ResolveAgendaData = {
         action: "RESOLVE_AGENDA",
-        event: data.event,
+        event: { ...data.event, resolvedBy: "UNDO" },
       };
-      return new ResolveAgendaHandler(gameData, resolveData);
+      return new ResolveAgendaHandler(withoutRiders(gameData), resolveData); // ktn seam S19: nor does it pay the open vote's riders
     }
     case "CHOOSE_STARTING_TECH": {
       const removeData: RemoveStartingTechData = {

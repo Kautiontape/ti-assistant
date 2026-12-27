@@ -6,6 +6,7 @@
 // action stands in for the speaker. The pieces come from the agenda screen.
 import { getLogEntries } from "../../util/actionLog";
 import { Events } from "../../util/api/events";
+import { voteByHand } from "../actions/sentBack";
 import { hackedElection, votingOrder } from "./logic";
 import { BeforeVotingRows } from "./AgendaCards";
 import { canVote, outcomeLabel, useAgendaData } from "./agendaData";
@@ -24,11 +25,14 @@ export default function ExecutiveOrder({ active, ctx }: { active: FactionId; ctx
 
   if (resolved) {
     const done = d.agendas[resolved.data.event.agenda];
+    const { target } = resolved.data.event;
+    const byHand = voteByHand(d.subAgenda ?? resolved.data.event.agenda, d.state.phase, d.agendas[target as AgendaId]?.name); // Miscount Disclosed
     return (
       <section className={kit.card} aria-label="Executive Order agenda">
         <p className={kit.eyebrow}><span>Executive Order · resolved</span></p>
         <h2 className={kit.title}>{done?.name ?? resolved.data.event.agenda}</h2>
-        <p className={kit.sub}><b>{outcomeLabel(d, ctx, resolved.data.event.target)}.</b> {done?.description}</p>
+        <p className={kit.sub}><b>{outcomeLabel(d, ctx, target)}.</b> {done?.description}</p>
+        {byHand ? <p className={kit.confirm} role="note">{byHand}</p> : null}
       </section>
     );
   }
